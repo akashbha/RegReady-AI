@@ -1,0 +1,69 @@
+# RegReady AI — Database Schema Design (Supabase PostgreSQL + pgvector)
+
+> **Migration Files**:  
+> - [0001_initial_schema.sql](file:///d:/EY-Hackathon/supabase/migrations/0001_initial_schema.sql)  
+> - [0002_rls_and_storage.sql](file:///d:/EY-Hackathon/supabase/migrations/0002_rls_and_storage.sql)
+
+## 1. Design Principles
+
+1. **Immutable Fact History**: `business_facts` points to `current_version_id`, while `business_fact_versions` stores an append-only log of all extracted, edited, confirmed, document-supported, and superseded values.
+2. **Separated Ledger Axes**: `regulatory_state_ledger` stores `applicability` separately from `fulfilment_status`, preventing conflation between "this rule applies" and "the MSME has supplied valid evidence".
+3. **Strict Synthetic/Official Separation**: `regulatory_sources`, `rulesets`, and `business_cases` all carry an explicit `is_synthetic boolean NOT NULL` flag.
+4. **Private Document Storage**: Uploaded files reside in a private Supabase Storage bucket (`msme-documents`) and generated packs in `readiness-artifacts`, referenced by path + SHA-256 checksum inside PostgreSQL.
+5. **Row-Level Security (RLS)**:
+   - `msme_applicant`: Read/write only their own `business_cases` and child records.
+   - `reviewer`: Read cases escalated to review (`escalation_cases`) and read-only audit/facts for assigned or open escalations; cannot alter raw fact versions without audit trail.
+   - `admin`: Manage `regulatory_sources`, `source_clauses`, `rulesets`, and view `evaluation_runs`.
+   - `audit_logs`: Append-only for service/authenticated insert events; `UPDATE` and `DELETE` are denied to all non-superuser roles.
+
+## 2. Entity-Relationship Overview
+
+```mermaid
+erDiagram
+    user_profiles ||--o{ business_cases : owns
+    business_cases ||--o{ conversation_turns : records
+    business_cases ||--o{ business_facts : holds
+    business_facts ||--o{ business_fact_versions : versions
+    business_cases ||--o{ fact_contradictions : flags
+    business_cases ||--o{ documents : attaches
+    documents ||--o{ document_extractions : extracts
+    regulatory_sources ||--o{ source_clauses : contains
+    rulesets ||--o{ rule_executions : runs
+    business_cases ||--o{ rule_executions : evaluates
+    business_cases ||--o{ regulatory_state_ledger : tracks
+    business_cases ||--o{ path_deltas : diffs
+    business_cases ||--o{ evidence_edges : links
+    business_cases ||--o{ escalation_cases : escalates
+    business_cases ||--o{ readiness_packs : generates
+    evaluation_runs ||--o{ evaluation_case_results : logs
+    business_cases ||--o{ audit_logs : audits
+```
+
+## 3. Core Tables & Key Columns
+
+| Table | Purpose | Key Constraints & Indexes |
+|-------|---------|---------------------------|
+| `user_profiles` | Maps `auth.users(id)` to application role (`msme_applicant`, `reviewer`, `admin`) and language preference | PK `id` -> `auth.users(id)` |
+| `business_cases` | Represents a single fictional/permitted MSME regulatory journey session | `case_code` unique; `is_synthetic` boolean; owner FK |
+| `conversation_turns` | Stores audio/text turn transcripts, user-edited transcripts, STT metadata, prompt-injection flag | `(case_id, sequence_no)` unique |
+| `business_facts` | Current canonical pointer per `fact_key` in a case | `(case_id, fact_key)` unique; `is_decision_critical` |
+| `business_fact_versions` | Versioned values (`jsonb`), provenance (`source_turn_id` / `source_document_id`), confirmation audit | `(fact_id, version_no)` unique |
+| `fact_contradictions` | Tracks open/resolved conflicts between fact versions | Indexes on `(case_id, resolution_status)` |
+| `regulatory_sources` | Official or synthetic source manifest entries with checksum & effective date | `source_code, version_label` unique; `is_synthetic` |
+| `source_clauses` | Clause-aware chunks with SHA-256 hash, `tsvector` (`GIN` index), and `vector(1536)` (`HNSW` / `IVFFlat` ready) | `(source_id, clause_ref)` unique; GIN index on `search_tsv` |
+| `rulesets` | Versioned deterministic rule manifests (`review_status`: `draft`/`reviewed`/`active`/`deprecated`) | `(ruleset_code, version_label)` unique |
+| `rule_executions` | Immutable execution record capturing input snapshot and rule IDs | Index on `(case_id, executed_at DESC)` |
+| `regulatory_state_ledger` | Current per-requirement applicability + fulfilment + citation `clause_id` references | `(case_id, requirement_code)` unique |
+| `path_deltas` | Stores changes between consecutive rule executions and invalidated `readiness_packs` | Index on `(case_id, created_at DESC)` |
+| `documents` | Uploaded document metadata (MIME, byte size, SHA-256, storage object key, intake status) | Size & MIME check constraints |
+| `document_extractions` | Structured fields extracted from documents awaiting review/confirmation | FK `document_id` |
+| `evidence_edges` | Graph edges linking facts, documents, clauses, rule executions, and ledger items | Indexes on `(case_id, from_node_id)` and `(case_id, to_node_id)` |
+| `escalation_cases` | Human escalation queue items (`trigger_reason`, `unresolved_items_json`, reviewer decision) | Index on `(status, created_at)` |
+| `readiness_packs` | Versioned readiness reports, watermarked mock apps, and escalation dossiers with invalidation tracking | `(case_id, pack_type, version_no)` unique; `watermark_text` NOT NULL |
+| `evaluation_runs` | Metadata for real evaluation harness runs | Index on `started_at DESC` |
+| `evaluation_case_results` | Per-scenario pass/fail, latency, token usage, cost, and failure reason | FK `run_id` |
+| `audit_logs` | Tamper-resistant append-only audit trail for material decisions, rule edits, and auth events | Triggers/RLS block `UPDATE` and `DELETE` |
+
+## 4. Embedding Dimension Note
+
+`source_clauses.embedding` is typed as `vector(1536)` in `0001_initial_schema.sql` as an industry-standard placeholder dimension prior to selecting the embedding provider in Phase 4. If a different embedding model dimension is selected (e.g., 768 or 1024), a dedicated forward migration in Phase 4 will alter the column and index cleanly before ingesting official documents.

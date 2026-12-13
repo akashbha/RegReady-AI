@@ -1,0 +1,19 @@
+[project]
+name = "regready-ai-backend"
+version = "0.1.0"
+description = "RegReady AI — Phase 1 FastAPI Backend Prototype (EY Techathon 7.0)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+ignore = ["S101"]

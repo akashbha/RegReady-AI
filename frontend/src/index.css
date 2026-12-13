@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 48 25% 95%;
+    --foreground: 156 18% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 156 18% 11%;
+    --primary: 161 48% 17%;
+    --primary-foreground: 48 33% 98%;
+    --secondary: 132 16% 94%;
+    --secondary-foreground: 156 18% 11%;
+    --muted: 132 14% 92%;
+    --muted-foreground: 153 8% 35%;
+    --accent: 145 22% 89%;
+    --accent-foreground: 161 48% 17%;
+    --destructive: 0 60% 38%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 140 12% 86%;
+    --input: 140 12% 82%;
+    --ring: 161 48% 17%;
+  }
+
+  body {
+    background-color: #f7f6f1;
+    color: #17211d;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  *:focus-visible {
+    outline: 2px solid #174134;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
