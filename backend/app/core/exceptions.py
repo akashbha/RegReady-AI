@@ -20,9 +20,7 @@ class ProviderUnconfiguredError(RegReadyError):
     def __init__(self, provider: str, missing_hint: str):
         super().__init__(
             code="provider_unconfigured",
-            message=(
-                f"Provider '{provider}' is not configured. Set {missing_hint} to enable it."
-            ),
+            message=(f"Provider '{provider}' is not configured. Set {missing_hint} to enable it."),
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
@@ -46,6 +44,53 @@ class InvalidUploadError(RegReadyError):
             code="invalid_upload",
             message=message,
             status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class NotFoundDomainError(RegReadyError):
+    """Raised when a requested case, rule, or resource does not exist."""
+
+    def __init__(self, message: str):
+        super().__init__(
+            code="not_found",
+            message=message,
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+
+class RevisionConflictError(RegReadyError):
+    """Raised when optimistic concurrency expected_revision does not match current revision."""
+
+    def __init__(self, expected_revision: int, current_revision: int):
+        super().__init__(
+            code="revision_conflict",
+            message=(
+                f"Stale revision {expected_revision}; current case revision is {current_revision}. "
+                "Refresh case state before retrying."
+            ),
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+
+class DomainValidationError(RegReadyError):
+    """Raised on invalid business fact types, rule schemas, or invalid state transitions."""
+
+    def __init__(self, message: str, code: str = "domain_validation_error"):
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
+
+class EnvironmentIsolationError(RegReadyError):
+    """Raised when synthetic rules or fixtures are blocked by production/official safeguards."""
+
+    def __init__(self, message: str):
+        super().__init__(
+            code="environment_isolation_violation",
+            message=message,
+            status_code=status.HTTP_403_FORBIDDEN,
         )
 
 

@@ -10,14 +10,18 @@
 - **Speech & LLM**: Replaceable provider adapters for Sarvam STT/TTS and configurable LLM structured extraction.
 - **Verification**: Pytest (`backend/tests/`), TypeScript + Vite build, and Playwright E2E (`frontend/tests/`).
 
-## Documentation (Phase 0)
+## Documentation (Phase 0–2)
 
 - [System Architecture](docs/architecture.md)
+- [Rules Engine & PathDelta Specification](docs/rules-engine-specification.md)
+- [Synthetic Journey Specification (`SYNTHETIC-MSME-REG-2026`)](docs/synthetic-journey-specification.md)
 - [Requirements Traceability Matrix](docs/requirements-traceability.md)
 - [Database Schema Design](docs/database-schema.md)
 - [Regulatory Source Manifest](docs/source-manifest.md)
 - [Threat Model & Security Architecture](docs/threat-model.md)
 - [Design System](docs/design-system.md)
+- [Phase 2 Test Plan](docs/phase2-test-plan.md)
+- [Phase 2 Verification Report](docs/phase2-verification-report.md)
 - [Development Backlog & Implementation Tracker](docs/implementation-tracker.md)
 
 ## Local Development (Phase 1 Baseline)

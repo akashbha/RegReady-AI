@@ -20,7 +20,7 @@
 | Source Code | Title | Authority | Status | `is_synthetic` | Planned Use |
 |-------------|-------|-----------|--------|----------------|-------------|
 | `PENDING-ORG-JOURNEY` | Organizer-Prescribed MSME Regulatory Journey Specification | EY Techathon 7.0 Organizers / Designated Official Indian Authority | **Awaiting Confirmation** | `false` (target) | Replaces synthetic fixtures before Phase 4 official ingestion & Phase 8 demo |
-| `SYNTHETIC-MSME-REG-2026` | Synthetic Prototype MSME Registration & Inspection Fixture (Development Only) | Synthetic Test Fixture (`RegReady AI Dev`) | **Planned for Phase 2** | `true` | Deterministic unit/state-machine testing in Phase 2 (change-of-fact, missing doc, ambiguity, unmet condition, escalation) |
+| `SYNTHETIC-MSME-REG-2026` | Synthetic Prototype MSME Registration & Inspection Fixture (Development Only) | Synthetic Test Fixture (`RegReady AI Dev`) | **Active in Phase 2 Dev/Test Only** | `true` | Deterministic unit/state-machine testing & demo scenarios (`SYN-CL-01`..`SYN-CL-07`); blocked in `production`/`organizer_journey_confirmed=true` |
 | `SYNTHETIC-DOC-RULES-2026` | Synthetic Supporting Document Validation Fixture (Development Only) | Synthetic Test Fixture (`RegReady AI Dev`) | **Planned for Phase 2/4** | `true` | Document intake, conflict detection, and checklist generation tests |
 
 ---

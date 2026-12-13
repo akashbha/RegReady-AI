@@ -1,0 +1,222 @@
+"""Integration tests for Phase 2 APIs, all 10 synthetic scenarios, RBAC, and concurrency."""
+
+import secrets
+from collections.abc import Generator
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from app.core.config import Settings, get_settings
+from app.main import create_app
+from app.modules.synthetic_journey import SYNTHETIC_DEMO_SCENARIOS
+from app.repositories import reset_dev_memory_repository
+
+
+@pytest.fixture
+def phase2_client() -> Generator[tuple[TestClient, str], None, None]:
+    reset_dev_memory_repository()
+    signing_key = secrets.token_urlsafe(32)
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        synthetic_fixtures_enabled=True,
+        organizer_journey_confirmed=False,
+        allow_synthetic_rules=True,
+        dev_repository_mode="memory",
+        dev_auth_jwt_secret=SecretStr(signing_key),
+    )
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+    with TestClient(app) as tc:
+        yield tc, signing_key
+    reset_dev_memory_repository()
+
+
+def _make_token(signing_key: str, user_id: str, role: str = "msme_applicant") -> str:
+    return jwt.encode(
+        {"sub": user_id, "app_metadata": {"role": role}},
+        signing_key,
+        algorithm="HS256",
+    )
+
+
+def test_all_ten_synthetic_scenarios_produce_expected_outcomes(
+    phase2_client: tuple[TestClient, str],
+) -> None:
+    tc, key = phase2_client
+    headers = {"Authorization": f"Bearer {_make_token(key, 'applicant-scenarios')}"}
+
+    for spec in SYNTHETIC_DEMO_SCENARIOS:
+        res = tc.post(
+            f"/api/v1/synthetic/scenarios/{spec.scenario_id}/instantiate",
+            headers=headers,
+            json={"apply_follow_up": True},
+        )
+        assert res.status_code == 201, f"{spec.scenario_id} failed: {res.text}"
+        case = res.json()
+        latest_pack = case["packs"][-1]
+        assert latest_pack["readiness_outcome"] == spec.expected_outcome, spec.scenario_id
+        assert case["evaluated_pathway"] == spec.expected_pathway, spec.scenario_id
+        assert latest_pack["is_synthetic"] is True
+        assert "NOT FOR OFFICIAL SUBMISSION" in latest_pack["synthetic_watermark"]
+
+
+def test_fact_change_invalidates_stale_pack_and_records_delta_and_audit(
+    phase2_client: tuple[TestClient, str],
+) -> None:
+    tc, key = phase2_client
+    headers = {"Authorization": f"Bearer {_make_token(key, 'applicant-delta')}"}
+
+    # Instantiate SCN-02 BEFORE follow-up (Micro pathway + pack created)
+    res = tc.post(
+        "/api/v1/synthetic/scenarios/SCN-02-FACT-CHANGE-DELTA/instantiate",
+        headers=headers,
+        json={"apply_follow_up": False},
+    )
+    assert res.status_code == 201
+    case = res.json()
+    assert case["evaluated_pathway"] == "PATHWAY_MICRO_EXEMPT_FILING"
+    first_pack_id = case["packs"][-1]["pack_id"]
+    assert case["packs"][-1]["status"] == "current"
+
+    # Now update turnover past INR 50,00,000.00
+    upd = tc.post(
+        f"/api/v1/cases/{case['case_id']}/facts",
+        headers=headers,
+        json={
+            "expected_revision": case["case_revision"],
+            "fact_key": "annual_turnover_inr",
+            "value": "7500000.00",
+            "source_type": "user_edit",
+            "source_evidence_ref": "turn:edit-1",
+            "correction_reason": "Audited revenue exceeded 50 lakh",
+            "idempotency_key": "idem-turn-75l",
+        },
+    )
+    assert upd.status_code == 200
+    updated = upd.json()
+    assert updated["evaluated_pathway"] == "PATHWAY_STANDARD_REGISTRATION"
+    assert updated["case_revision"] == case["case_revision"] + 1
+
+    # Earlier pack must now be invalidated; latest pack current
+    packs_by_id = {p["pack_id"]: p for p in updated["packs"]}
+    assert packs_by_id[first_pack_id]["status"] == "invalidated"
+    assert "Invalidated by" in packs_by_id[first_pack_id]["invalidated_reason"]
+    assert updated["packs"][-1]["status"] == "current"
+
+    # Latest PathDelta must capture pathway change & invalidated pack
+    latest_delta = updated["delta_history"][-1]
+    assert latest_delta["pathway_changed"] is True
+    assert latest_delta["previous_pathway"] == "PATHWAY_MICRO_EXEMPT_FILING"
+    assert latest_delta["new_pathway"] == "PATHWAY_STANDARD_REGISTRATION"
+    assert first_pack_id in latest_delta["invalidated_pack_ids"]
+
+    # Idempotent replay with same key & stale revision keeps current state without increment
+    replay = tc.post(
+        f"/api/v1/cases/{case['case_id']}/facts",
+        headers=headers,
+        json={
+            "expected_revision": case["case_revision"],
+            "fact_key": "annual_turnover_inr",
+            "value": "7500000.00",
+            "idempotency_key": "idem-turn-75l",
+        },
+    )
+    assert replay.status_code == 200
+    assert replay.json()["case_revision"] == updated["case_revision"]
+
+
+def test_optimistic_concurrency_409_and_cross_user_403_isolation(
+    phase2_client: tuple[TestClient, str],
+) -> None:
+    tc, key = phase2_client
+    owner_headers = {"Authorization": f"Bearer {_make_token(key, 'owner-user-1')}"}
+    other_headers = {"Authorization": f"Bearer {_make_token(key, 'other-user-2')}"}
+
+    created = tc.post(
+        "/api/v1/cases",
+        headers=owner_headers,
+        json={"business_name": "Synthetic Isolation Test Unit", "preferred_language": "en-IN"},
+    )
+    assert created.status_code == 201
+    case_id = created.json()["case_id"]
+    rev0 = created.json()["case_revision"]
+
+    # First valid update advances revision 0 -> 1
+    first = tc.post(
+        f"/api/v1/cases/{case_id}/facts",
+        headers=owner_headers,
+        json={
+            "expected_revision": rev0,
+            "fact_key": "employee_count",
+            "value": 5,
+        },
+    )
+    assert first.status_code == 200
+    assert first.json()["case_revision"] == rev0 + 1
+
+    # Stale update using rev0 must fail with 409 Conflict
+    stale = tc.post(
+        f"/api/v1/cases/{case_id}/facts",
+        headers=owner_headers,
+        json={
+            "expected_revision": rev0,
+            "fact_key": "employee_count",
+            "value": 25,
+        },
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "revision_conflict"
+
+    # Cross-user access must return 403 Forbidden
+    for endpoint in [
+        f"/api/v1/cases/{case_id}",
+        f"/api/v1/cases/{case_id}/facts",
+        f"/api/v1/cases/{case_id}/ledger",
+        f"/api/v1/cases/{case_id}/readiness",
+    ]:
+        forbidden_get = tc.get(endpoint, headers=other_headers)
+        assert forbidden_get.status_code == 403
+
+    forbidden_post = tc.post(
+        f"/api/v1/cases/{case_id}/facts",
+        headers=other_headers,
+        json={"expected_revision": rev0 + 1, "fact_key": "employee_count", "value": 99},
+    )
+    assert forbidden_post.status_code == 403
+
+
+def test_production_mode_fails_closed_without_persistence_and_blocks_synthetic() -> None:
+    signing_key = secrets.token_urlsafe(32)
+    prod_settings = Settings(
+        _env_file=None,
+        app_env="production",
+        supabase_jwt_secret=SecretStr(signing_key),
+        dev_repository_mode="memory",  # Must be ignored in production!
+        allow_synthetic_rules=True,
+    )
+    app = create_app(prod_settings)
+    app.dependency_overrides[get_settings] = lambda: prod_settings
+    headers = {"Authorization": f"Bearer {_make_token(signing_key, 'prod-user')}"}
+
+    with TestClient(app) as tc:
+        cases_res = tc.get("/api/v1/cases", headers=headers)
+        assert cases_res.status_code == 403
+        assert cases_res.json()["error"]["code"] == "environment_isolation_violation"
+
+        syn_res = tc.get("/api/v1/synthetic/scenarios", headers=headers)
+        assert syn_res.status_code == 403
+        assert syn_res.json()["error"]["code"] == "environment_isolation_violation"
+
+
+def test_unauthenticated_case_requests_fail_closed(client: TestClient) -> None:
+    assert client.get("/api/v1/cases").status_code == 401
+    assert (
+        client.get(
+            "/api/v1/cases",
+            headers={"Authorization": "Bearer any.fake.jwt"},
+        ).status_code
+        == 503
+    )

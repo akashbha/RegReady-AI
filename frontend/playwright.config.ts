@@ -8,6 +8,9 @@ const backendPython =
     ? path.resolve(currentDir, "../backend/.venv/Scripts/python.exe")
     : path.resolve(currentDir, "../backend/.venv/bin/python");
 
+export const E2E_DEV_JWT_SECRET =
+  process.env.DEV_AUTH_JWT_SECRET || "playwright-e2e-test-signing-key-32bytes";
+
 export default defineConfig({
   testDir: "./tests",
   fullyParallel: false,
@@ -34,7 +37,15 @@ export default defineConfig({
       command: `"${backendPython}" -m uvicorn app.main:app --host 127.0.0.1 --port 8000`,
       url: "http://127.0.0.1:8000/api/v1/health",
       cwd: path.resolve(currentDir, "../backend"),
-      reuseExistingServer: !process.env.CI,
+      env: {
+        ...process.env,
+        APP_ENV: "test",
+        DEV_REPOSITORY_MODE: "memory",
+        DEV_AUTH_JWT_SECRET: E2E_DEV_JWT_SECRET,
+        SYNTHETIC_FIXTURES_ENABLED: "true",
+        ORGANIZER_JOURNEY_CONFIRMED: "false",
+      },
+      reuseExistingServer: false,
       timeout: 30000,
     },
     {

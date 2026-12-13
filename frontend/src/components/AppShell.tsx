@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Menu, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { CaseContextBar } from "@/components/CaseContextBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAppState } from "@/context/AppStateContext";
@@ -74,7 +75,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
 
       {/* Top governance & system state strip */}
-      <header className="sticky top-0 z-30 border-b border-hairline bg-paper">
+      <header className="relative z-30 border-b border-hairline bg-paper lg:sticky lg:top-0">
         <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
             <Button
@@ -168,6 +169,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 backend server on port 8000 to inspect live service health and manifest data.
               </div>
             )}
+
+            <CaseContextBar />
 
             {children}
           </div>

@@ -1,10 +1,14 @@
-import { PhaseBoundaryNotice } from "@/components/PhaseBoundaryNotice";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAppState } from "@/context/AppStateContext";
 
 export function ReadinessReportPage() {
-  const { manifest } = useAppState();
+  const { manifest, activeCase } = useAppState();
   const watermark = manifest?.watermark_text || "SYNTHETIC PROTOTYPE - NOT FOR OFFICIAL SUBMISSION";
+
+  const packs = activeCase ? [...activeCase.packs].reverse() : [];
+  const currentPack = packs.find((p) => p.status === "current") || packs[0] || null;
 
   return (
     <div className="space-y-6">
@@ -13,21 +17,131 @@ export function ReadinessReportPage() {
         <p className="mt-1 font-mono text-xs">{watermark}</p>
         <p className="mt-1 text-xs">
           RegReady AI never performs live government portal submissions and never issues official
-          compliance certifications or eligibility approvals.
+          compliance certifications, guaranteed eligibility, or government approvals.
         </p>
       </Alert>
 
-      <PhaseBoundaryNotice
-        title="Readiness Report & Watermarked Mock Pack"
-        targetPhase="Phase 5"
-        summary="Generates source-grounded decision packs and watermarked mock application packets."
-        plannedCapabilities={[
-          "Compile confirmed business facts, EvidenceGraph links, and validated clause citations.",
-          "Include explicit missing-evidence blockers whenever fulfilment is incomplete.",
-          "Stamp every generated artifact with server-enforced watermark and disclaimer metadata.",
-        ]}
-        guardrailNote="Generated mock packs are automatically marked invalidated if underlying facts or rulesets change."
-      />
+      {!activeCase ? (
+        <Alert variant="neutral">
+          Authenticate and select a synthetic MSME case above to inspect its structured readiness
+          decision pack and invalidation history.
+        </Alert>
+      ) : currentPack ? (
+        <>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle>
+                    Structured Readiness Decision Pack (v{currentPack.version_no})
+                  </CardTitle>
+                  <CardDescription>
+                    Case <span className="font-mono">{currentPack.case_id}</span> · revision{" "}
+                    <span className="font-mono">{currentPack.case_revision}</span> · pack type{" "}
+                    <span className="font-mono">{currentPack.pack_type}</span>
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge variant={currentPack.status === "current" ? "satisfied" : "danger"}>
+                    {currentPack.status}
+                  </Badge>
+                  <Badge
+                    variant={
+                      currentPack.readiness_outcome === "ready_for_mock_preparation"
+                        ? "satisfied"
+                        : currentPack.readiness_outcome === "prescribed_requirement_unmet" ||
+                            currentPack.readiness_outcome === "conflicting_evidence"
+                          ? "danger"
+                          : "warning"
+                    }
+                  >
+                    {currentPack.readiness_outcome}
+                  </Badge>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div className="rounded-md border border-hairline bg-ivory p-4">
+                <p className="text-xs font-semibold text-ink-muted">Recommended next action</p>
+                <p className="mt-1 font-medium text-ink">{currentPack.recommended_next_action}</p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-md border border-hairline bg-ivory p-3.5">
+                  <p className="text-xs font-semibold text-ink">Evaluated pathway</p>
+                  <p className="mt-1 font-mono text-xs text-forest">
+                    {currentPack.evaluated_pathway || "UNRESOLVED"}
+                  </p>
+                </div>
+                <div className="rounded-md border border-hairline bg-ivory p-3.5">
+                  <p className="text-xs font-semibold text-ink">Missing information</p>
+                  <p className="mt-1 font-mono text-xs text-ink-muted">
+                    {currentPack.missing_information.join(", ") || "None"}
+                  </p>
+                </div>
+                <div className="rounded-md border border-hairline bg-ivory p-3.5">
+                  <p className="text-xs font-semibold text-ink">Missing evidence</p>
+                  <p className="mt-1 font-mono text-xs text-ink-muted">
+                    {currentPack.missing_evidence.join(", ") || "None"}
+                  </p>
+                </div>
+                <div className="rounded-md border border-hairline bg-ivory p-3.5">
+                  <p className="text-xs font-semibold text-ink">Unmet / conflicting items</p>
+                  <p className="mt-1 font-mono text-xs text-ink-muted">
+                    {[...currentPack.unmet_requirements, ...currentPack.conflicting_items].join(
+                      ", ",
+                    ) || "None"}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-ink">
+                  Source references ({currentPack.source_references.length})
+                </p>
+                <ul className="mt-1 space-y-1 font-mono text-xs text-ink-muted">
+                  {currentPack.source_references.map((ref) => (
+                    <li key={ref}>{ref}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <p className="text-xs text-ink-muted">
+                Audit references:{" "}
+                <span className="font-mono">{currentPack.audit_references.join(", ")}</span>
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Pack version & invalidation history ({packs.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y divide-hairline text-xs">
+                {packs.map((p) => (
+                  <li
+                    key={p.pack_id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-ink">
+                        v{p.version_no} (rev {p.case_revision}) — {p.readiness_outcome}
+                      </span>
+                      {p.invalidated_reason && (
+                        <p className="text-ink-muted">{p.invalidated_reason}</p>
+                      )}
+                    </div>
+                    <Badge variant={p.status === "current" ? "satisfied" : "danger"}>
+                      {p.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
     </div>
   );
 }

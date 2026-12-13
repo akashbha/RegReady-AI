@@ -44,3 +44,13 @@ def test_rls_migration_protects_every_table_and_private_buckets() -> None:
     assert "'msme-documents'" in rls_sql
     assert "'readiness-artifacts'" in rls_sql
     assert "false," in rls_sql
+
+
+def test_phase2_hardening_migration_adds_immutability_revision_and_grants() -> None:
+    p2_sql = (MIGRATIONS_DIR / "0003_phase2_hardening.sql").read_text(encoding="utf-8")
+    assert "prevent_fact_version_mutation()" in p2_sql
+    assert "BEFORE UPDATE OR DELETE ON public.business_fact_versions" in p2_sql
+    assert "ADD COLUMN IF NOT EXISTS case_revision integer NOT NULL DEFAULT 0" in p2_sql
+    assert "chk_rulesets_synthetic_env_match" in p2_sql
+    assert "REVOKE ALL ON FUNCTION public.current_user_role() FROM PUBLIC;" in p2_sql
+    assert "SET search_path = public" in p2_sql

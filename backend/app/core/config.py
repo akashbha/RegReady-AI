@@ -22,22 +22,35 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "RegReady AI"
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0"
     app_env: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
 
     # Regulatory fixture governance
     synthetic_fixtures_enabled: bool = True
     organizer_journey_confirmed: bool = False
+    allow_synthetic_rules: bool = True
+
+    # Repository mode for local dev/test when Supabase DB is not connected.
+    # Ignored in staging/production where missing persistence fails closed.
+    dev_repository_mode: Literal["disabled", "memory"] = "memory"
+
+    # Optional explicit HS256 JWT secret strictly for local dev/test verification.
+    # Never honored in staging/production.
+    dev_auth_jwt_secret: SecretStr | None = None
 
     # CORS
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Supabase
+    # Supabase (supports both legacy anon/service_role and publishable/secret keys)
     supabase_url: str = ""
     supabase_anon_key: SecretStr | None = None
     supabase_service_role_key: SecretStr | None = None
+    supabase_publishable_key: SecretStr | None = None
+    supabase_secret_key: SecretStr | None = None
     supabase_jwt_secret: SecretStr | None = None
+    supabase_jwks_url: str = ""
+    supabase_jwt_audience: str = "authenticated"
     supabase_storage_docs_bucket: str = "msme-documents"
     supabase_storage_packs_bucket: str = "readiness-artifacts"
     database_url: SecretStr | None = None
@@ -68,18 +81,58 @@ class Settings(BaseSettings):
 
     @computed_field
     @property
+    def is_production_like(self) -> bool:
+        """True in staging or production environments where fail-closed rules apply."""
+        return self.app_env in {"staging", "production"}
+
+    @computed_field
+    @property
+    def resolved_jwks_url(self) -> str:
+        """Return explicit JWKS URL or Supabase standard JWKS discovery URL if configured."""
+        if self.supabase_jwks_url.strip():
+            return self.supabase_jwks_url.strip()
+        if self.supabase_url.strip():
+            return f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        return ""
+
+    @computed_field
+    @property
     def is_supabase_configured(self) -> bool:
-        """True only when Supabase URL and at least anon or service key are set."""
-        return bool(self.supabase_url.strip()) and (
-            self._has_secret(self.supabase_anon_key)
-            or self._has_secret(self.supabase_service_role_key)
+        """True when Supabase URL and either legacy or publishable/secret keys are set."""
+        return bool(self.supabase_url.strip()) and any(
+            [
+                self._has_secret(self.supabase_anon_key),
+                self._has_secret(self.supabase_service_role_key),
+                self._has_secret(self.supabase_publishable_key),
+                self._has_secret(self.supabase_secret_key),
+            ]
         )
 
     @computed_field
     @property
     def is_supabase_auth_configured(self) -> bool:
-        """True when Supabase JWT verification secret is configured."""
-        return self._has_secret(self.supabase_jwt_secret)
+        """True when HS256 secret, JWKS URL, or dev test JWT secret (dev/test only) is set."""
+        if self._has_secret(self.supabase_jwt_secret) or bool(self.resolved_jwks_url):
+            return True
+        if not self.is_production_like and self._has_secret(self.dev_auth_jwt_secret):
+            return True
+        return False
+
+    @computed_field
+    @property
+    def is_dev_memory_repository_active(self) -> bool:
+        """Explicit development-only persistence fallback; always False in staging/production."""
+        if self.is_production_like:
+            return False
+        return not self.is_supabase_configured and self.dev_repository_mode == "memory"
+
+    @computed_field
+    @property
+    def can_use_synthetic_rules(self) -> bool:
+        """Prevent synthetic rules from activating in real or production regulatory contexts."""
+        if self.is_production_like or self.organizer_journey_confirmed:
+            return False
+        return self.synthetic_fixtures_enabled and self.allow_synthetic_rules
 
     @computed_field
     @property
@@ -102,7 +155,10 @@ class Settings(BaseSettings):
         candidates = [
             self.supabase_anon_key,
             self.supabase_service_role_key,
+            self.supabase_publishable_key,
+            self.supabase_secret_key,
             self.supabase_jwt_secret,
+            self.dev_auth_jwt_secret,
             self.database_url,
             self.sarvam_api_key,
             self.llm_api_key,

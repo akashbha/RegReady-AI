@@ -22,14 +22,14 @@
 | Module ID | Module Name | Backend Package | Primary DB Tables | Target Phase |
 |-----------|-------------|-----------------|-------------------|--------------|
 | MOD-01 | VaaniEngine | `backend/app/modules/vaani_engine/` | `conversation_turns` | Ph 1 (contract), Ph 3 (live) |
-| MOD-02 | Business Context Manager | `backend/app/modules/business_context/` | `business_facts`, `business_fact_versions`, `fact_contradictions` | Ph 1 (schema), Ph 2/3 |
-| MOD-03 | Minimum Question Engine | `backend/app/modules/minimum_question/` | `rulesets`, `regulatory_state_ledger` | Ph 2, Ph 5 |
+| MOD-02 | Business Context Manager | `backend/app/modules/business_context/` | `business_facts`, `business_fact_versions`, `fact_contradictions` | Ph 2 Implemented |
+| MOD-03 | Minimum Question Engine | `backend/app/modules/minimum_question/` | `rulesets`, `regulatory_state_ledger` | Ph 2 Implemented |
 | MOD-04 | Knowledge Engine | `backend/app/modules/knowledge_engine/` | `regulatory_sources`, `source_clauses` | Ph 1 (schema), Ph 4 |
-| MOD-05 | PathDelta Engine | `backend/app/modules/path_delta/` | `rule_executions`, `path_deltas`, `readiness_packs` | Ph 2, Ph 5 |
-| MOD-06 | EvidenceGraph | `backend/app/modules/evidence_graph/` | `evidence_edges` | Ph 1 (schema), Ph 5 |
-| MOD-07 | Regulatory State Ledger | `backend/app/modules/regulatory_ledger/` | `regulatory_state_ledger` | Ph 2 |
-| MOD-08 | AuthorityBridge | `backend/app/modules/authority_bridge/` | `escalation_cases` | Ph 2, Ph 6 |
-| MOD-09 | Readiness Pack | `backend/app/modules/readiness_pack/` | `readiness_packs` | Ph 5 |
+| MOD-05 | PathDelta Engine | `backend/app/modules/path_delta/`, `rules_engine/` | `rule_executions`, `path_deltas`, `readiness_packs` | Ph 2 Implemented |
+| MOD-06 | EvidenceGraph | `backend/app/modules/evidence_graph/` | `evidence_edges` | Ph 2 Implemented |
+| MOD-07 | Regulatory State Ledger | `backend/app/modules/regulatory_ledger/` | `regulatory_state_ledger` | Ph 2 Implemented |
+| MOD-08 | AuthorityBridge | `backend/app/modules/authority_bridge/` | `escalation_cases` | Ph 2 triggers, Ph 6 queue |
+| MOD-09 | Readiness Pack | `backend/app/modules/readiness_pack/` | `readiness_packs` | Ph 2 decision pack, Ph 5 PDF |
 | MOD-10 | Evaluation Harness | `backend/app/modules/evaluation_harness/` | `evaluation_runs`, `evaluation_case_results` | Ph 7 |
 
 ## 3. Required Workflows & Demonstration Scenarios

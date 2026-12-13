@@ -1,7 +1,7 @@
 # RegReady AI — System Architecture (Phase 0 Baseline)
 
 > **Project**: RegReady AI — EY Techathon 7.0 ("AI for Every Business")  
-> **Status**: Phase 0 Architecture Baseline (Prototype — Synthetic Fixtures Only Until Organizer Journey Is Confirmed)  
+> **Status**: Phase 2 Complete (Deterministic Regulatory Intelligence Engine on `SYNTHETIC-MSME-REG-2026` Fixtures; Speech/LLM Deferred to Phase 3)  
 > **Last Updated**: 2026-12-13
 
 ---
@@ -86,14 +86,14 @@ flowchart TB
 | # | Module | Location (`backend/app/modules/`) | Core Responsibility |
 |---|--------|-----------------------------------|---------------------|
 | 1 | **VaaniEngine** | `vaani_engine/` | Audio intake metadata validation, Sarvam STT/TTS adapter orchestration, runtime language switching, code-mixed normalization, decision-critical number/threshold confirmation prompts, and text fallback. |
-| 2 | **Business Context Manager** | `business_context/` | Immutable versioned business facts (`business_fact_versions`), verification lifecycle (`extracted_candidate` -> `user_confirmed` / `document_supported` / `conflicting` / `superseded`), and contradiction recording. |
-| 3 | **Minimum Question Engine** | `minimum_question/` | Inspects the active deterministic rule dependency graph and Regulatory State Ledger to select the smallest set of unanswered facts needed to resolve `unresolved` branches. |
+| 2 | **Business Context Manager** | `business_context/` | Immutable versioned business facts (`business_fact_versions`), normalized `Decimal`/paise monetary precision, missing/null/negative/conflicting state distinction, and contradiction tracking. |
+| 3 | **Minimum Question Engine** | `minimum_question/` | Deterministic clarification planner inspecting unresolved rules, excluding inapplicable/confirmed facts, ranking decision-critical questions, and flagging unresolvable ambiguity. |
 | 4 | **Knowledge Engine** | `knowledge_engine/` | Source manifest ingestion, clause-aware chunking with deterministic SHA-256 hashes, hybrid retrieval (PostgreSQL `tsvector` + `pgvector`), and strict post-generation citation validation against `source_clauses`. |
-| 5 | **PathDelta Engine** | `path_delta/` | Dependency-aware rule execution, comparison between previous and current ledger states, human-readable requirement diffs, and automatic invalidation of stale `readiness_packs`. |
-| 6 | **EvidenceGraph** | `evidence_graph/` | Builds and queries directed traceability links: `business_fact_version` <-> `document` <-> `source_clause` <-> `rule_execution` <-> `regulatory_state_ledger`. |
-| 7 | **Regulatory State Ledger** | `regulatory_ledger/` | Separates **applicability** (`applicable`, `conditional`, `inapplicable`, `unresolved`) from **fulfilment** (`not_started`, `missing_evidence`, `conflicting_evidence`, `satisfied`, `unresolved_condition`, `escalated`). |
+| 5 | **PathDelta Engine** | `path_delta/` + `rules_engine/` | Declarative Pydantic decision-table evaluation (`eval`-free, 3-valued logic + `CONFLICT`), transitive dependency recomputation, before/after diffs, and stale draft invalidation. |
+| 6 | **EvidenceGraph** | `evidence_graph/` | Builds typed provenance graphs (`EvidenceNode`/`EvidenceEdge`) and `RequirementExplanation` objects verifying evidence completeness (`is_fully_supported`). |
+| 7 | **Regulatory State Ledger** | `regulatory_ledger/` | Separates **applicability** (`applicable`, `conditional`, `inapplicable`, `unresolved`) from **fulfilment** (`satisfied`, `missing`, `unmet`, `conflicting`, `not_assessed`, `not_required`) with strict state-combination validation. |
 | 8 | **AuthorityBridge** | `authority_bridge/` | Deterministic escalation triggers for ambiguous clauses, conflicting evidence, unmet conditions, or unsafe inputs; produces structured reviewer handoff packets (`escalation_cases`). |
-| 9 | **Readiness Pack** | `readiness_pack/` | Renders readiness reports, personalized checklists, and explicitly watermarked mock submission / escalation artifacts when ledger state permits (or flags incomplete blockers). |
+| 9 | **Readiness Pack** | `readiness_pack/` | Deterministic Readiness Decision Engine classifying all 7 outcomes (`needs_clarification`..`ready_for_mock_preparation`), generating watermarked `StructuredDecisionPack` artifacts, and blocking prohibited compliance claims. |
 | 10 | **Evaluation Harness** | `evaluation_harness/` | Executes real benchmark scenarios (happy path, changed fact, missing info, ambiguous clause, unmet condition, escalation, code-mixed, noise, number misrecognition, prompt injection, auth failure, API failure) and logs observed metrics without fabrication. |
 
 ---

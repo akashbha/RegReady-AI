@@ -2,7 +2,8 @@
 
 > **Migration Files**:  
 > - [0001_initial_schema.sql](file:///d:/EY-Hackathon/supabase/migrations/0001_initial_schema.sql)  
-> - [0002_rls_and_storage.sql](file:///d:/EY-Hackathon/supabase/migrations/0002_rls_and_storage.sql)
+> - [0002_rls_and_storage.sql](file:///d:/EY-Hackathon/supabase/migrations/0002_rls_and_storage.sql)  
+> - [0003_phase2_hardening.sql](file:///d:/EY-Hackathon/supabase/migrations/0003_phase2_hardening.sql)
 
 ## 1. Design Principles
 
@@ -64,6 +65,7 @@ erDiagram
 | `evaluation_case_results` | Per-scenario pass/fail, latency, token usage, cost, and failure reason | FK `run_id` |
 | `audit_logs` | Tamper-resistant append-only audit trail for material decisions, rule edits, and auth events | Triggers/RLS block `UPDATE` and `DELETE` |
 
-## 4. Embedding Dimension Note
+## 4. Phase 2 Hardening & Embedding Dimension Notes
 
-`source_clauses.embedding` is typed as `vector(1536)` in `0001_initial_schema.sql` as an industry-standard placeholder dimension prior to selecting the embedding provider in Phase 4. If a different embedding model dimension is selected (e.g., 768 or 1024), a dedicated forward migration in Phase 4 will alter the column and index cleanly before ingesting official documents.
+- `0003_phase2_hardening.sql` extends `requirement_fulfilment` with `missing`, `unmet`, `conflicting`, `not_assessed`, and `not_required`; adds `business_cases.case_revision` (optimistic concurrency) and partial unique `idempotency_key` indexes on `business_fact_versions` and `rule_executions`; enforces `chk_rulesets_synthetic_env_match`; installs `prevent_fact_version_mutation()` trigger blocking `UPDATE`/`DELETE` on `business_fact_versions`; sets explicit `SET search_path = public` on triggers; and revokes `PUBLIC` execute grants on `SECURITY DEFINER` helpers (`current_user_role`, `owns_case`, `can_review_case`).
+- `source_clauses.embedding` is typed as `vector(1536)` in `0001_initial_schema.sql` as a placeholder dimension prior to Phase 4 embedding model selection.

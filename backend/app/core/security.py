@@ -1,15 +1,17 @@
-"""Security controls: RBAC, JWT verification, upload magic-byte checks, and redaction."""
+"""Security controls: RBAC, HS256 & JWKS JWT verification, upload checks, and redaction."""
 
 import hashlib
 import re
 import uuid
 from enum import StrEnum
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import PyJWKClient
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
@@ -32,6 +34,7 @@ PROMPT_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+_ASYMMETRIC_ALGS = {"ES256", "RS256", "EdDSA"}
 
 
 class UserRole(StrEnum):
@@ -64,6 +67,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "geolocation=(), camera=()"
         response.headers["Cache-Control"] = "no-store"
         return response
+
+
+@lru_cache(maxsize=8)
+def _get_jwk_client(jwks_url: str) -> PyJWKClient:
+    """Cache JWKS client keyed by discovery endpoint URL."""
+    return PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
 
 
 def redact_secrets(text: str, settings: Settings | None = None) -> str:
@@ -119,21 +128,67 @@ def validate_upload_metadata_and_magic_bytes(
     return clean_name, sha256_hex
 
 
+def _resolve_hs256_secret(settings: Settings) -> str | None:
+    if settings.supabase_jwt_secret and settings.supabase_jwt_secret.get_secret_value().strip():
+        return settings.supabase_jwt_secret.get_secret_value()
+    if (
+        not settings.is_production_like
+        and settings.dev_auth_jwt_secret
+        and settings.dev_auth_jwt_secret.get_secret_value().strip()
+    ):
+        return settings.dev_auth_jwt_secret.get_secret_value()
+    return None
+
+
 def decode_supabase_jwt(token: str, settings: Settings) -> AuthPrincipal:
-    """Verify and decode a Supabase HS256 JWT without unauthenticated fallback."""
-    if not settings.is_supabase_auth_configured or settings.supabase_jwt_secret is None:
+    """Verify and decode a Supabase HS256 or asymmetric JWKS JWT without bypassing auth."""
+    if not settings.is_supabase_auth_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Supabase JWT authentication is not configured.",
         )
 
     try:
-        payload = jwt.decode(
-            token,
-            settings.supabase_jwt_secret.get_secret_value(),
-            algorithms=["HS256"],
-            options={"verify_aud": False},
-        )
+        header = jwt.get_unverified_header(token)
+        alg = str(header.get("alg", ""))
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed authentication token header.",
+        ) from exc
+
+    try:
+        if alg in _ASYMMETRIC_ALGS and settings.resolved_jwks_url:
+            signing_key = _get_jwk_client(settings.resolved_jwks_url).get_signing_key_from_jwt(
+                token
+            )
+            payload = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=[alg],
+                audience=settings.supabase_jwt_audience,
+                options={"verify_aud": bool(settings.supabase_jwt_audience)},
+            )
+        elif alg == "HS256":
+            hs256_secret = _resolve_hs256_secret(settings)
+            if not hs256_secret:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="HS256 JWT verification secret is not configured.",
+                )
+            payload = jwt.decode(
+                token,
+                hs256_secret,
+                algorithms=["HS256"],
+                options={"verify_aud": False},
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unsupported JWT signing algorithm.",
+            )
+    except HTTPException:
+        raise
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -147,14 +202,15 @@ def decode_supabase_jwt(token: str, settings: Settings) -> AuthPrincipal:
             detail="Authentication token missing subject claim.",
         )
 
-    raw_role = (
-        payload.get("app_metadata", {}).get("role")
-        if isinstance(payload.get("app_metadata"), dict)
-        else None
-    ) or payload.get("role", UserRole.MSME_APPLICANT.value)
+    # Read role strictly from server-controlled app_metadata or top-level role;
+    # never trust user-editable user_metadata.
+    app_meta = payload.get("app_metadata")
+    app_role = app_meta.get("role") if isinstance(app_meta, dict) else None
+    top_role = payload.get("role")
+    raw_role = app_role or (top_role if top_role in {r.value for r in UserRole} else None)
 
     try:
-        role = UserRole(raw_role)
+        role = UserRole(raw_role) if raw_role else UserRole.MSME_APPLICANT
     except ValueError:
         role = UserRole.MSME_APPLICANT
 

@@ -1,0 +1,43 @@
+"""Declarative, schema-validated deterministic rules engine (no eval/exec/LLMs)."""
+
+from app.modules.rules_engine.evaluator import (
+    AndCondition,
+    ConditionNode,
+    DeterministicRule,
+    EnvironmentClassification,
+    LeafCondition,
+    LogicalValue,
+    NotCondition,
+    OrCondition,
+    RuleEvaluationResult,
+    RuleManifest,
+    RuleOperator,
+    RuleOutputRequirement,
+    RuleReviewStatus,
+    collect_condition_fact_keys,
+    evaluate_condition,
+    evaluate_rule,
+    topological_sort_rules,
+    validate_rule_manifest,
+)
+
+__all__ = [
+    "AndCondition",
+    "ConditionNode",
+    "DeterministicRule",
+    "EnvironmentClassification",
+    "LeafCondition",
+    "LogicalValue",
+    "NotCondition",
+    "OrCondition",
+    "RuleEvaluationResult",
+    "RuleManifest",
+    "RuleOperator",
+    "RuleOutputRequirement",
+    "RuleReviewStatus",
+    "collect_condition_fact_keys",
+    "evaluate_condition",
+    "evaluate_rule",
+    "topological_sort_rules",
+    "validate_rule_manifest",
+]

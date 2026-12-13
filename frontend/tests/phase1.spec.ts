@@ -15,13 +15,14 @@ const ALL_ROUTES = [
   { path: "/evaluation", heading: "Evaluation dashboard" },
 ];
 
-test.describe("Phase 1 UI & live backend integration", () => {
-  test("displays synthetic governance notice and honest unconfigured backend services", async ({
+test.describe("Phase 1 & 2 UI baseline checks", () => {
+  test("displays synthetic governance notice, speech lock, and unconfigured external services", async ({
     page,
   }) => {
     await page.goto("/workspace");
     await expect(page.getByText("Synthetic prototype only")).toBeVisible();
-    await expect(page.getByText("4 external services unconfigured")).toBeVisible();
+    await expect(page.getByText(/external services unconfigured/)).toBeVisible();
+    await expect(page.getByText("Speech disabled until Phase 3")).toBeVisible();
 
     const micButton = page.getByRole("button", { name: "Record speech input" });
     await expect(micButton).toBeVisible();
@@ -51,7 +52,7 @@ test.describe("Phase 1 UI & live backend integration", () => {
     expect(errors).toEqual([]);
   });
 
-  test("source administration and evaluation dashboard reflect honest Phase 1 state", async ({
+  test("source administration and evaluation dashboard reflect honest non-fabricated state", async ({
     page,
   }) => {
     await page.goto("/sources");

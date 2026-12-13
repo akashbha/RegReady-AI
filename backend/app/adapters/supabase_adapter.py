@@ -17,32 +17,51 @@ class SupabaseServiceAdapter:
                 provider="supabase",
                 status=ProviderState.CONFIGURED,
                 detail=(
-                    "SUPABASE_URL and client key configured; "
-                    "live DB queries activate in Phase 2+."
+                    "SUPABASE_URL and client/publishable key configured; "
+                    "live PostgreSQL queries require active Supabase connection."
                 ),
-                required_env_vars=["SUPABASE_URL", "SUPABASE_ANON_KEY"],
+                required_env_vars=["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"],
             )
         return ServiceStatusItem(
             service_name="supabase_platform",
             provider="supabase",
             status=ProviderState.UNCONFIGURED,
-            detail="SUPABASE_URL and Supabase keys are not set.",
-            required_env_vars=["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"],
+            detail=(
+                "SUPABASE_URL and Supabase keys are not set"
+                + (
+                    "; development in-memory repository is explicitly active for Phase 2."
+                    if self._settings.is_dev_memory_repository_active
+                    else "; production mode fails closed."
+                )
+            ),
+            required_env_vars=[
+                "SUPABASE_URL",
+                "SUPABASE_PUBLISHABLE_KEY",
+                "SUPABASE_SECRET_KEY",
+            ],
         )
 
     def get_auth_status(self) -> ServiceStatusItem:
         if self._settings.is_supabase_auth_configured:
+            auth_mode = (
+                "JWKS asymmetric verification"
+                if self._settings.resolved_jwks_url
+                else "HS256 secret verification"
+            )
             return ServiceStatusItem(
                 service_name="supabase_auth_jwt",
                 provider="supabase-jwt",
                 status=ProviderState.CONFIGURED,
-                detail="SUPABASE_JWT_SECRET configured for Bearer RBAC verification.",
-                required_env_vars=["SUPABASE_JWT_SECRET"],
+                detail=f"{auth_mode} configured for Bearer RBAC verification.",
+                required_env_vars=["SUPABASE_JWKS_URL", "SUPABASE_JWT_SECRET"],
             )
         return ServiceStatusItem(
             service_name="supabase_auth_jwt",
             provider="supabase-jwt",
             status=ProviderState.UNCONFIGURED,
-            detail="SUPABASE_JWT_SECRET is not set; protected endpoints fail closed (503).",
-            required_env_vars=["SUPABASE_JWT_SECRET"],
+            detail=(
+                "Neither SUPABASE_JWKS_URL nor SUPABASE_JWT_SECRET is set; "
+                "protected endpoints fail closed (503)."
+            ),
+            required_env_vars=["SUPABASE_JWKS_URL", "SUPABASE_JWT_SECRET"],
         )
