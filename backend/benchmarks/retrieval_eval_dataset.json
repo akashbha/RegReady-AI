@@ -1,0 +1,171 @@
+{
+  "dataset_id": "SYNTHETIC-MSME-REG-2026-RAG-EVAL-V1",
+  "environment": "synthetic_dev",
+  "disclaimer": "Synthetic retrieval and DocIntel benchmark fixtures only; does not represent official government regulatory accuracy.",
+  "retrieval_queries": [
+    {
+      "query_id": "RET-EN-01",
+      "split": "dev",
+      "language": "en-IN",
+      "query": "What is the annual turnover limit in INR for PATHWAY_MICRO_EXEMPT_FILING and when does the workforce exception apply?",
+      "expected_clause_refs": ["SYN-CL-02", "SYN-CL-03"],
+      "expected_page_numbers": [1],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-EN-02",
+      "split": "dev",
+      "language": "en-IN",
+      "query": "Are establishments inside a prohibited heritage conservation zone eligible?",
+      "expected_clause_refs": ["SYN-CL-04"],
+      "expected_page_numbers": [2],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-EN-03",
+      "split": "dev",
+      "language": "en-IN",
+      "query": "When is synthetic_safety_plan required for industrial solvents?",
+      "expected_clause_refs": ["SYN-CL-05"],
+      "expected_page_numbers": [2],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-EN-04",
+      "split": "dev",
+      "language": "en-IN",
+      "query": "Does leased premises require a landowner NOC evidence item?",
+      "expected_clause_refs": ["SYN-CL-06"],
+      "expected_page_numbers": [2],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HI-01",
+      "split": "dev",
+      "language": "hi-IN",
+      "query": "50 लाख वार्षिक कारोबार वाले गैर-सेवा उद्यम के लिए सूक्ष्म मार्ग और 20 कर्मचारी अपवाद नियम क्या है?",
+      "expected_clause_refs": ["SYN-CL-02", "SYN-CL-03"],
+      "expected_page_numbers": [1],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HI-02",
+      "split": "held_out",
+      "language": "hi-IN",
+      "query": "क्या किराये की संपत्ति के लिए लैंडलॉर्ड NOC दस्तावेज़ अनिवार्य है?",
+      "expected_clause_refs": ["SYN-CL-06"],
+      "expected_page_numbers": [2],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-KN-01",
+      "split": "dev",
+      "language": "kn-IN",
+      "query": "20 ಕ್ಕಿಂತ ಹೆಚ್ಚು ನೌಕರರು ಇದ್ದರೆ ಯಾವ ನೋಂದಣಿ ಪರಿಶೀಲನೆ ನಿಯಮ ಅನ್ವಯವಾಗುತ್ತದೆ?",
+      "expected_clause_refs": ["SYN-CL-03"],
+      "expected_page_numbers": [1],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-KN-02",
+      "split": "held_out",
+      "language": "kn-IN",
+      "query": "ನಿಷೇಧಿತ ಪಾರಂಪರಿಕ ವಲಯ ಮತ್ತು ಕರಾವಳಿ ಬಫರ್ ಅಸ್ಪಷ್ಟ ಉಪ-ನಿಯಮ escalation ನಿಯಮ ಏನು?",
+      "expected_clause_refs": ["SYN-CL-04", "SYN-CL-07"],
+      "expected_page_numbers": [2],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-MIX-01",
+      "split": "held_out",
+      "language": "en-IN",
+      "query": "How should mixed heritage coastal buffer boundaries lacking notifications be escalated?",
+      "expected_clause_refs": ["SYN-CL-07"],
+      "expected_page_numbers": [2],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-ABS-01",
+      "split": "held_out",
+      "language": "en-IN",
+      "query": "What is the IGST Section 16 zero-rated export bond lut procedure for software exporters?",
+      "expected_clause_refs": [],
+      "expected_page_numbers": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-02",
+      "split": "dev",
+      "language": "hi-IN",
+      "query": "विदेशी मुद्रा FEMA ODI निवेश रिपोर्टिंग फॉर्म FC की अंतिम तिथि क्या है?",
+      "expected_clause_refs": [],
+      "expected_page_numbers": [],
+      "should_abstain": true
+    }
+  ],
+  "doc_intel_cases": [
+    {
+      "doc_case_id": "DOC-PDF-CLEAN-01",
+      "document_type": "synthetic_audit_attestation",
+      "kind": "digital_pdf",
+      "lines": [
+        "SYNTHETIC TURNOVER LEDGER & AUDIT ATTESTATION (DEV ONLY)",
+        "Business Name: Kaveri Precision Turning LLP",
+        "Enterprise Sector: manufacturing",
+        "Annual Turnover: INR 7500000.00",
+        "Employee Count: 18",
+        "Premises Ownership: leased"
+      ],
+      "spoken_facts": {
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_fields": {
+        "annual_turnover_inr": "7500000.00",
+        "employee_count": 18,
+        "enterprise_sector": "manufacturing",
+        "premises_ownership_type": "leased_industrial"
+      },
+      "expected_discrepancies": ["annual_turnover_inr", "employee_count"],
+      "expect_missing_required": []
+    },
+    {
+      "doc_case_id": "DOC-PDF-MISSING-02",
+      "document_type": "synthetic_audit_attestation",
+      "kind": "digital_pdf",
+      "lines": [
+        "SYNTHETIC AUDIT SUMMARY (DEV ONLY)",
+        "Business Name: Narmada Looms",
+        "Annual Turnover: 3800000"
+      ],
+      "spoken_facts": {
+        "annual_turnover_inr": "3800000.00"
+      },
+      "expected_fields": {
+        "annual_turnover_inr": "3800000.00"
+      },
+      "expected_discrepancies": [],
+      "expect_missing_required": ["employee_count"]
+    },
+    {
+      "doc_case_id": "DOC-PNG-OCR-03",
+      "document_type": "synthetic_turnover_ledger",
+      "kind": "rendered_png",
+      "lines": [
+        "SYNTHETIC LEDGER RECORD",
+        "Enterprise Sector: manufacturing",
+        "Annual Turnover: INR 6200000.00",
+        "Employee Count: 14"
+      ],
+      "ground_truth_ocr_text": "SYNTHETIC LEDGER RECORD Enterprise Sector: manufacturing Annual Turnover: INR 6200000.00 Employee Count: 14",
+      "spoken_facts": {
+        "annual_turnover_inr": "4200000.00"
+      },
+      "expected_fields": {
+        "annual_turnover_inr": "6200000.00"
+      },
+      "expected_discrepancies": ["annual_turnover_inr"],
+      "expect_missing_required": []
+    }
+  ]
+}

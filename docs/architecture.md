@@ -1,7 +1,7 @@
-# RegReady AI — System Architecture (Phase 0 Baseline)
+# RegReady AI — System Architecture
 
 > **Project**: RegReady AI — EY Techathon 7.0 ("AI for Every Business")  
-> **Status**: Phase 2 Complete (Deterministic Regulatory Intelligence Engine on `SYNTHETIC-MSME-REG-2026` Fixtures; Speech/LLM Deferred to Phase 3)  
+> **Status**: Phase 3 Complete (Multilingual Voice via Sarvam `saaras:v4` / `bulbul:v4-flash` & Structured Extraction via Gemini `gemini-3.5-flash-lite` on `SYNTHETIC-MSME-REG-2026` Fixtures; Phase 4 RAG & SQL Live Persistence Queued)  
 > **Last Updated**: 2026-12-13
 
 ---
@@ -88,7 +88,7 @@ flowchart TB
 | 1 | **VaaniEngine** | `vaani_engine/` | Audio intake metadata validation, Sarvam STT/TTS adapter orchestration, runtime language switching, code-mixed normalization, decision-critical number/threshold confirmation prompts, and text fallback. |
 | 2 | **Business Context Manager** | `business_context/` | Immutable versioned business facts (`business_fact_versions`), normalized `Decimal`/paise monetary precision, missing/null/negative/conflicting state distinction, and contradiction tracking. |
 | 3 | **Minimum Question Engine** | `minimum_question/` | Deterministic clarification planner inspecting unresolved rules, excluding inapplicable/confirmed facts, ranking decision-critical questions, and flagging unresolvable ambiguity. |
-| 4 | **Knowledge Engine** | `knowledge_engine/` | Source manifest ingestion, clause-aware chunking with deterministic SHA-256 hashes, hybrid retrieval (PostgreSQL `tsvector` + `pgvector`), and strict post-generation citation validation against `source_clauses`. |
+| 4 | **Knowledge Engine** | `knowledge_engine/` + `doc_intel/` | **SourceVault** draft/reviewed/active/superseded governance, PyMuPDF clause-aware chunking + scanned OCR dispatch (`GeminiVisionOCRBackend` / `TesseractOCRBackend`), `gemini-embedding-2` (dim `1536`), Hybrid RRF (`tsvector` + `pgvector` `<=>` + abstention), **CitationGuard**, and **DocIntel** PDF/JPEG/PNG quality/blur checks & speech-vs-doc contradiction detection. |
 | 5 | **PathDelta Engine** | `path_delta/` + `rules_engine/` | Declarative Pydantic decision-table evaluation (`eval`-free, 3-valued logic + `CONFLICT`), transitive dependency recomputation, before/after diffs, and stale draft invalidation. |
 | 6 | **EvidenceGraph** | `evidence_graph/` | Builds typed provenance graphs (`EvidenceNode`/`EvidenceEdge`) and `RequirementExplanation` objects verifying evidence completeness (`is_fully_supported`). |
 | 7 | **Regulatory State Ledger** | `regulatory_ledger/` | Separates **applicability** (`applicable`, `conditional`, `inapplicable`, `unresolved`) from **fulfilment** (`satisfied`, `missing`, `unmet`, `conflicting`, `not_assessed`, `not_required`) with strict state-combination validation. |
@@ -141,6 +141,8 @@ LangGraph is used purely for **bounded, resumable state orchestration** between 
 
 - **Local Development**: Vite dev server (`:5173`) proxying `/api` to FastAPI (`:8000`), backed by Supabase Cloud or local Supabase PostgreSQL + Storage, orchestrated via `docker-compose.yml`.
 - **CI/CD**: GitHub Actions running backend lint/pytest, frontend typecheck/build, Playwright E2E smoke tests, and SQL migration structural checks.
-- **Environment Inspection Snapshot (2026-12-13)**:
-  - Python `3.12.10`, Node `v24.21.0`, npm `11.19.0`, Docker CLI `29.8.0` (local daemon inactive during initial inspection), Git `2.56.0`.
-  - `SARVAM_API_KEY`, `SUPABASE_URL`, `LLM_API_KEY` not configured in environment -> services report `unconfigured` cleanly in Phase 1.
+- **Environment Snapshot (Phase 4 Stage C)**:
+  - Python `3.12.10`, Node `v24.21.0`, npm `11.19.0`, PyAV `16.1.0` (`ffmpeg 9.0.2`), PyMuPDF `1.28.2`, Pillow `12.3.0`, Docker CLI `29.8.0`.
+  - Gitignored `backend/.env` configures live `SARVAM_API_KEY` (`saaras:v4`, `bulbul:v4-flash`), `LLM_PROVIDER=gemini` (`gemini-3.5-flash-lite` chat/vision + `gemini-embedding-2` dim `1536`), and `SUPABASE_URL` + Storage/Auth HTTPS `443` (`200 OK`).
+  - TCP port `5432`/`6543` to `aws-0-ap-south-1.pooler.supabase.com` is currently network-blocked (`Reachability: False` from host), while `0001`–`0005` are previously applied and `0006_phase4_knowledge_and_docintel.sql` is staged offline awaiting preflight review & user approval.
+- **Related Specifications**: See [voice-engine-specification.md](file:///d:/EY-Hackathon/docs/voice-engine-specification.md), [llm-extraction-contract.md](file:///d:/EY-Hackathon/docs/llm-extraction-contract.md), [knowledge-engine-specification.md](file:///d:/EY-Hackathon/docs/knowledge-engine-specification.md), [source-governance-specification.md](file:///d:/EY-Hackathon/docs/source-governance-specification.md), [document-intelligence-specification.md](file:///d:/EY-Hackathon/docs/document-intelligence-specification.md), and [retrieval-evaluation-methodology.md](file:///d:/EY-Hackathon/docs/retrieval-evaluation-methodology.md).

@@ -10,9 +10,21 @@
 - **Speech & LLM**: Replaceable provider adapters for Sarvam STT/TTS and configurable LLM structured extraction.
 - **Verification**: Pytest (`backend/tests/`), TypeScript + Vite build, and Playwright E2E (`frontend/tests/`).
 
-## Documentation (Phase 0–2)
+## Documentation (Phase 0–4 Stage C)
 
 - [System Architecture](docs/architecture.md)
+- [Knowledge Engine & Hybrid RAG Specification](docs/knowledge-engine-specification.md)
+- [SourceVault Governance Specification](docs/source-governance-specification.md)
+- [DocIntel & Conflict-to-Voice Specification](docs/document-intelligence-specification.md)
+- [Retrieval Evaluation Methodology](docs/retrieval-evaluation-methodology.md)
+- [Phase 4 Test Plan](docs/phase4-test-plan.md)
+- [Phase 4 Stage A–C Verification Report](docs/phase4-verification-report.md)
+- [Phase 2.5 Stage A Verification Report (Live PostgreSQL Persistence & Auth/RLS)](docs/phase2.5-verification-report.md)
+- [Voice Engine & Audio Specification](docs/voice-engine-specification.md)
+- [LLM Extraction Contract](docs/llm-extraction-contract.md)
+- [Multilingual Test Plan](docs/multilingual-test-plan.md)
+- [Voice Benchmark Methodology](docs/voice-benchmark-methodology.md)
+- [Phase 3 Verification Report](docs/phase3-verification-report.md)
 - [Rules Engine & PathDelta Specification](docs/rules-engine-specification.md)
 - [Synthetic Journey Specification (`SYNTHETIC-MSME-REG-2026`)](docs/synthetic-journey-specification.md)
 - [Requirements Traceability Matrix](docs/requirements-traceability.md)
@@ -24,7 +36,7 @@
 - [Phase 2 Verification Report](docs/phase2-verification-report.md)
 - [Development Backlog & Implementation Tracker](docs/implementation-tracker.md)
 
-## Local Development (Phase 1 Baseline)
+## Local Development (Phase 1–3)
 
 ### 1. Backend
 ```powershell
@@ -42,11 +54,26 @@ npm install
 npm run dev
 ```
 
-### 3. Tests
+### 3. Tests & Benchmarks
 ```powershell
-# Backend tests
+# Backend offline deterministic lint + unit/integration tests
 cd backend
-.\.venv\Scripts\python -m pytest
+.\.venv\Scripts\ruff check app tests scripts
+.\.venv\Scripts\pytest tests --ignore=tests/live -v
+
+# Migration dry-run & apply (PostgreSQL TLS connection via DATABASE_URL)
+cd backend
+.\.venv\Scripts\python scripts\db_migrate.py --dry-run
+.\.venv\Scripts\python scripts\db_migrate.py --apply
+
+# Opt-in live provider + Stage A Supabase persistence/RLS integration tests
+.\.venv\Scripts\pytest tests/live -v
+
+# Voice benchmark runner (TTS test fixtures kept strictly distinct from human audio)
+.\.venv\Scripts\python scripts\run_voice_benchmark.py --generate-tts --balanced --limit 20 --sleep 4.5
+
+# Stage C Retrieval (Keyword vs Vector vs Hybrid RRF) & DocIntel evaluation runner
+.\.venv\Scripts\python scripts\run_retrieval_eval.py --live
 
 # Frontend typecheck, build & Playwright E2E
 cd frontend

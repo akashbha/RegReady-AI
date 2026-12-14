@@ -1,0 +1,503 @@
+{
+  "benchmark_timestamp_utc": "2026-12-14T01:10:30.749208+00:00",
+  "mode": "live_provider",
+  "is_synthetic_fixture_eval": true,
+  "dataset_id": "SYNTHETIC-MSME-REG-2026-RAG-EVAL-V1",
+  "embedding_model": "gemini-embedding-2",
+  "embedding_dimension": 1536,
+  "embedding_batch_latency_ms": 3577.51,
+  "estimated_cost_note": "Gemini free/standard tier calls metered per request; exact rupee invoice not queried.",
+  "retrieval_comparison": {
+    "keyword_only": {
+      "answerable_queries": 9,
+      "abstention_queries": 2,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "mrr": 1.0,
+      "citation_validity_rate": 1.0,
+      "citation_support_accuracy": 1.0,
+      "unsupported_answer_rate": 0.0,
+      "abstention_accuracy": 0.5,
+      "cross_env_or_superseded_leak_count": 0,
+      "median_retrieval_latency_ms": 1.599,
+      "p95_retrieval_latency_ms": 1.897,
+      "per_query": [
+        {
+          "query_id": "RET-EN-01",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-02",
+            "SYN-CL-03",
+            "SYN-CL-01"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-02",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-04",
+            "SYN-CL-03",
+            "SYN-CL-07"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-03",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-05",
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-04",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-06",
+            "SYN-CL-05"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-HI-01",
+          "split": "dev",
+          "language": "hi-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03",
+            "SYN-CL-02"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-HI-02",
+          "split": "held_out",
+          "language": "hi-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-06"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-KN-01",
+          "split": "dev",
+          "language": "kn-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03",
+            "SYN-CL-02"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-KN-02",
+          "split": "held_out",
+          "language": "kn-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-07"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-MIX-01",
+          "split": "held_out",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-07",
+            "SYN-CL-04"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-ABS-01",
+          "split": "held_out",
+          "language": "en-IN",
+          "should_abstain": true,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-ABS-02",
+          "split": "dev",
+          "language": "hi-IN",
+          "should_abstain": true,
+          "abstained": true,
+          "returned_refs": [],
+          "numeric_tokens_preserved": true
+        }
+      ]
+    },
+    "vector_only": {
+      "answerable_queries": 9,
+      "abstention_queries": 2,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "mrr": 1.0,
+      "citation_validity_rate": 1.0,
+      "citation_support_accuracy": 1.0,
+      "unsupported_answer_rate": 0.0,
+      "abstention_accuracy": 1.0,
+      "cross_env_or_superseded_leak_count": 0,
+      "median_retrieval_latency_ms": 1.572,
+      "p95_retrieval_latency_ms": 1.702,
+      "per_query": [
+        {
+          "query_id": "RET-EN-01",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-02",
+            "SYN-CL-03",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-02",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-04",
+            "SYN-CL-03",
+            "SYN-CL-02"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-03",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-05",
+            "SYN-CL-01",
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-04",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-06",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-HI-01",
+          "split": "dev",
+          "language": "hi-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-02",
+            "SYN-CL-03",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-HI-02",
+          "split": "held_out",
+          "language": "hi-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-06",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-KN-01",
+          "split": "dev",
+          "language": "kn-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-KN-02",
+          "split": "held_out",
+          "language": "kn-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-07",
+            "SYN-CL-04",
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-MIX-01",
+          "split": "held_out",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-07",
+            "SYN-CL-04",
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-ABS-01",
+          "split": "held_out",
+          "language": "en-IN",
+          "should_abstain": true,
+          "abstained": true,
+          "returned_refs": [],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-ABS-02",
+          "split": "dev",
+          "language": "hi-IN",
+          "should_abstain": true,
+          "abstained": true,
+          "returned_refs": [],
+          "numeric_tokens_preserved": true
+        }
+      ]
+    },
+    "hybrid": {
+      "answerable_queries": 9,
+      "abstention_queries": 2,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "mrr": 1.0,
+      "citation_validity_rate": 1.0,
+      "citation_support_accuracy": 1.0,
+      "unsupported_answer_rate": 0.0,
+      "abstention_accuracy": 0.5,
+      "cross_env_or_superseded_leak_count": 0,
+      "median_retrieval_latency_ms": 1.542,
+      "p95_retrieval_latency_ms": 1.633,
+      "per_query": [
+        {
+          "query_id": "RET-EN-01",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-02",
+            "SYN-CL-03",
+            "SYN-CL-01"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-02",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-04",
+            "SYN-CL-03",
+            "SYN-CL-07"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-03",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-05",
+            "SYN-CL-03",
+            "SYN-CL-01"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-EN-04",
+          "split": "dev",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-06",
+            "SYN-CL-05",
+            "SYN-CL-02"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-HI-01",
+          "split": "dev",
+          "language": "hi-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-HI-02",
+          "split": "held_out",
+          "language": "hi-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-06",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-KN-01",
+          "split": "dev",
+          "language": "kn-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-KN-02",
+          "split": "held_out",
+          "language": "kn-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-07",
+            "SYN-CL-04",
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-MIX-01",
+          "split": "held_out",
+          "language": "en-IN",
+          "should_abstain": false,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-07",
+            "SYN-CL-04",
+            "SYN-CL-03"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-ABS-01",
+          "split": "held_out",
+          "language": "en-IN",
+          "should_abstain": true,
+          "abstained": false,
+          "returned_refs": [
+            "SYN-CL-03",
+            "SYN-CL-02",
+            "PAGE-1-INTRO"
+          ],
+          "numeric_tokens_preserved": true
+        },
+        {
+          "query_id": "RET-ABS-02",
+          "split": "dev",
+          "language": "hi-IN",
+          "should_abstain": true,
+          "abstained": true,
+          "returned_refs": [],
+          "numeric_tokens_preserved": true
+        }
+      ]
+    }
+  },
+  "doc_intel_summary": {
+    "evaluated_documents": 3,
+    "field_extraction_accuracy": 1.0,
+    "missing_field_detection_accuracy": 1.0,
+    "contradiction_detection_accuracy": 1.0,
+    "end_to_end_traceability_rate": 1.0,
+    "mean_ocr_cer": 0.0187,
+    "cases": [
+      {
+        "doc_case_id": "DOC-PDF-CLEAN-01",
+        "extracted_count": 4,
+        "missing_required": [],
+        "discrepancies": [
+          "annual_turnover_inr",
+          "employee_count"
+        ],
+        "ocr_cer": null,
+        "provider": "pymupdf+gemini-3.5-flash-lite"
+      },
+      {
+        "doc_case_id": "DOC-PDF-MISSING-02",
+        "extracted_count": 1,
+        "missing_required": [
+          "employee_count"
+        ],
+        "discrepancies": [],
+        "ocr_cer": null,
+        "provider": "pymupdf+gemini-3.5-flash-lite"
+      },
+      {
+        "doc_case_id": "DOC-PNG-OCR-03",
+        "extracted_count": 3,
+        "missing_required": [],
+        "discrepancies": [
+          "annual_turnover_inr"
+        ],
+        "ocr_cer": 0.0187,
+        "provider": "gemini_vision:gemini-3.5-flash-lite+gemini-3.5-flash-lite"
+      }
+    ]
+  }
+}

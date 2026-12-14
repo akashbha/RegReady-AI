@@ -54,3 +54,19 @@ def test_phase2_hardening_migration_adds_immutability_revision_and_grants() -> N
     assert "chk_rulesets_synthetic_env_match" in p2_sql
     assert "REVOKE ALL ON FUNCTION public.current_user_role() FROM PUBLIC;" in p2_sql
     assert "SET search_path = public" in p2_sql
+
+
+def test_phase4_migration_0006_adds_rag_docintel_rls_and_vector_constraints() -> None:
+    p4_sql = (MIGRATIONS_DIR / "0006_phase4_knowledge_and_docintel.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "chk_regulatory_sources_synthetic_isolation" in p4_sql
+    assert "embedding_dimension = 1536" in p4_sql
+    assert "search_tsv_simple" in p4_sql
+    assert "USING hnsw (embedding vector_cosine_ops)" in p4_sql
+    assert "documents_owner_update" in p4_sql
+    assert "document_extractions_owner_insert" in p4_sql
+    assert "document_extractions_owner_update" in p4_sql
+    assert "source_change_review_required" in p4_sql
+    assert "GRANT SELECT, INSERT ON public.evaluation_runs" in p4_sql
+    assert "regready_app_runtime" in p4_sql

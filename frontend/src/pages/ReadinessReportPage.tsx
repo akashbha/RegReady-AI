@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,9 @@ export function ReadinessReportPage() {
 
   const packs = activeCase ? [...activeCase.packs].reverse() : [];
   const currentPack = packs.find((p) => p.status === "current") || packs[0] || null;
+  const docCount = activeCase?.documents?.length || 0;
+  const conflictCount =
+    activeCase?.document_extractions?.reduce((acc, ex) => acc + ex.discrepancies.length, 0) || 0;
 
   return (
     <div className="space-y-6">
@@ -95,13 +99,29 @@ export function ReadinessReportPage() {
                 </div>
               </div>
 
+              <div className="rounded-md border border-hairline bg-ivory p-3.5 text-xs">
+                <p className="font-semibold text-ink">Documentary &amp; provenance status</p>
+                <p className="mt-1 text-ink-muted">
+                  Uploaded private files: <span className="font-mono text-ink">{docCount}</span> ·
+                  Open DocIntel discrepancies:{" "}
+                  <span className="font-mono text-ink">{conflictCount}</span> ·{" "}
+                  <Link to="/documents" className="text-forest underline underline-offset-2">
+                    Inspect documents &amp; extractions
+                  </Link>
+                </p>
+              </div>
+
               <div>
                 <p className="text-xs font-semibold text-ink">
                   Source references ({currentPack.source_references.length})
                 </p>
                 <ul className="mt-1 space-y-1 font-mono text-xs text-ink-muted">
                   {currentPack.source_references.map((ref) => (
-                    <li key={ref}>{ref}</li>
+                    <li key={ref}>
+                      <Link to="/sources" className="text-forest underline underline-offset-2">
+                        {ref}
+                      </Link>
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -115,7 +135,7 @@ export function ReadinessReportPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Pack version & invalidation history ({packs.length})</CardTitle>
+              <CardTitle>Pack version &amp; invalidation history ({packs.length})</CardTitle>
             </CardHeader>
             <CardContent>
               <ul className="divide-y divide-hairline text-xs">

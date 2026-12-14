@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -113,9 +114,12 @@ export function RegulatoryPathwayPage() {
                   <div className="flex flex-wrap gap-3 text-xs text-ink-muted">
                     <span>
                       Source:{" "}
-                      <span className="font-mono text-ink">
+                      <Link
+                        to="/sources"
+                        className="font-mono text-forest underline underline-offset-2"
+                      >
                         {item.source_reference} [{item.clause_reference}]
-                      </span>
+                      </Link>
                     </span>
                     <span>
                       Rule:{" "}
@@ -139,6 +143,15 @@ export function RegulatoryPathwayPage() {
                     )}
                   </div>
 
+                  {exp && exp.supporting_evidence_refs.length > 0 && (
+                    <p className="font-mono text-xs text-ink-muted">
+                      Evidence refs:{" "}
+                      <Link to="/documents" className="text-forest underline underline-offset-2">
+                        {exp.supporting_evidence_refs.join(", ")}
+                      </Link>
+                    </p>
+                  )}
+
                   {exp && exp.unresolved_issues.length > 0 && (
                     <p className="text-xs text-[#992626]">
                       Unresolved issues: {exp.unresolved_issues.join(" | ")}
@@ -157,7 +170,7 @@ export function RegulatoryPathwayPage() {
           <CardHeader>
             <CardTitle>EvidenceGraph provenance snapshot</CardTitle>
             <CardDescription>
-              Machine-readable graph links connecting fact versions, evidence items, source
+              Machine-readable graph links connecting fact versions, uploaded documents, source
               clauses, rule executions, and ledger decisions.
             </CardDescription>
           </CardHeader>

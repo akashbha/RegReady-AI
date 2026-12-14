@@ -3,7 +3,10 @@
 > **Migration Files**:  
 > - [0001_initial_schema.sql](file:///d:/EY-Hackathon/supabase/migrations/0001_initial_schema.sql)  
 > - [0002_rls_and_storage.sql](file:///d:/EY-Hackathon/supabase/migrations/0002_rls_and_storage.sql)  
-> - [0003_phase2_hardening.sql](file:///d:/EY-Hackathon/supabase/migrations/0003_phase2_hardening.sql)
+> - [0003_phase2_hardening.sql](file:///d:/EY-Hackathon/supabase/migrations/0003_phase2_hardening.sql)  
+> - [0004_phase25_persistence_and_least_privilege.sql](file:///d:/EY-Hackathon/supabase/migrations/0004_phase25_persistence_and_least_privilege.sql)  
+> - [0005_evidence_graph_constraints_and_synthetic_ruleset.sql](file:///d:/EY-Hackathon/supabase/migrations/0005_evidence_graph_constraints_and_synthetic_ruleset.sql)  
+> - [manual_storage_policies.sql](file:///d:/EY-Hackathon/supabase/manual_storage_policies.sql) *(deferred manual Dashboard SQL for `storage.objects`)*
 
 ## 1. Design Principles
 
@@ -69,3 +72,16 @@ erDiagram
 
 - `0003_phase2_hardening.sql` extends `requirement_fulfilment` with `missing`, `unmet`, `conflicting`, `not_assessed`, and `not_required`; adds `business_cases.case_revision` (optimistic concurrency) and partial unique `idempotency_key` indexes on `business_fact_versions` and `rule_executions`; enforces `chk_rulesets_synthetic_env_match`; installs `prevent_fact_version_mutation()` trigger blocking `UPDATE`/`DELETE` on `business_fact_versions`; sets explicit `SET search_path = public` on triggers; and revokes `PUBLIC` execute grants on `SECURITY DEFINER` helpers (`current_user_role`, `owns_case`, `can_review_case`).
 - `source_clauses.embedding` is typed as `vector(1536)` in `0001_initial_schema.sql` as a placeholder dimension prior to Phase 4 embedding model selection.
+
+## 5. Phase 2.5 Live PostgreSQL Persistence & Least-Privilege Access (Stage A)
+
+- `0004_phase25_persistence_and_least_privilege.sql` and `0005_evidence_graph_constraints_and_synthetic_ruleset.sql` complete remote Stage A schema alignment (`24` total tables in `public`, all `24` with `rowsecurity = true`):
+  - Adds `case_evidence_submissions`, `case_candidate_facts`, `voice_processing_metrics`, and restricted `schema_migrations` tracking table.
+  - Extends `fact_verification_status`, `evidence_edges` constraints, `conversation_turns.external_turn_id`, and seeds `RULESET-SYN-2026`.
+  - Creates dedicated `NOBYPASSRLS` application runtime role `regready_app_runtime` (zero superuser/createdb/createrole/schema-CREATE/role-membership privileges), revokes write grants on workflow/decision tables from Supabase `authenticated` (`SELECT`-only Data API except self `user_profiles`), scopes `can_review_case` strictly to `ec.assigned_reviewer_id = auth.uid()` for `reviewer`, and revokes all runtime/API grants on `schema_migrations`.
+- Routine backend persistence executes through `PostgresCaseRepository` (`backend/app/repositories/postgres_repo.py`) using `APP_DATABASE_URL` (`regready_app_runtime` over TLS + pooled `DISCARD ALL` cleanup + `is_local=true` request JWT claims) and never silently falls back to memory.
+- **Storage Architecture Decision (Stage A Closure)**: Private buckets `msme-documents` and `readiness-artifacts` enforce `public = false` and default-deny `storage.objects` RLS (`manual_storage_policies.sql` intentionally **not** applied). All uploads, listings, short-lived `5–60s` signed URLs, DB metadata persistence (`public.documents`), compensating delete-on-rollback, and proxy downloads execute through authorized FastAPI routes using server-only credentials.
+- **Stage C Schema Staging (`0006_phase4_knowledge_and_docintel.sql`, NOT YET APPLIED)**:
+  - SHA-256: `a1b5f995667081ed87920522ba5c0aa8436c00937ade6719089c153cf6fcf3a3`.
+  - Extends `regulatory_sources` (permitted_use, review_status, synthetic isolation constraint), `source_clauses` (keeping existing `vector(1536)` verified against `gemini-embedding-2` `l2_norm=1.0`, adding HNSW cosine index `idx_source_clauses_embedding_hnsw` & `simple` GIN FTS `search_tsv_simple` for Hindi/Kannada/alphanumeric matching), `documents`/`document_extractions` + owner/reviewer RLS policies, `rulesets.source_change_review_required`, and sub-ms `double precision` telemetry columns.
+  - **Stop Gate**: Awaiting preflight review & user approval (plus reachable TCP `5432` host connectivity) prior to `db_migrate.py --apply`.

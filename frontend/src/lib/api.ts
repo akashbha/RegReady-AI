@@ -1,9 +1,29 @@
 export interface ServiceStatusItem {
   service_name: string;
   provider: string;
-  status: "configured" | "unconfigured" | "degraded";
+  status:
+    | "configured"
+    | "unconfigured"
+    | "degraded"
+    | "configured_unverified"
+    | "reachable"
+    | "failing";
   detail: string;
+  model?: string | null;
+  last_checked_at?: string | null;
+  last_latency_ms?: number | null;
   required_env_vars: string[];
+}
+
+export interface ProviderStatusReport {
+  speech: ServiceStatusItem;
+  llm: ServiceStatusItem;
+  supabase_platform: ServiceStatusItem;
+  supabase_auth_jwt: ServiceStatusItem;
+  voice_streaming_enabled: boolean;
+  ffmpeg_installed: boolean;
+  max_audio_bytes: number;
+  max_audio_duration_seconds: number;
 }
 
 export interface ServicesHealthSummary {
@@ -334,6 +354,353 @@ export interface AuditEventRecord {
   created_at: string;
 }
 
+export interface SpeechEvidenceRecord {
+  turn_id: string;
+  case_id: string;
+  case_revision: number;
+  channel: "voice" | "text";
+  provider_name: string;
+  provider_model: string;
+  requested_language: string;
+  detected_language: string | null;
+  language_detection_probability: number | null;
+  raw_transcription: string;
+  normalized_transcription: string | null;
+  audio_duration_seconds: number | null;
+  processing_latency_ms: number;
+  provider_request_id: string | null;
+  confidence_metadata: Record<string, number> | null;
+  processing_status: string;
+  timestamp: string;
+}
+
+export interface CandidateFactRecord {
+  candidate_id: string;
+  field_id: string;
+  raw_extracted_value: string;
+  normalized_value: unknown;
+  minor_units_paise: number | null;
+  value_type: string;
+  currency: string | null;
+  units: string | null;
+  transcript_evidence_span: string;
+  extraction_status: string;
+  ambiguity_flags: string[];
+  correction_target: string | null;
+  requires_confirmation: boolean;
+  clarification_reason: string | null;
+  source_turn_id: string;
+  source_case_revision: number;
+  confirmation_state: string;
+  created_at: string;
+}
+
+export interface VoiceProcessingMetric {
+  metric_id: string;
+  turn_id: string;
+  channel: string;
+  stt_status: string;
+  llm_status: string;
+  tts_status: string;
+  stt_latency_ms: number | null;
+  llm_latency_ms: number | null;
+  rule_latency_ms: number | null;
+  tts_latency_ms: number | null;
+  end_to_end_latency_ms: number | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  stt_model: string | null;
+  llm_model: string | null;
+  tts_model: string | null;
+  created_at: string;
+}
+
+export interface VoiceTurnResponse {
+  case: BusinessCaseAggregate;
+  turn_record: SpeechEvidenceRecord;
+  intent: string;
+  candidates: CandidateFactRecord[];
+  discarded_candidates: Array<Record<string, string>>;
+  requires_confirmation: boolean;
+  response_text: string;
+  response_language: string;
+  tts_status: string;
+  tts_error: string | null;
+  audio_base64: string | null;
+  audio_mime_type: string | null;
+  metrics: VoiceProcessingMetric;
+}
+
+export interface ConfirmationTurnResponse {
+  case: BusinessCaseAggregate;
+  confirmed_fact_keys: string[];
+  corrected_fact_keys: string[];
+  rejected_candidate_ids: string[];
+  response_text: string;
+  response_language: string;
+  tts_status: string;
+  tts_error: string | null;
+  audio_base64: string | null;
+  audio_mime_type: string | null;
+  metrics: VoiceProcessingMetric;
+}
+
+export interface SpeakResponse {
+  audio_base64: string;
+  mime_type: string;
+  language_code: string;
+  model: string;
+  speaker: string;
+  request_id: string | null;
+  latency_ms: number;
+}
+
+export interface CaseDocumentRecord {
+  document_id: string;
+  case_id: string;
+  uploaded_by: string;
+  document_type: string;
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  storage_bucket: string;
+  storage_object_path: string;
+  sha256_hash: string;
+  intake_status: string;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+export interface DocumentQualityInspection {
+  page_count: number;
+  image_width: number | null;
+  image_height: number | null;
+  blur_laplacian_score: number | null;
+  contrast_std: number | null;
+  is_blurry: boolean;
+  is_low_contrast: boolean;
+  is_scanned: boolean;
+  unreadable_pages: number[];
+  wrong_category_warning: string | null;
+  missing_required_fields: string[];
+  quality_warnings: string[];
+  ocr_backend_used: string | null;
+}
+
+export interface ExtractedDocumentField {
+  field_id: string;
+  raw_text: string;
+  normalized_value: unknown;
+  minor_units_paise: number | null;
+  value_type: string;
+  currency: string | null;
+  units: string | null;
+  document_id: string;
+  page_number: number;
+  bounding_box: number[] | null;
+  extraction_note: string;
+  confidence_metric: number | null;
+  confidence_explanation: string | null;
+}
+
+export interface SpeechDocumentDiscrepancy {
+  discrepancy_id: string;
+  field_key: string;
+  spoken_value: unknown;
+  document_value: unknown;
+  document_id: string;
+  page_number: number;
+  description: string;
+}
+
+export interface DocumentExtractionRecord {
+  extraction_id: string;
+  document_id: string;
+  case_id: string;
+  document_type: string;
+  extractor_provider: string;
+  extracted_text: string;
+  quality: DocumentQualityInspection;
+  extracted_fields: ExtractedDocumentField[];
+  validation_errors: string[];
+  discrepancies: SpeechDocumentDiscrepancy[];
+  prompt_injection_flagged: boolean;
+  reviewed_status: string;
+  reviewed_by: string | null;
+  created_at: string;
+}
+
+export interface DocumentExtractionActionResponse {
+  case: BusinessCaseAggregate;
+  extraction: DocumentExtractionRecord;
+  voice_summary_text: string | null;
+  audio_base64: string | null;
+  audio_mime_type: string | null;
+  tts_error: string | null;
+}
+
+export interface SignedDownloadUrl {
+  signed_url: string;
+  expires_in_seconds: number;
+  bucket: string;
+  object_path: string;
+}
+
+export interface RegulatorySourceRecord {
+  source_id: string;
+  source_code: string;
+  title: string;
+  issuing_authority: string;
+  official_url: string | null;
+  document_type: string;
+  jurisdiction: string;
+  publication_date: string | null;
+  effective_date: string | null;
+  retrieval_date: string;
+  version_label: string;
+  checksum_sha256: string;
+  language: string;
+  permitted_use: string;
+  review_status: string;
+  journey_code: string;
+  environment_classification: string;
+  is_synthetic: boolean;
+  superseded_source_id: string | null;
+  ingestion_status: string;
+  created_by: string;
+  reviewed_by: string | null;
+  activated_by: string | null;
+  activated_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export interface SourceClauseChunk {
+  clause_id: string;
+  source_id: string;
+  source_code: string;
+  source_version: string;
+  clause_ref: string;
+  parent_clause_ref: string | null;
+  section_title: string;
+  clause_type: string;
+  page_number: number;
+  clause_text: string;
+  clause_hash: string;
+  preserved_tables: string[];
+  cross_references: string[];
+  embedding_model: string | null;
+  embedding_version: string | null;
+  embedding_dimension: number | null;
+}
+
+export interface SourceWithClausesResponse {
+  source: RegulatorySourceRecord;
+  clauses: SourceClauseChunk[];
+  chunk_count: number;
+  embedded_chunk_count: number;
+  extraction_failures: string[];
+}
+
+export interface SourceUpdateImpactReport {
+  source_id: string;
+  source_code: string;
+  new_version_label: string;
+  affected_clause_refs: string[];
+  impacted_rule_ids: string[];
+  impacted_case_ids: string[];
+  rules_marked_for_review: boolean;
+  audit_note: string;
+  created_at: string;
+}
+
+export interface SourceSupersedeResponse {
+  superseded_source: RegulatorySourceRecord;
+  new_source: RegulatorySourceRecord;
+  impact_report: SourceUpdateImpactReport;
+}
+
+export interface RetrievedClauseItem {
+  chunk: SourceClauseChunk;
+  source: RegulatorySourceRecord;
+  keyword_score: number;
+  vector_score: number;
+  fused_score: number;
+  rank: number;
+  retrieval_method: string;
+}
+
+export interface RetrievalResponse {
+  query_original: string;
+  query_normalized: string;
+  numeric_tokens_preserved: boolean;
+  mode: string;
+  results: RetrievedClauseItem[];
+  abstained: boolean;
+  abstention_reason: string | null;
+  filtered_out_count: number;
+  candidate_pool_size: number;
+  retrieval_latency_ms: number;
+}
+
+export interface CitationClaim {
+  claim_text: string;
+  classification: string;
+  source_id: string;
+  source_version: string;
+  page_number: number;
+  clause_ref: string;
+  supporting_span: string;
+}
+
+export interface CitationGuardResult {
+  valid_citations: CitationClaim[];
+  rejected_citations: Array<{ citation: CitationClaim; reason: string }>;
+  source_conflicts: Array<{
+    topic_key: string;
+    clause_a_ref: string;
+    clause_b_ref: string;
+    description: string;
+  }>;
+  source_conflict_detected: boolean;
+  suppressed: boolean;
+  suppression_reason: string | null;
+  verified_explanation: string;
+}
+
+export interface KnowledgeQueryResponse {
+  retrieval: RetrievalResponse;
+  citation_guard: CitationGuardResult;
+  answer_text: string;
+  embedding_model_used: string | null;
+  embedding_latency_ms: number;
+  llm_model_used: string | null;
+  llm_latency_ms: number;
+  llm_total_tokens: number;
+  audio_base64: string | null;
+  audio_mime_type: string | null;
+  tts_error: string | null;
+  environment_classification: string;
+  is_synthetic_environment: boolean;
+}
+
+export interface OCRCapabilityReport {
+  tesseract_installed: boolean;
+  tesseract_languages: string[];
+  gemini_vision_configured: boolean;
+  recommended_backend: string;
+  notes: string;
+}
+
+export interface KnowledgeBenchmarksResponse {
+  metrics_available: boolean;
+  retrieval_benchmark: Record<string, unknown> | null;
+  voice_benchmark: Record<string, unknown> | null;
+  human_voice_recordings_count: number;
+  human_voice_evaluation_status: string;
+}
+
 export interface BusinessCaseAggregate {
   case_id: string;
   case_code: string;
@@ -348,6 +715,8 @@ export interface BusinessCaseAggregate {
   evaluated_pathway: string | null;
   facts: Record<string, BusinessFactRecord>;
   evidence_items: EvidenceSubmissionRecord[];
+  documents?: CaseDocumentRecord[];
+  document_extractions?: DocumentExtractionRecord[];
   latest_evaluation: EvaluationSnapshot | null;
   evaluation_history: EvaluationSnapshot[];
   delta_history: PathDeltaSummary[];
@@ -356,6 +725,9 @@ export interface BusinessCaseAggregate {
   packs: StructuredDecisionPack[];
   escalations: EscalationSummary[];
   audit_logs: AuditEventRecord[];
+  conversation_turns: SpeechEvidenceRecord[];
+  pending_candidates: CandidateFactRecord[];
+  processing_metrics: VoiceProcessingMetric[];
   created_at: string;
   updated_at: string;
 }
@@ -466,6 +838,12 @@ async function requestJson<T>(
 
 export const regreadyApi = {
   getServicesHealth: () => requestJson<ServicesHealthSummary>("/api/v1/health/services"),
+  getProviderStatus: () => requestJson<ProviderStatusReport>("/api/v1/health/providers"),
+  probeLiveProviders: (token: string) =>
+    requestJson<ProviderStatusReport>("/api/v1/health/providers/probe", {
+      method: "POST",
+      token,
+    }),
   getLanguages: () => requestJson<LanguageOption[]>("/api/v1/languages"),
   getSystemManifest: () => requestJson<SystemManifestResponse>("/api/v1/system/manifest"),
   getEvaluationRuns: () => requestJson<EvaluationDashboardResponse>("/api/v1/evaluation/runs"),
@@ -536,4 +914,291 @@ export const regreadyApi = {
         body: { apply_follow_up },
       },
     ),
+
+  // Phase 3 Voice & Confirmation APIs
+  submitVoiceTurn: async (
+    token: string,
+    caseId: string,
+    form: FormData,
+    signal?: AbortSignal,
+  ): Promise<VoiceTurnResponse> => {
+    const response = await fetch(`${API_BASE}/api/v1/cases/${caseId}/voice/turn`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
+      signal,
+    });
+    if (!response.ok) {
+      let code = `http_${response.status}`;
+      let message = `Voice turn failed with HTTP ${response.status}`;
+      try {
+        const payload = (await response.json()) as {
+          detail?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (payload.error?.message) {
+          code = payload.error.code || code;
+          message = payload.error.message;
+        } else if (payload.detail) {
+          message = payload.detail;
+        }
+      } catch {
+        // ignore JSON parse errors
+      }
+      throw new ApiRequestError(response.status, code, message);
+    }
+    return (await response.json()) as VoiceTurnResponse;
+  },
+
+  submitTextTurn: (
+    token: string,
+    caseId: string,
+    payload: {
+      expected_revision: number;
+      text: string;
+      language_code: string;
+      idempotency_key?: string;
+      synthesize_reply?: boolean;
+    },
+  ) =>
+    requestJson<VoiceTurnResponse>(`/api/v1/cases/${caseId}/voice/text-turn`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  confirmCandidates: (
+    token: string,
+    caseId: string,
+    payload: {
+      expected_revision: number;
+      items: Array<{
+        candidate_id: string;
+        action: "confirm" | "correct" | "reject";
+        corrected_value?: unknown;
+        correction_reason?: string | null;
+      }>;
+      presented_candidate_ids?: string[];
+      idempotency_key?: string;
+      synthesize_reply?: boolean;
+      verbalize_with_llm?: boolean;
+    },
+  ) =>
+    requestJson<ConfirmationTurnResponse>(`/api/v1/cases/${caseId}/candidates/confirm`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  speakText: (
+    token: string,
+    caseId: string,
+    payload: { text: string; language_code: string; speaker?: string },
+  ) =>
+    requestJson<SpeakResponse>(`/api/v1/cases/${caseId}/voice/speak`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  switchCaseLanguage: (
+    token: string,
+    caseId: string,
+    expected_revision: number,
+    language_code: string,
+  ) =>
+    requestJson<BusinessCaseAggregate>(`/api/v1/cases/${caseId}/language`, {
+      method: "PATCH",
+      token,
+      body: { expected_revision, language_code },
+    }),
+
+  // Phase 4 Private Storage, DocIntel & SourceVault RAG APIs
+  uploadCaseFile: async (
+    token: string,
+    caseId: string,
+    form: FormData,
+  ): Promise<{ case: BusinessCaseAggregate; document: CaseDocumentRecord }> => {
+    const response = await fetch(`${API_BASE}/api/v1/cases/${caseId}/files/upload`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
+    });
+    if (!response.ok) {
+      let code = `http_${response.status}`;
+      let message = `Document upload failed with HTTP ${response.status}`;
+      try {
+        const payload = (await response.json()) as {
+          detail?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (payload.error?.message) {
+          code = payload.error.code || code;
+          message = payload.error.message;
+        } else if (payload.detail) {
+          message = payload.detail;
+        }
+      } catch {
+        // ignore JSON parse failure
+      }
+      throw new ApiRequestError(response.status, code, message);
+    }
+    return (await response.json()) as {
+      case: BusinessCaseAggregate;
+      document: CaseDocumentRecord;
+    };
+  },
+
+  extractCaseDocument: (token: string, caseId: string, documentId: string) =>
+    requestJson<DocumentExtractionActionResponse>(
+      `/api/v1/cases/${caseId}/files/${documentId}/extract`,
+      {
+        method: "POST",
+        token,
+      },
+    ),
+
+  resolveDocumentExtraction: (
+    token: string,
+    caseId: string,
+    extractionId: string,
+    payload: {
+      expected_revision: number;
+      action: "accept_document_facts" | "flag_conflict" | "reject_extraction";
+      accepted_field_keys?: string[];
+      override_conflicting_fields?: boolean;
+      resolution_notes?: string;
+      language_code?: string;
+      synthesize_reply?: boolean;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<DocumentExtractionActionResponse>(
+      `/api/v1/cases/${caseId}/extractions/${extractionId}/resolve`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
+
+  issueSignedDownloadUrl: (token: string, caseId: string, documentId: string) =>
+    requestJson<SignedDownloadUrl>(
+      `/api/v1/cases/${caseId}/files/${documentId}/signed-url`,
+      {
+        method: "POST",
+        token,
+        body: { expires_in_seconds: 30 },
+      },
+    ),
+
+  listSources: (token: string) =>
+    requestJson<RegulatorySourceRecord[]>("/api/v1/sources", { token }),
+
+  getSourceDetail: (token: string, sourceId: string) =>
+    requestJson<SourceWithClausesResponse>(`/api/v1/sources/${sourceId}`, { token }),
+
+  ingestSource: async (token: string, form: FormData): Promise<SourceWithClausesResponse> => {
+    const response = await fetch(`${API_BASE}/api/v1/sources/ingest`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
+    });
+    if (!response.ok) {
+      let code = `http_${response.status}`;
+      let message = `Source ingestion failed with HTTP ${response.status}`;
+      try {
+        const payload = (await response.json()) as {
+          detail?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (payload.error?.message) {
+          code = payload.error.code || code;
+          message = payload.error.message;
+        } else if (payload.detail) {
+          message = payload.detail;
+        }
+      } catch {
+        // ignore JSON parse failure
+      }
+      throw new ApiRequestError(response.status, code, message);
+    }
+    return (await response.json()) as SourceWithClausesResponse;
+  },
+
+  reviewSource: (
+    token: string,
+    sourceId: string,
+    payload: { approve: boolean; review_notes?: string },
+  ) =>
+    requestJson<RegulatorySourceRecord>(`/api/v1/sources/${sourceId}/review`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  activateSource: (token: string, sourceId: string) =>
+    requestJson<RegulatorySourceRecord>(`/api/v1/sources/${sourceId}/activate`, {
+      method: "POST",
+      token,
+    }),
+
+  supersedeSource: async (
+    token: string,
+    sourceId: string,
+    form: FormData,
+  ): Promise<SourceSupersedeResponse> => {
+    const response = await fetch(`${API_BASE}/api/v1/sources/${sourceId}/supersede`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
+    });
+    if (!response.ok) {
+      throw new ApiRequestError(
+        response.status,
+        `http_${response.status}`,
+        `Source supersede failed with HTTP ${response.status}`,
+      );
+    }
+    return (await response.json()) as SourceSupersedeResponse;
+  },
+
+  queryKnowledge: (
+    token: string,
+    payload: {
+      query: string;
+      journey_code?: string;
+      case_id?: string | null;
+      mode?: "keyword_only" | "vector_only" | "hybrid";
+      top_k?: number;
+      language_code?: string;
+      speak_explanation?: boolean;
+      synthesize_with_llm?: boolean;
+    },
+  ) =>
+    requestJson<KnowledgeQueryResponse>("/api/v1/knowledge/query", {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  getOcrCapabilities: (token: string) =>
+    requestJson<OCRCapabilityReport>("/api/v1/ocr/capabilities", { token }),
+
+  getKnowledgeBenchmarks: (token: string) =>
+    requestJson<KnowledgeBenchmarksResponse>("/api/v1/evaluation/knowledge-benchmarks", {
+      token,
+    }),
 };

@@ -11,8 +11,9 @@
 | **Phase 0** | Environment inspection, architecture, RTM, DB schema, source manifest, threat model, design system, backlog | `Verified` | All 7 design/governance documents authored in `docs/` (`2026-12-13`). |
 | **Phase 1** | Repo structure, FastAPI backend scaffold, React+TS+Vite+Tailwind+shadcn frontend shell, DB migrations, Docker/CI, initial automated tests | `Verified` | Ruff lint, Pytest (`17 passed`), `tsc` + Vite build, Playwright E2E (`8 passed`), `docker compose config -q`. |
 | **Phase 2** | Deterministic rules engine, Business Context versions, Regulatory State Ledger, PathDelta, Minimum Question, EvidenceGraph, Readiness Decision Engine, `SYNTHETIC-MSME-REG-2026`, API & frontend integration | `Verified` | Ruff lint (`All checks passed!`), Pytest (`36 passed in 2.37s`, incl. Hypothesis property tests & 10 scenarios), `tsc` + Vite build (`2.42s`), Playwright E2E (`14 passed` across Desktop Chrome + Pixel 7 mobile), `docker compose config -q` (`exit 0`). Report: [phase2-verification-report.md](file:///d:/EY-Hackathon/docs/phase2-verification-report.md). |
-| **Phase 3** | Sarvam STT/TTS adapters, configurable LLM structured fact extraction, critical value confirmation workflow | `Pending` | Ready to begin on user review/approval. |
-| **Phase 4** | Knowledge Engine ingestion, clause chunking, hybrid retrieval, citation validation, live PostgreSQL persistence, document intake & extraction | `Pending` | Not started |
+| **Phase 3** | Sarvam STT/TTS adapters (`saaras:v4`, `bulbul:v4-flash`), audio capture/validation, Gemini structured extraction (`gemini-3.5-flash-lite`), Indian number normalizer, confirmation engine, bounded voice orchestration, UI Voice Workspace, benchmark suite | `Verified (TTS & Mocked Complete; Live Human Audio = 0)` | Ruff (`All checks passed!`), Pytest offline (`72 passed in 2.34s`), Live providers (`3 passed in 8.28s`), `tsc` + Vite build (`2.54s`), Playwright E2E (`18 passed in 22.3s` desktop+mobile), 20-sample balanced TTS benchmark (`17/17` completed accuracy, `3` upstream Gemini 503s, `0` human recordings). Report: [phase3-verification-report.md](file:///d:/EY-Hackathon/docs/phase3-verification-report.md). |
+| **Phase 2.5 (Stage A)** | Controlled migrations `0001`–`0005`, `regready_app_runtime` (`NOBYPASSRLS`) pooled TLS persistence (`PostgresCaseRepository`), `ES256` JWT `iss`/`aud`/`exp` enforcement, Data API write lockdown, Storage privacy verification, 2-process FastAPI restart survival | `Verified (Storage Object Policies Pending Dashboard SQL)` | Ruff (`All checks passed!`), Pytest offline (`77 passed in 2.57s`), Live tests (`7 passed in 84.32s`: 3 provider + 4 Auth/RLS/Storage/Restart), `tsc` + Vite (`2.88s`), Playwright (`18 passed in 23.1s`). Report: [phase2.5-verification-report.md](file:///d:/EY-Hackathon/docs/phase2.5-verification-report.md). |
+| **Phase 4** | Stage B Phase 3 gap closures + Stage C Knowledge Engine ingestion, clause chunking, hybrid retrieval, CitationGuard, document intake & extraction | `Pending (Next Gate)` | Stage A prerequisite verified; Stage B & Stage C not started yet. |
 | **Phase 5** | Full LangGraph workflow, PDF readiness/mock artifact rendering, EvidenceGraph UI graph | `Pending` | Not started |
 | **Phase 6** | AuthorityBridge reviewer queue workflow, full Auth/RBAC/RLS enforcement, audit logs, failure recovery | `Pending` | Not started |
 | **Phase 7** | Real Evaluation Harness execution, adversarial stress tests, real baseline vs. refined metrics (no fabricated numbers) | `Pending` | Not started |
@@ -38,18 +39,36 @@
 - [x] P2-07: Connect frontend routes to live Phase 2 APIs (with speech locked until Phase 3) and pass backend pytest (`36 passed`), Ruff, `tsc`/Vite build, and Playwright E2E (`14 passed`)
 - [x] P2-08: Publish Phase 2 specs (`rules-engine-specification.md`, `synthetic-journey-specification.md`, `phase2-test-plan.md`, `phase2-verification-report.md`)
 
-### Phase 3–8: Queued
-- [ ] Phase 3: Sarvam STT/TTS + LLM candidate extraction (`extracted` -> critical value confirmation)
-- [ ] Phase 4: Knowledge Engine ingestion, hybrid retrieval, live PostgreSQL repository, private document binary upload + extraction
+### Phase 3: Genuine Multilingual Voice & LLM Intelligence (Completed & Verified)
+- [x] P3-01: Fix Phase 2 pre-voice invariants (same-pathway pack invalidation, scoped idempotency conflicts, missing evidence check, unconditional `/submit` `403` refusal)
+- [x] P3-02: Implement Sarvam AI `SarvamSpeechAdapter` (`saaras:v4` STT `codemix`, `bulbul:v4-flash` TTS persona speakers, bounded retries, secret redaction) and backend MIME/magic-byte/RMS audio validation with ephemeral tempdir cleanup
+- [x] P3-03: Implement Gemini `ConfigurableLLMAdapter` (`gemini-3.5-flash-lite`), strict `LLMUtteranceAnalysis` Pydantic schema, transcript evidence span validation, prompt-injection screening, and deterministic `number_normalizer.py` (EN/HI/KN/Indic digits + compound words)
+- [x] P3-04: Implement `VoiceConfirmationEngine`, `BoundedVoiceOrchestrator` (persisting confirmed state independently of TTS failure), and `/api/v1/cases/{id}/voice/*`, `/candidates/*`, `/conversation`, `/language`, and `/health/providers*` endpoints
+- [x] P3-05: Upgrade Voice Workspace UI (`AudioRecorderPanel.tsx`, `VoiceWorkspacePage.tsx`, `LanguagePage.tsx`) with MediaRecorder, Web Audio RMS meter, consent gate, accessible mic controls, candidate fact confirm/edit/reject cards, audio playback/repeat, and text fallback
+- [x] P3-06: Author Phase 3 offline tests (`72 passed`), live provider tests (`3 passed`), desktop/mobile Playwright E2E (`18 passed`), 60-utterance benchmark manifest (`20` TTS samples executed), and Phase 3 docs/report
+
+### Phase 2.5 (Stage A): Live Persistence, Least-Privilege DB & Auth/RLS Gate (Verified)
+- [x] P25-01: Normalize `DATABASE_URL` formatting, install `psycopg[binary]`, build transactional migration runner (`scripts/db_migrate.py`) with SHA-256 checksums + advisory lock, and apply `0001`–`0005` against `regready-ai`
+- [x] P25-02: Provision `regready_app_runtime` (`NOBYPASSRLS`), lock Supabase Data API (`authenticated` `SELECT`-only on workflow tables), scope `can_review_case` to assigned reviewer, and implement fail-closed pooled TLS `PostgresCaseRepository` with `DISCARD ALL` + `is_local=true` JWT claim binding
+- [x] P25-03: Enforce Supabase `ES256` JWKS `iss`/`aud`/`exp` (`leeway=10`s), provision 5 isolated fictional test identities, verify live cross-user/reviewer/pool/Data-API/restart survival (`7 passed` live), and document deferred `manual_storage_policies.sql` Dashboard step
+
+### Phase 4 — Stage A Closure, Stage B Audio/Voice & Stage C Knowledge/DocIntel: Implemented (Migration `0006` Staged)
+- [x] P4-STGA: FastAPI-controlled private document Storage (`SupabasePrivateStorageAdapter` + compensating delete + `5–60s` signed URLs + proxy download), `0005` & `sslmode=verify-full` documentation, and live HTTPS Storage tests
+- [x] P4-STGB: Real `PyAV`/`ffmpeg 9.0.2` audio decoding across WAV/WebM/OGG/MP3/MP4 (`libopus`, `aac`, `libmp3lame`), ns-precision rule latency telemetry, `17/20` honest benchmark reporting, and consenting human sample manifest (`0` human samples yet)
+- [x] P4-STGC-01: SourceVault governance (`draft -> reviewed -> active -> superseded`), PyMuPDF clause chunking, scanned PDF detection, Gemini Vision OCR, and `gemini-embedding-2` (`1536`-d, no padding/truncation)
+- [x] P4-STGC-02: Hybrid FTS + `pgvector` RRF retriever with abstention, `CitationGuard`, rule-staleness impact propagation, and DocIntel quality/blur/category/injection/speech-vs-doc contradiction resolution into `PathDelta`
+- [x] P4-STGC-03: Upgraded `/documents`, `/sources`, `/pathway`, `/readiness`, and `/evaluation` views plus real Retrieval & DocIntel evaluation runner (`backend/scripts/run_retrieval_eval.py`)
+- [ ] P4-MIG-0006: Review & remotely execute `supabase/migrations/0006_phase4_knowledge_and_docintel.sql` (SHA-256 `a1b5f995667081ed87920522ba5c0aa8436c00937ade6719089c153cf6fcf3a3`) after user approval & restored TCP `5432` host connectivity
 - [ ] Phase 5: Bounded LangGraph workflow checkpoints & watermarked PDF generation
 - [ ] Phase 6: Reviewer Workspace escalation resolution & failure recovery
-- [ ] Phase 7: Real Evaluation Harness execution & adversarial stress suite
+- [ ] Phase 7: Real Evaluation Harness execution with human-recorded speaker utterances & adversarial stress suite
 - [ ] Phase 8: Final deployment docs & live E2E verification
 
 ---
 
-## Known Unresolved Issues (Phase 2 Exit)
-1. **Organizer-Prescribed Journey Pending**: Exact official Indian MSME regulatory pathway and primary sources remain unconfirmed; `SYNTHETIC-MSME-REG-2026` fixtures are isolated to dev/test.
-2. **External Credentials Unconfigured**: `SUPABASE_URL`, `SARVAM_API_KEY`, and `LLM_API_KEY` are unset.
-3. **Live PostgreSQL / pgTAP / Storage Runtime Blocked Locally**: Docker Desktop engine pipe is inactive and `supabase` CLI / `psql` are not installed; SQL migrations `0001`–`0003` are verified statically, not yet executed against a live database.
-4. **In-Memory Dev Persistence**: Active Phase 2 endpoints use `InMemoryDevCaseRepository` when `DEV_REPOSITORY_MODE=memory` in dev/test; production mode fails closed.
+## Known Unresolved Issues & Blockers (Phase 4 Stage C Exit)
+1. **Organizer-Prescribed Journey Pending**: Exact official Indian MSME regulatory pathway and primary sources remain unconfirmed (`ORGANIZER_JOURNEY_CONFIRMED=false`); `SYNTHETIC-MSME-REG-2026` fixtures are isolated to dev/test.
+2. **PostgreSQL Pooler (`5432`) Network Timeout & `0006` Stop Gate**: On the current workspace network interface, TCP port `5432`/`6543` to `aws-0-ap-south-1.pooler.supabase.com` times out (`Reachability: False`) whereas HTTPS `443` (`Auth`, `Storage`, `Sarvam`, `Gemini`) succeeds. Migrations `0001`–`0005` were applied previously; `0006_phase4_knowledge_and_docintel.sql` is staged offline awaiting explicit approval and reachable `5432` access.
+3. **Human Speaker Recordings = 0**: Only consenting human recordings are permitted; human voice evaluation remains `pending_consenting_speakers`.
+4. **Local Binary Dependencies**: `tesseract` traineddata (`eng`/`hin`/`kan`), `supabase` CLI, `psql`, and Docker Desktop daemon remain inactive/absent locally; OCR uses live `GeminiVisionOCRBackend` (`0.0187` measured CER on clean synthetic fixture) and audio decoding runs cleanly in-process via `PyAV` (`ffmpeg 9.0.2`).
+5. **Signed URL Post-Revocation Window**: Pre-issued signed download URLs remain valid for their bounded `5–60s` expiry until TTL elapses; mitigated by keeping default TTL at `30s` and using `/files/{doc_id}/download` proxy when instant revocation matters.

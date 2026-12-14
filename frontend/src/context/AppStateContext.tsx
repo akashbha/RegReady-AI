@@ -3,12 +3,20 @@ import {
   ApiRequestError,
   type BusinessCaseAggregate,
   type CaseSummaryResponse,
+  type ConfirmationTurnResponse,
+  type DocumentExtractionActionResponse,
   type EvaluationDashboardResponse,
+  type KnowledgeBenchmarksResponse,
+  type KnowledgeQueryResponse,
   type LanguageOption,
+  type OCRCapabilityReport,
+  type ProviderStatusReport,
+  type RegulatorySourceRecord,
   type ServicesHealthSummary,
   type SyntheticRulesetSummary,
   type SyntheticScenarioBrief,
   type SystemManifestResponse,
+  type VoiceTurnResponse,
   regreadyApi,
 } from "@/lib/api";
 
@@ -28,11 +36,13 @@ interface AppStateContextValue {
   setSelectedLanguage: (code: string) => void;
   languages: LanguageOption[];
   servicesHealth: ServicesHealthSummary | null;
+  providerStatus: ProviderStatusReport | null;
   manifest: SystemManifestResponse | null;
   evaluationDashboard: EvaluationDashboardResponse | null;
   backendReachable: boolean;
   backendError: string | null;
   refreshBackendState: () => Promise<void>;
+  probeLiveProviders: () => Promise<void>;
 
   // Auth & Phase 2 Case State
   authToken: string;
@@ -65,6 +75,56 @@ interface AppStateContextValue {
     status: "verified" | "conflicting" | "rejected";
   }) => Promise<boolean>;
   evaluateActiveCase: () => Promise<void>;
+  switchLanguage: (code: string) => Promise<void>;
+  submitVoiceTurn: (payload: {
+    audioBlob: Blob;
+    filename: string;
+    languageCode: string;
+    durationSeconds: number;
+    synthesizeReply: boolean;
+    signal?: AbortSignal;
+  }) => Promise<VoiceTurnResponse | null>;
+  submitTextTurn: (payload: {
+    text: string;
+    languageCode: string;
+    synthesizeReply: boolean;
+  }) => Promise<VoiceTurnResponse | null>;
+  confirmCandidates: (payload: {
+    items: Array<{
+      candidate_id: string;
+      action: "confirm" | "correct" | "reject";
+      corrected_value?: unknown;
+      correction_reason?: string | null;
+    }>;
+    presentedCandidateIds?: string[];
+    synthesizeReply: boolean;
+  }) => Promise<ConfirmationTurnResponse | null>;
+  speakText: (text: string, languageCode: string) => Promise<string | null>;
+  lastVoiceTurn: VoiceTurnResponse | null;
+  lastConfirmationTurn: ConfirmationTurnResponse | null;
+  lastSpokenAudioUrl: string | null;
+  lastSpokenText: string | null;
+  sources: RegulatorySourceRecord[];
+  ocrCapabilities: OCRCapabilityReport | null;
+  knowledgeBenchmarks: KnowledgeBenchmarksResponse | null;
+  refreshSources: () => Promise<void>;
+  uploadAndExtractDocument: (payload: {
+    file: File;
+    documentType: string;
+  }) => Promise<DocumentExtractionActionResponse | null>;
+  resolveDocumentExtraction: (payload: {
+    extractionId: string;
+    action: "accept_document_facts" | "flag_conflict" | "reject_extraction";
+    acceptedFieldKeys?: string[];
+    overrideConflictingFields?: boolean;
+    resolutionNotes?: string;
+    synthesizeReply?: boolean;
+  }) => Promise<DocumentExtractionActionResponse | null>;
+  queryKnowledge: (payload: {
+    query: string;
+    mode?: "keyword_only" | "vector_only" | "hybrid";
+    speakExplanation?: boolean;
+  }) => Promise<KnowledgeQueryResponse | null>;
 }
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
@@ -87,7 +147,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [languages, setLanguages] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [servicesHealth, setServicesHealth] = useState<ServicesHealthSummary | null>(null);
+  const [providerStatus, setProviderStatus] = useState<ProviderStatusReport | null>(null);
   const [manifest, setManifest] = useState<SystemManifestResponse | null>(null);
+  const [lastVoiceTurn, setLastVoiceTurn] = useState<VoiceTurnResponse | null>(null);
+  const [lastConfirmationTurn, setLastConfirmationTurn] =
+    useState<ConfirmationTurnResponse | null>(null);
+  const [lastSpokenAudioUrl, setLastSpokenAudioUrl] = useState<string | null>(null);
+  const [lastSpokenText, setLastSpokenText] = useState<string | null>(null);
   const [evaluationDashboard, setEvaluationDashboard] =
     useState<EvaluationDashboardResponse | null>(null);
   const [backendReachable, setBackendReachable] = useState(false);
@@ -118,6 +184,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [cases, setCases] = useState<CaseSummaryResponse[]>([]);
   const [scenarios, setScenarios] = useState<SyntheticScenarioBrief[]>([]);
   const [rulesetSummary, setRulesetSummary] = useState<SyntheticRulesetSummary | null>(null);
+  const [sources, setSources] = useState<RegulatorySourceRecord[]>([]);
+  const [ocrCapabilities, setOcrCapabilities] = useState<OCRCapabilityReport | null>(null);
+  const [knowledgeBenchmarks, setKnowledgeBenchmarks] =
+    useState<KnowledgeBenchmarksResponse | null>(null);
   const [caseLoading, setCaseLoading] = useState(false);
   const [caseError, setCaseError] = useState<{
     status: number;
@@ -169,13 +239,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const refreshBackendState = useCallback(async () => {
     try {
-      const [healthRes, langsRes, manifestRes, evalRes] = await Promise.all([
+      const [healthRes, providerRes, langsRes, manifestRes, evalRes] = await Promise.all([
         regreadyApi.getServicesHealth(),
+        regreadyApi.getProviderStatus(),
         regreadyApi.getLanguages(),
         regreadyApi.getSystemManifest(),
         regreadyApi.getEvaluationRuns(),
       ]);
       setServicesHealth(healthRes);
+      setProviderStatus(providerRes);
       setLanguages(langsRes);
       setManifest(manifestRes);
       setEvaluationDashboard(evalRes);
@@ -187,6 +259,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const probeLiveProviders = async () => {
+    if (!authToken) return;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const report = await regreadyApi.probeLiveProviders(authToken);
+      setProviderStatus(report);
+      await refreshBackendState();
+    } catch (err) {
+      handleApiFailure(err);
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
   const refreshCaseWorkspace = useCallback(async () => {
     if (!authToken) {
       return;
@@ -194,14 +281,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setCaseLoading(true);
     setCaseError(null);
     try {
-      const [caseList, scenarioList, ruleset] = await Promise.all([
+      const [caseList, scenarioList, ruleset, srcList, ocrRes, benchRes] = await Promise.all([
         regreadyApi.listCases(authToken),
         regreadyApi.listSyntheticScenarios(authToken).catch(() => []),
         regreadyApi.getSyntheticRuleset(authToken).catch(() => null),
+        regreadyApi.listSources(authToken).catch(() => []),
+        regreadyApi.getOcrCapabilities(authToken).catch(() => null),
+        regreadyApi.getKnowledgeBenchmarks(authToken).catch(() => null),
       ]);
       setCases(caseList);
       setScenarios(scenarioList);
       setRulesetSummary(ruleset);
+      setSources(srcList);
+      setOcrCapabilities(ocrRes);
+      setKnowledgeBenchmarks(benchRes);
       if (activeCaseIdRef.current) {
         const refreshed = await regreadyApi.getCase(authToken, activeCaseIdRef.current);
         setActiveCase(refreshed);
@@ -343,6 +436,279 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const switchLanguage = async (code: string) => {
+    setSelectedLanguage(code);
+    if (!authToken || !activeCase) return;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const updated = await regreadyApi.switchCaseLanguage(
+        authToken,
+        activeCase.case_id,
+        activeCase.case_revision,
+        code,
+      );
+      setActiveCase(updated);
+    } catch (err) {
+      handleApiFailure(err);
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const submitVoiceTurn = async (payload: {
+    audioBlob: Blob;
+    filename: string;
+    languageCode: string;
+    durationSeconds: number;
+    synthesizeReply: boolean;
+    signal?: AbortSignal;
+  }): Promise<VoiceTurnResponse | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const form = new FormData();
+      form.append("audio", payload.audioBlob, payload.filename);
+      form.append("expected_revision", String(activeCase.case_revision));
+      form.append("language_code", payload.languageCode);
+      form.append("declared_duration_seconds", payload.durationSeconds.toFixed(2));
+      form.append("synthesize_reply", payload.synthesizeReply ? "true" : "false");
+
+      const res = await regreadyApi.submitVoiceTurn(authToken, expectedCaseId, form, payload.signal);
+      // Guard against stale response if user switched cases during upload
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      setLastVoiceTurn(res);
+      setLastSpokenText(res.response_text);
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      return res;
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return null;
+      }
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const submitTextTurn = async (payload: {
+    text: string;
+    languageCode: string;
+    synthesizeReply: boolean;
+  }): Promise<VoiceTurnResponse | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.submitTextTurn(authToken, expectedCaseId, {
+        expected_revision: activeCase.case_revision,
+        text: payload.text,
+        language_code: payload.languageCode,
+        synthesize_reply: payload.synthesizeReply,
+      });
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      setLastVoiceTurn(res);
+      setLastSpokenText(res.response_text);
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const confirmCandidates = async (payload: {
+    items: Array<{
+      candidate_id: string;
+      action: "confirm" | "correct" | "reject";
+      corrected_value?: unknown;
+      correction_reason?: string | null;
+    }>;
+    presentedCandidateIds?: string[];
+    synthesizeReply: boolean;
+  }): Promise<ConfirmationTurnResponse | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.confirmCandidates(authToken, expectedCaseId, {
+        expected_revision: activeCase.case_revision,
+        items: payload.items,
+        presented_candidate_ids: payload.presentedCandidateIds,
+        synthesize_reply: payload.synthesizeReply,
+      });
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      setLastConfirmationTurn(res);
+      setLastSpokenText(res.response_text);
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      const caseList = await regreadyApi.listCases(authToken);
+      setCases(caseList);
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const speakText = async (text: string, languageCode: string): Promise<string | null> => {
+    if (!authToken || !activeCase || !text.trim()) return null;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.speakText(authToken, activeCase.case_id, {
+        text,
+        language_code: languageCode === "unknown" ? selectedLanguage : languageCode,
+      });
+      const url = `data:${res.mime_type};base64,${res.audio_base64}`;
+      setLastSpokenAudioUrl(url);
+      setLastSpokenText(text);
+      return url;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const refreshSources = useCallback(async () => {
+    if (!authToken) return;
+    try {
+      const list = await regreadyApi.listSources(authToken);
+      setSources(list);
+    } catch (err) {
+      handleApiFailure(err);
+    }
+  }, [authToken]);
+
+  const uploadAndExtractDocument = async (payload: {
+    file: File;
+    documentType: string;
+  }): Promise<DocumentExtractionActionResponse | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const form = new FormData();
+      form.append("document_type", payload.documentType);
+      form.append("expected_revision", String(activeCase.case_revision));
+      form.append("file", payload.file, payload.file.name);
+      const uploaded = await regreadyApi.uploadCaseFile(authToken, expectedCaseId, form);
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(uploaded.case);
+
+      const extRes = await regreadyApi.extractCaseDocument(
+        authToken,
+        expectedCaseId,
+        uploaded.document.document_id,
+      );
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(extRes.case);
+      if (extRes.voice_summary_text) {
+        setLastSpokenText(extRes.voice_summary_text);
+      }
+      return extRes;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const resolveDocumentExtraction = async (payload: {
+    extractionId: string;
+    action: "accept_document_facts" | "flag_conflict" | "reject_extraction";
+    acceptedFieldKeys?: string[];
+    overrideConflictingFields?: boolean;
+    resolutionNotes?: string;
+    synthesizeReply?: boolean;
+  }): Promise<DocumentExtractionActionResponse | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.resolveDocumentExtraction(
+        authToken,
+        expectedCaseId,
+        payload.extractionId,
+        {
+          expected_revision: activeCase.case_revision,
+          action: payload.action,
+          accepted_field_keys: payload.acceptedFieldKeys,
+          override_conflicting_fields: payload.overrideConflictingFields,
+          resolution_notes: payload.resolutionNotes,
+          language_code: selectedLanguage,
+          synthesize_reply: Boolean(payload.synthesizeReply),
+        },
+      );
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      if (res.voice_summary_text) {
+        setLastSpokenText(res.voice_summary_text);
+      }
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const queryKnowledge = async (payload: {
+    query: string;
+    mode?: "keyword_only" | "vector_only" | "hybrid";
+    speakExplanation?: boolean;
+  }): Promise<KnowledgeQueryResponse | null> => {
+    if (!authToken) return null;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.queryKnowledge(authToken, {
+        query: payload.query,
+        journey_code: activeCase?.journey_id || "SYNTHETIC-MSME-REG-2026",
+        case_id: activeCase?.case_id || null,
+        mode: payload.mode || "hybrid",
+        language_code: selectedLanguage,
+        speak_explanation: Boolean(payload.speakExplanation),
+      });
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+        setLastSpokenText(res.answer_text);
+      }
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
   return (
     <AppStateContext.Provider
       value={{
@@ -350,11 +716,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setSelectedLanguage,
         languages,
         servicesHealth,
+        providerStatus,
         manifest,
         evaluationDashboard,
         backendReachable,
         backendError,
         refreshBackendState,
+        probeLiveProviders,
         authToken,
         setAuthToken,
         activeCase,
@@ -371,6 +739,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         submitFactUpdate,
         registerEvidence,
         evaluateActiveCase,
+        switchLanguage,
+        submitVoiceTurn,
+        submitTextTurn,
+        confirmCandidates,
+        speakText,
+        lastVoiceTurn,
+        lastConfirmationTurn,
+        lastSpokenAudioUrl,
+        lastSpokenText,
+        sources,
+        ocrCapabilities,
+        knowledgeBenchmarks,
+        refreshSources,
+        uploadAndExtractDocument,
+        resolveDocumentExtraction,
+        queryKnowledge,
       }}
     >
       {children}
