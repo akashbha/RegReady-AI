@@ -15,6 +15,8 @@ ALTER TABLE public.regulatory_sources
     ADD COLUMN IF NOT EXISTS journey_code text NOT NULL DEFAULT 'SYNTHETIC-MSME-REG-2026',
     ADD COLUMN IF NOT EXISTS environment_classification text NOT NULL DEFAULT 'synthetic_dev',
     ADD COLUMN IF NOT EXISTS superseded_source_id uuid REFERENCES public.regulatory_sources(id),
+    ADD COLUMN IF NOT EXISTS reviewed_by uuid REFERENCES public.user_profiles(id),
+    ADD COLUMN IF NOT EXISTS review_notes text,
     ADD COLUMN IF NOT EXISTS activated_by uuid REFERENCES public.user_profiles(id),
     ADD COLUMN IF NOT EXISTS activated_at timestamptz;
 
@@ -70,6 +72,10 @@ ALTER TABLE public.source_clauses
     DROP CONSTRAINT IF EXISTS chk_source_clauses_clause_type,
     ADD CONSTRAINT chk_source_clauses_clause_type CHECK (
         clause_type IN ('section', 'definition', 'condition', 'exception', 'table', 'cross_reference', 'footnote')
+    ),
+    DROP CONSTRAINT IF EXISTS chk_source_clauses_embedding_provenance,
+    ADD CONSTRAINT chk_source_clauses_embedding_provenance CHECK (
+        embedding IS NULL OR (embedding_dimension = 1536 AND embedding_model IS NOT NULL)
     );
 
 ALTER TABLE public.source_clauses
@@ -95,6 +101,22 @@ ALTER TABLE public.documents
     ADD COLUMN IF NOT EXISTS quality_warnings_json jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS extracted_text text;
 
+ALTER TABLE public.documents
+    DROP CONSTRAINT IF EXISTS documents_intake_status_check,
+    ADD CONSTRAINT documents_intake_status_check CHECK (
+        intake_status IN (
+            'uploaded',
+            'scanning',
+            'extracted',
+            'extracted_pending_review',
+            'conflict_detected',
+            'accepted',
+            'rejected',
+            'failed',
+            'extraction_failed'
+        )
+    );
+
 ALTER TABLE public.document_extractions
     ADD COLUMN IF NOT EXISTS source_facts_json jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS page_numbers_json jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -104,13 +126,13 @@ ALTER TABLE public.document_extractions
 DROP POLICY IF EXISTS documents_owner_update ON public.documents;
 CREATE POLICY documents_owner_update
     ON public.documents FOR UPDATE TO regready_app_runtime
-    USING (public.owns_case(case_id) OR public.can_review_case(case_id))
-    WITH CHECK (public.owns_case(case_id) OR public.can_review_case(case_id));
+    USING (public.owns_case(case_id))
+    WITH CHECK (public.owns_case(case_id));
 
 DROP POLICY IF EXISTS document_extractions_owner_insert ON public.document_extractions;
 CREATE POLICY document_extractions_owner_insert
     ON public.document_extractions FOR INSERT TO regready_app_runtime
-    WITH CHECK (public.owns_case(case_id) OR public.can_review_case(case_id));
+    WITH CHECK (public.owns_case(case_id));
 
 DROP POLICY IF EXISTS document_extractions_owner_update ON public.document_extractions;
 CREATE POLICY document_extractions_owner_update
@@ -149,20 +171,26 @@ CREATE POLICY source_clauses_admin_write
     WITH CHECK (public.current_user_role() IN ('reviewer', 'admin'));
 
 DROP POLICY IF EXISTS rulesets_admin_write ON public.rulesets;
-CREATE POLICY rulesets_admin_write
-    ON public.rulesets FOR ALL TO regready_app_runtime
+DROP POLICY IF EXISTS rulesets_admin_insert ON public.rulesets;
+CREATE POLICY rulesets_admin_insert
+    ON public.rulesets FOR INSERT TO regready_app_runtime
+    WITH CHECK (public.current_user_role() = 'admin');
+
+DROP POLICY IF EXISTS rulesets_reviewer_admin_update ON public.rulesets;
+CREATE POLICY rulesets_reviewer_admin_update
+    ON public.rulesets FOR UPDATE TO regready_app_runtime
     USING (public.current_user_role() IN ('reviewer', 'admin'))
     WITH CHECK (public.current_user_role() IN ('reviewer', 'admin'));
 
 DROP POLICY IF EXISTS evaluation_runs_admin_insert ON public.evaluation_runs;
 CREATE POLICY evaluation_runs_admin_insert
     ON public.evaluation_runs FOR INSERT TO regready_app_runtime
-    WITH CHECK (public.current_user_role() IN ('reviewer', 'admin'));
+    WITH CHECK (public.current_user_role() = 'admin');
 
 DROP POLICY IF EXISTS evaluation_case_results_admin_insert ON public.evaluation_case_results;
 CREATE POLICY evaluation_case_results_admin_insert
     ON public.evaluation_case_results FOR INSERT TO regready_app_runtime
-    WITH CHECK (public.current_user_role() IN ('reviewer', 'admin'));
+    WITH CHECK (public.current_user_role() = 'admin');
 
 GRANT SELECT, INSERT ON public.evaluation_runs, public.evaluation_case_results TO regready_app_runtime;
 GRANT SELECT ON public.evaluation_runs, public.evaluation_case_results TO authenticated;
