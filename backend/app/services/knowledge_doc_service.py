@@ -233,10 +233,12 @@ class KnowledgeDocService:
         principal: AuthPrincipal,
         environment: SourceEnvironmentClass | None = None,
     ) -> list[RegulatorySourceRecord]:
-        _ = principal
         await self._ensure_dev_seeded()
         target_env = environment or self._expected_env()
-        return self._knowledge_repo.list_sources(environment=target_env)
+        return self._knowledge_repo.list_sources(
+            environment=target_env,
+            principal=principal,
+        )
 
     async def get_source_with_clauses(
         self,
@@ -244,14 +246,13 @@ class KnowledgeDocService:
         source_id: str,
         principal: AuthPrincipal,
     ) -> SourceWithClausesResponse:
-        _ = principal
         await self._ensure_dev_seeded()
-        src = self._knowledge_repo.get_source(source_id)
+        src = self._knowledge_repo.get_source(source_id, principal=principal)
         if src.environment_classification != self._expected_env():
             raise EnvironmentIsolationError(
                 "Cross-environment access to regulatory source is forbidden."
             )
-        clauses = self._knowledge_repo.list_clauses(source_id=source_id)
+        clauses = self._knowledge_repo.list_clauses(source_id=source_id, principal=principal)
         embedded_cnt = sum(1 for c in clauses if c.embedding is not None)
         return SourceWithClausesResponse(
             source=src,
@@ -321,7 +322,7 @@ class KnowledgeDocService:
             created_by=principal.user_id,
         )
         SourceVaultManager.validate_source_environment_boundaries(source)
-        existing = self._knowledge_repo.list_sources(environment=None)
+        existing = self._knowledge_repo.list_sources(environment=None, principal=principal)
         SourceVaultManager.check_duplicate_source(
             existing_sources=existing,
             source_code=source.source_code,
@@ -385,7 +386,7 @@ class KnowledgeDocService:
         review_notes: str | None = None,
     ) -> RegulatorySourceRecord:
         await self._ensure_dev_seeded()
-        current = self._knowledge_repo.get_source(source_id)
+        current = self._knowledge_repo.get_source(source_id, principal=principal)
         updated = SourceVaultManager.review_source(
             source=current,
             principal=principal,
@@ -401,7 +402,7 @@ class KnowledgeDocService:
         principal: AuthPrincipal,
     ) -> RegulatorySourceRecord:
         await self._ensure_dev_seeded()
-        current = self._knowledge_repo.get_source(source_id)
+        current = self._knowledge_repo.get_source(source_id, principal=principal)
         updated = SourceVaultManager.activate_source(
             source=current,
             principal=principal,
@@ -423,8 +424,20 @@ class KnowledgeDocService:
         """Supersede source, flag impacted deterministic rules, & invalidate affected packs."""
         SourceVaultManager.require_reviewer_or_admin(principal, "supersede regulatory sources")
         await self._ensure_dev_seeded()
-        old_source = self._knowledge_repo.get_source(old_source_id)
-        old_clauses = self._knowledge_repo.list_clauses(source_id=old_source_id)
+        old_source = self._knowledge_repo.get_source(old_source_id, principal=principal)
+        if old_source.review_status in {
+            SourceReviewStatus.DRAFT,
+            SourceReviewStatus.REJECTED,
+            SourceReviewStatus.SUPERSEDED,
+        }:
+            raise DomainValidationError(
+                f"Source in '{old_source.review_status.value}' state cannot be superseded.",
+                code="invalid_supersession_target_state",
+            )
+        old_clauses = self._knowledge_repo.list_clauses(
+            source_id=old_source_id,
+            principal=principal,
+        )
 
         created = await self.register_and_ingest_source(
             principal=principal,
@@ -445,43 +458,51 @@ class KnowledgeDocService:
             raw_text=new_raw_text,
             generate_embeddings=True,
         )
-        new_src = created.source.model_copy(update={"superseded_source_id": old_source_id})
-        new_src = self._knowledge_repo.save_source(new_src, principal=principal)
-        new_src = SourceVaultManager.review_source(
-            source=new_src,
+        draft_with_link = created.source.model_copy(update={"superseded_source_id": old_source_id})
+        existing_sources = self._knowledge_repo.list_sources(environment=None, principal=principal)
+        SourceVaultManager.validate_supersession(
+            new_source=draft_with_link,
+            old_source=old_source,
+            existing_sources=existing_sources,
+        )
+        new_reviewed = SourceVaultManager.review_source(
+            source=draft_with_link,
             principal=principal,
             approve=True,
             review_notes=review_notes or f"Supersedes {old_source.version_label}",
         )
-        if activate_new_source:
-            new_src = SourceVaultManager.activate_source(
-                source=new_src,
+        new_active = (
+            SourceVaultManager.activate_source(
+                source=new_reviewed,
                 principal=principal,
                 organizer_journey_confirmed=self._settings.organizer_journey_confirmed,
             )
-        new_src = self._knowledge_repo.save_source(new_src, principal=principal)
-
+            if activate_new_source
+            else None
+        )
         superseded_old = old_source.model_copy(
             update={"review_status": SourceReviewStatus.SUPERSEDED}
         )
-        superseded_old = self._knowledge_repo.save_source(superseded_old, principal=principal)
 
         manifest = self._case_service._active_manifest()
         cases = self._case_repo.list_all_cases(principal=principal)
         active_case_ids = [c.case_id for c in cases if c.journey_id == old_source.journey_code]
 
         impact = SourceVaultManager.detect_source_update_impact(
-            updated_source=new_src,
+            updated_source=new_active or new_reviewed,
             previous_clauses=old_clauses,
             new_clauses=created.clauses,
             manifest=manifest,
             active_case_ids=active_case_ids,
         )
+        superseded_old, new_src = self._knowledge_repo.complete_source_supersession(
+            new_source_reviewed=new_reviewed,
+            new_source_active=new_active,
+            old_source_superseded=superseded_old,
+            flag_rules=bool(impact.rules_marked_for_review),
+            principal=principal,
+        )
         if impact.rules_marked_for_review:
-            self._knowledge_repo.flag_ruleset_source_change(
-                impacted_source_id=new_src.source_id,
-                principal=principal,
-            )
             # Flag active packs on affected synthetic cases so stale dossiers never look valid
             for case_agg in cases:
                 if case_agg.case_id not in active_case_ids:
@@ -568,11 +589,12 @@ class KnowledgeDocService:
                     query=req.query,
                     query_embedding=query_vec,
                     flt=flt,
+                    principal=principal,
                 )
             except Exception:
                 # Fall back to Postgres-loaded LocalHybridRetriever if SQL helper hits pre-0006
-                sources = self._knowledge_repo.list_sources(environment=None)
-                chunks = self._knowledge_repo.list_clauses()
+                sources = self._knowledge_repo.list_sources(environment=None, principal=principal)
+                chunks = self._knowledge_repo.list_clauses(principal=principal)
                 retrieval = LocalHybridRetriever.retrieve(
                     query=req.query,
                     sources=sources,
@@ -582,8 +604,8 @@ class KnowledgeDocService:
                     mode=req.mode,
                 )
         else:
-            sources = self._knowledge_repo.list_sources(environment=None)
-            chunks = self._knowledge_repo.list_clauses()
+            sources = self._knowledge_repo.list_sources(environment=None, principal=principal)
+            chunks = self._knowledge_repo.list_clauses(principal=principal)
             retrieval = LocalHybridRetriever.retrieve(
                 query=req.query,
                 sources=sources,

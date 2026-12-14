@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -16,6 +17,8 @@ from app.core.exceptions import (
 )
 from app.core.security import AuthPrincipal, UserRole
 from app.modules.rules_engine.evaluator import RuleManifest
+
+_SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 
 
 class SourceReviewStatus(StrEnum):
@@ -194,6 +197,80 @@ class SourceVaultManager:
                     code="duplicate_source_content",
                 )
 
+    @staticmethod
+    def validate_chunk_embedding_provenance(chunk: SourceClauseChunk) -> None:
+        """Reject embedded clauses missing model, version, dimension=1536, or content hash."""
+        if chunk.embedding is None:
+            return
+        if len(chunk.embedding) != 1536 or chunk.embedding_dimension != 1536:
+            raise DomainValidationError(
+                f"Clause '{chunk.clause_ref}' requires exact 1536-dim embedding provenance.",
+                code="invalid_embedding_provenance",
+            )
+        if not chunk.embedding_model or not chunk.embedding_model.strip():
+            raise DomainValidationError(
+                f"Clause '{chunk.clause_ref}' embedding is missing embedding_model.",
+                code="missing_embedding_model",
+            )
+        if not chunk.embedding_version or not chunk.embedding_version.strip():
+            raise DomainValidationError(
+                f"Clause '{chunk.clause_ref}' embedding is missing embedding_version.",
+                code="missing_embedding_version",
+            )
+        if not chunk.clause_hash or not _SHA256_RE.fullmatch(chunk.clause_hash):
+            raise DomainValidationError(
+                f"Clause '{chunk.clause_ref}' is missing a valid 64-hex SHA-256 content_hash.",
+                code="invalid_content_hash",
+            )
+
+    @staticmethod
+    def validate_supersession(
+        *,
+        new_source: RegulatorySourceRecord,
+        old_source: RegulatorySourceRecord,
+        existing_sources: list[RegulatorySourceRecord],
+    ) -> None:
+        """Enforce same-journey, same-environment, non-self, acyclic supersession."""
+        if new_source.source_id == old_source.source_id:
+            raise DomainValidationError(
+                "Self-referencing regulatory source supersession is forbidden.",
+                code="self_supersession_forbidden",
+            )
+        if old_source.review_status in {SourceReviewStatus.DRAFT, SourceReviewStatus.REJECTED}:
+            raise DomainValidationError(
+                f"Source in '{old_source.review_status.value}' status cannot be superseded.",
+                code="invalid_supersession_target_state",
+            )
+        if old_source.review_status == SourceReviewStatus.SUPERSEDED:
+            raise DomainValidationError(
+                "Source has already been superseded.",
+                code="already_superseded",
+            )
+        if (
+            new_source.environment_classification != old_source.environment_classification
+            or new_source.is_synthetic != old_source.is_synthetic
+            or new_source.journey_code != old_source.journey_code
+        ):
+            raise EnvironmentIsolationError(
+                "Cross-environment or cross-journey source supersession is forbidden."
+            )
+
+        by_id = {s.source_id: s for s in existing_sources}
+        by_id[new_source.source_id] = new_source
+        visited: set[str] = {new_source.source_id}
+        cursor: str | None = old_source.source_id
+        for _ in range(128):
+            if cursor is None:
+                break
+            if cursor in visited:
+                raise DomainValidationError(
+                    "Cyclic regulatory source supersession chain is forbidden.",
+                    code="cyclic_supersession_forbidden",
+                )
+            visited.add(cursor)
+            node = by_id.get(cursor)
+            cursor = node.superseded_source_id if node is not None else None
+
     @classmethod
     def review_source(
         cls,
@@ -209,6 +286,11 @@ class SourceVaultManager:
             raise DomainValidationError(
                 "Superseded sources cannot be re-reviewed or reactivated.",
                 code="superseded_source_immutable",
+            )
+        if source.review_status != SourceReviewStatus.DRAFT:
+            raise DomainValidationError(
+                f"Only draft sources can be reviewed (current='{source.review_status.value}').",
+                code="invalid_source_review_state",
             )
         next_status = SourceReviewStatus.REVIEWED if approve else SourceReviewStatus.REJECTED
         return source.model_copy(

@@ -1,60 +1,71 @@
 # RegReady AI — Sanitized Connectivity & Migration `0006` Preflight Review Report
 
 > **Review Date**: `2026-12-14`  
-> **Target Environment**: `SYNTHETIC-MSME-REG-2026` (Supabase project `regready-ai`, Mumbai `ap-south-1`, `PostgreSQL 17.12`)  
+> **Target Environment**: `SYNTHETIC-MSME-REG-2026` (`ORGANIZER_JOURNEY_CONFIRMED = false`, Supabase project `regready-ai`, Mumbai `ap-south-1`, `PostgreSQL 17.12`)  
 > **Execution Status**: **STOPPED AT APPROVAL GATE (`0006` NOT APPLIED REMOTELY)**
 
 ---
 
-## 1. Sanitized Connectivity & DNS Diagnostics
+## 1. Sanitized Connectivity & TLS Diagnostics
 
-All probes ran read-only with zero credential or URI exposure and without disabling OS firewalls/antivirus or switching pooled session execution to transaction pooling (`6543`).
+All probes executed read-only with zero credential or URI exposure, without disabling OS firewalls/antivirus, without hardcoding transient ELB IPs, and retaining session pooling on port `5432` (no transaction pooling on `6543`).
 
 | Check | Target Host / Port | Observed Result | Classification |
 |---|---|---|---|
-| **DNS (`supabase.co` REST/Auth)** | `nugaungevgeieimbczds.supabase.co` | `A`: `104.18.38.10`, `172.64.149.246`; `AAAA` NAT64: `64:ff9b::6812:260a`, `64:ff9b::ac40:95f6` | **Healthy** |
-| **DNS (Direct DB)** | `db.nugaungevgeieimbczds.supabase.co` | `AAAA` (IPv6-only): `2406:da1a:109c:2601:ccd4:3d53:c84:a617` | **Healthy (IPv6)** |
-| **DNS (Session Pooler)** | `aws-0-ap-south-1.pooler.supabase.com` | `CNAME` ELB -> `A`: `3.111.105.85`, `65.0.195.55`; `AAAA` NAT64: `64:ff9b::36f:6955`, `64:ff9b::4100:c337` | **Healthy** |
-| **TCP `443` + HTTPS APIs** | `nugaungevgeieimbczds.supabase.co:443` | `TcpTestSucceeded = True`; `/auth/v1/health` -> `HTTP 200` (`GoTrue v2.199.0`); `/rest/v1/` without bearer -> fail-closed `HTTP 401` | **Healthy (TLS)** |
-| **TCP `5432` (Session Pooler)** | `aws-0-ap-south-1.pooler.supabase.com:5432` | `TcpTestSucceeded = True` via Ethernet NAT64 (`64:ff9b::36f:6955`), intermittent timeouts observed earlier under multi-address IPv6/IPv4 failover across dual active interfaces (`Ethernet` dual-stack + `WiFi` `172.17.0.169` IPv4-only) | **Reachable (Intermittent Dual-Stack Timing)** |
-| **TCP `6543` (Tx Pooler)** | `aws-0-ap-south-1.pooler.supabase.com:6543` | `TcpTestSucceeded = True` (not used; session pooler `5432` retained) | **Reachable (Unused)** |
-| **Direct PostgreSQL Handshake** | `DATABASE_URL` (`postgres`) & `APP_DATABASE_URL` (`regready_app_runtime`) | **Both Connected** to DB `postgres` port `5432`, `ssl_in_use = True` (`sslmode=require`), `PostgreSQL 17.12` | **TLS + Auth Healthy** |
-| **Migration Preflight (`--dry-run`)** | `backend/scripts/db_migrate.py --dry-run` | Completed cleanly: `existing_public_table_count = 24`, `0001`–`0005` `already_applied` (exact SHA-256 match), `0006` `pending` | **Ready for Approval** |
+| **DNS (Session Pooler)** | `aws-0-ap-south-1.pooler.supabase.com` | `CNAME` ELB -> `A`: `3.111.105.85`, `65.0.195.55`; previously also observed NAT64 `AAAA`: `64:ff9b::36f:6955` | **Healthy** |
+| **TCP `5432` (Session Pooler)** | `aws-0-ap-south-1.pooler.supabase.com:5432` | `TcpTestSucceeded = True`, `RemotePort = 5432` | **Reachable** |
+| **TCP `443` (HTTPS REST/Auth)** | `nugaungevgeieimbczds.supabase.co:443` | `TcpTestSucceeded = True`, `RemotePort = 443` | **Healthy** |
+| **PostgreSQL TLS `verify-full` Probe** | `aws-0-ap-south-1.pooler.supabase.com:5432` (`certifi` WebPKI bundle) | Rejected with `SSL error: certificate verify failed` because Supabase pooler chains to Supabase's dedicated Root CA (`prod-ca-2021.crt`, not public WebPKI) and `SUPABASE_PG_SSLROOTCERT` / `%APPDATA%\postgresql\root.crt` are absent locally | **Encrypted (`sslmode=require`); `verify-full` pending CA file** |
+| **Migration Preflight (`--dry-run`)** | `backend/scripts/db_migrate.py --dry-run` (`DATABASE_URL`, session pooler `5432`) | Connected cleanly to `PostgreSQL 17.12` (`ssl_in_use = True`); `existing_public_table_count = 24`; `0001`–`0005` `already_applied` matching exact SHA-256; `0006` `pending` | **Ready for Approval** |
+| **Disposable Local PostgreSQL Check** | `docker info`, `Get-Command postgres,initdb,pg_ctl,psql` | Local Docker Desktop Linux engine pipe unavailable and no local `postgres`/`psql` binaries installed | **Unavailable Locally (Static + Mocked + Remote Dry-Run Only)** |
 
-### Network Root Cause & Safe Windows Troubleshooting Notes
-- Previous intermittent timeouts occurred at the **network transport/dual-homed routing layer** (not DNS, TLS, or PostgreSQL auth): this host simultaneously binds dual-stack NAT64 `Ethernet` (`2409:...` / `64:ff9b::/96`) and IPv4-only `WiFi` (`172.17.0.169`), causing multi-address failover delays across 4 pooler IPs under short socket connect timeouts.
-- If timeouts reoccur on Windows without disabling firewall/antivirus: (1) use a single active uplink (`Ethernet` or `WiFi`, avoiding simultaneous split routing), (2) verify corporate/hotspot NAT allows outbound TCP `5432` or add a specific outbound allow rule for `3.111.105.85` / `65.0.195.55` TCP `5432` rather than disabling Windows Defender Firewall, (3) avoid switching `DATABASE_URL` to port `6543` since session advisory locks (`pg_try_advisory_lock`) and `RESET ROLE; DISCARD ALL;` rely on session pooling (`5432`).
-
----
-
-## 2. Migration `0006` Security & Compatibility Review Report
-
-- **File**: [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql) (`196` lines, `10,451` bytes)
-- **Recalculated SHA-256 Digest**: `207d0dd9819f28e3c1a1cc8d735d4feb295b15347669758df461607dc4c70d6d`
-- **Previously Applied Migrations `0001`–`0005`**: Verified unmodified and checksum-matched in remote `public.schema_migrations`:
-  - `0001_initial_schema.sql`: `06b802d59d43fa73910145288ca0771d8c789c2858e6c25b3e2f1918c95eae75`
-  - `0002_rls_and_storage.sql`: `037f8bd744c6e492291451587df0a774993b9f379434bf356722f57e0fec11f3`
-  - `0003_phase2_hardening.sql`: `a8772d1d5c8a65ea85613ca96fb5c38b1a6827b020b4f6a8519ed49bc5d692ec`
-  - `0004_phase25_persistence_and_least_privilege.sql`: `64c584635682218f3c1b602184833d4b3963e920c88c70ac5c28578085478d47`
-  - `0005_evidence_graph_constraints_and_synthetic_ruleset.sql`: `9a9eabe6a5229fb0ebcfe458c07c4d81ca179b076f614a45171ea057637ce6c3`
-
-### Issues Found & Resolved in Staged `0006` Before Approval
-1. **CHECK Constraint Conflict (`documents_intake_status_check`)**: `0001` restricted `documents.intake_status` to `('uploaded','scanning','extracted','rejected','failed')`, whereas Stage C DocIntel persists `'extracted_pending_review'`, `'conflict_detected'`, `'accepted'`, and `'extraction_failed'`. `0006` now updates `documents_intake_status_check` safely.
-2. **Missing Reviewer Provenance Columns on `regulatory_sources`**: Added `reviewed_by uuid REFERENCES public.user_profiles(id)` and `review_notes text` so full SourceVault approval metadata persists cleanly in `PostgresKnowledgeRepository`.
-3. **Missing Embedding Model/Dimension Pairing Check**: Added `chk_source_clauses_embedding_provenance CHECK (embedding IS NULL OR (embedding_dimension = 1536 AND embedding_model IS NOT NULL))`.
-4. **Tightened Least-Privilege RLS Policies (`TO regready_app_runtime`)**:
-   - Narrowed `documents_owner_update` and `document_extractions_owner_insert` strictly to `public.owns_case(case_id)` (preventing reviewers from overwriting raw applicant upload records while preserving `document_extractions_owner_update` for assigned reviewer `can_review_case(case_id)` disposition).
-   - Split `rulesets` write policy into `rulesets_admin_insert` (`admin` only, matching `0002`) and `rulesets_reviewer_admin_update` (`reviewer` / `admin` strictly for `source_change_review_required` updates on source supersession).
-   - Preserved `admin`-only `INSERT` on `evaluation_runs` and `evaluation_case_results` (`0002` parity).
-
-### Full Compatibility & Security Audit Checklist
-- **Existing Records & Backfill**: Live remote catalog shows `regulatory_sources = 0`, `source_clauses = 0`, `documents = 0`, and `rulesets = 1` (`RULESET-SYN-2026`, `is_synthetic = true`). New nullable columns or `NOT NULL DEFAULT` values apply without backfill errors or constraint violations.
-- **Destructive SQL Check**: Zero `DROP TABLE`, `TRUNCATE`, `DELETE`, or column drops. `voice_processing_metrics` integer-to-`double precision` casts are lossless upgrades.
-- **Embedding & HNSW Compatibility**: Preserves `vector(1536)` (`vector 0.8.2` installed in `public`), indexes `hnsw (embedding vector_cosine_ops)`, and adds generated `search_tsv_simple` GIN index for Devanagari/Kannada/alphanumeric FTS alongside existing `search_tsv`.
-- **Direct Data API (`authenticated`) Restriction**: Preserved `0004` read-only (`SELECT`) Data API grants across all workflow/SourceVault tables; all `0006` write policies target `TO regready_app_runtime` (`NOBYPASSRLS`) enforcing `public.current_user_role()`, `owns_case()`, and `can_review_case()`.
-- **Immutability Preserved**: `audit_logs` (`trg_audit_logs_immutable`) and `business_fact_versions` (`trg_business_fact_versions_immutable`) triggers remain untouched and append-only.
-- **Transactional Runner Verification**: `db_migrate.py::apply_pending_migrations()` acquires `pg_try_advisory_lock(...)`, executes `m.sql_text` and `INSERT INTO public.schema_migrations` inside a single `conn.transaction()`, ensuring failed SQL cannot record a false migration row.
+### Safe TLS `verify-full` Configuration Steps
+To upgrade `DATABASE_URL` and `APP_DATABASE_URL` from `sslmode=require` to `sslmode=verify-full`:
+1. Download `prod-ca-2021.crt` from **Supabase Dashboard -> Project Settings -> Database -> SSL Configuration**.
+2. Save it locally outside git (or set `SUPABASE_PG_SSLROOTCERT=D:\certs\prod-ca-2021.crt` in `backend/.env`, or place it at `%APPDATA%\postgresql\root.crt`). `backend/app/db/__init__.py` automatically upgrades both migration and runtime connections to `sslmode=verify-full` once `SUPABASE_PG_SSLROOTCERT` exists.
 
 ---
 
-**Ready for Final User Approval**: Run `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` only upon explicit approval of SHA-256 `207d0dd9819f28e3c1a1cc8d735d4feb295b15347669758df461607dc4c70d6d`.
+## 2. Migration `0006` Security Corrections & Compatibility Audit
+
+- **File**: [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql) (`748` lines, `32,913` bytes)
+- **Recalculated SHA-256 Digest**: `46e0b1289bd97174c7fc3a1d058cf640b82b4f2d6001e13b89c23f9ce3b2955c`
+- **Previously Applied Migrations `0001`–`0005`**: Verified unmodified and checksum-matched in live `public.schema_migrations`:
+  - `0001_initial_schema.sql`: `06b802d59d43fa73910145288ca0771d8c789c2858e6c25b3e2f1918c95eae75` (`21,497` bytes)
+  - `0002_rls_and_storage.sql`: `037f8bd744c6e492291451587df0a774993b9f379434bf356722f57e0fec11f3` (`11,868` bytes)
+  - `0003_phase2_hardening.sql`: `a8772d1d5c8a65ea85613ca96fb5c38b1a6827b020b4f6a8519ed49bc5d692ec` (`6,142` bytes)
+  - `0004_phase25_persistence_and_least_privilege.sql`: `64c584635682218f3c1b602184833d4b3963e920c88c70ac5c28578085478d47` (`20,612` bytes)
+  - `0005_evidence_graph_constraints_and_synthetic_ruleset.sql`: `9a9eabe6a5229fb0ebcfe458c07c4d81ca179b076f614a45171ea057637ce6c3` (`2,433` bytes)
+
+### All 6 Post-Audit Security Corrections Applied Before Remote Execution
+1. **Explicit `IS NOT NULL` Embedding Provenance CHECK**:
+   - Strengthened `chk_source_clauses_embedding_provenance` so non-null embeddings strictly require `embedding_dimension IS NOT NULL AND embedding_dimension = 1536`, `embedding_model IS NOT NULL AND btrim(embedding_model) <> ''`, `embedding_version IS NOT NULL AND btrim(embedding_version) <> ''`, and `content_hash IS NOT NULL AND content_hash ~ '^[a-f0-9]{64}$'` (eliminating PostgreSQL `NULL` three-valued CHECK bypass).
+   - Paired with `SourceVaultManager.validate_chunk_embedding_provenance()` and `PostgresKnowledgeRepository.save_source()` `ON CONFLICT` `COALESCE` updates preserving `embedding_version` and `content_hash`.
+2. **Reviewer Ruleset Modification Restriction & Scoped `SECURITY DEFINER` RPC**:
+   - Dropped `rulesets_reviewer_admin_update` and replaced it with `rulesets_admin_update` (`USING`/`WITH CHECK` strictly `public.current_user_role() = 'admin'`), blocking reviewers from updating `rule_manifest_json`, `ruleset_code`, `version_label`, `journey_code`, `is_synthetic`, `reviewed_by`, or `review_status`.
+   - Added `public.flag_ruleset_source_impact(p_source_id uuid)` (`SECURITY DEFINER SET search_path = public, auth`, `REVOKE ALL FROM PUBLIC, anon, authenticated`, `GRANT EXECUTE TO regready_app_runtime, service_role`), validating `auth.uid()` and `public.user_profiles.role IN ('reviewer', 'admin')`, updating only `source_change_review_required` & `impacted_by_source_id` on matching journey/environment rulesets, and writing an append-only `public.audit_logs` record. Updated `PostgresKnowledgeRepository.flag_ruleset_source_change()` to invoke this RPC instead of raw table `UPDATE`.
+3. **Hardened SourceVault Lifecycle Governance**:
+   - Replaced `FOR ALL` policies on `regulatory_sources` and `source_clauses` with operation-specific `INSERT` and `UPDATE` policies (`regready_app_runtime` only, `reviewer`/`admin` only) and zero `DELETE` policies.
+   - Added `enforce_regulatory_source_governance()` (`BEFORE INSERT OR UPDATE OR DELETE`) and `preserve_source_clauses_immutability()`: enforces `draft` entry and valid transitions (`draft -> reviewed|rejected`, `reviewed -> active|rejected|superseded`, `active -> superseded`), requires `reviewed_by`, `activated_by`, and `activated_at` for `active`, forbids `external_research_non_runtime` activation, freezes core source metadata and non-draft clause text/hashes, forbids deletion, and blocks self, cross-environment, cross-journey, or cyclic (`WITH RECURSIVE` up to depth 128) `superseded_source_id` references.
+   - Added atomic `complete_source_supersession()` transaction across PostgreSQL lifecycle transition steps and ruleset flagging.
+4. **Scoped Source & Clause Read Isolation (Replacing Broad `0002` `auth.uid() IS NOT NULL`)**:
+   - Replaced `regulatory_sources_read_auth` and `source_clauses_read_auth`: `reviewer`/`admin` retain full administrative visibility; applicants (`msme_applicant`) see only active `synthetic_dev` non-research sources/clauses for `SYNTHETIC-MSME-REG-2026` (or matching owned case journeys), plus `superseded` sources exclusively when linked to an authorized decision on an owned/assigned case via `public.has_historical_source_access(uuid)` (`SECURITY DEFINER SET search_path = public, auth`). Data API (`authenticated`) remains `SELECT`-only per `0004`.
+5. **Composite Document-to-Case Integrity & Extraction Provenance Triggers**:
+   - Added `uq_documents_id_case UNIQUE (id, case_id)` on `public.documents` and enforced composite FKs `(document_id, case_id)` on `public.document_extractions`, `(storage_document_id, case_id)` on `public.case_evidence_submissions` (`ON DELETE SET NULL (storage_document_id)`), and `(source_document_id, case_id)` on `public.business_fact_versions`.
+   - Installed `prevent_document_identity_mutation()`, `prevent_evidence_submission_reassignment()`, and `preserve_document_extraction_provenance()` triggers blocking document/case reassignment and protecting extracted evidence (`discrepancies_json` modifications by non-owner reviewers are blocked so reviewers can update only disposition columns `reviewed_status`, `reviewed_by`, `confidence_notes` under their authenticated `auth.uid()`).
+6. **Caller-Bound `PostgresKnowledgeRepository` Reads**:
+   - Required `principal: AuthPrincipal` across `KnowledgeRepository` (`list_sources`, `get_source`, `list_clauses`, `query_hybrid_sql`) and executed all `PostgresKnowledgeRepository` reads strictly inside `least_privilege_rls_transaction()` (`RESET ROLE; DISCARD ALL;`), removing all unauthenticated/role-only reads.
+
+### Verification Status & Limitations
+- **Executed Locally / Remotely (Read-Only)**:
+  - `cd backend; .\.venv\Scripts\ruff check app tests scripts`: `0` issues.
+  - `cd backend; .\.venv\Scripts\pytest tests --ignore=tests/live -v`: **`101 passed`** (mocked providers + in-memory/mocked repo assertions, including `test_sql_migrations.py` & `test_migration_0006_security.py`).
+  - `cd frontend; npm run typecheck; npm run build`: **`0` TypeScript errors**, built cleanly.
+  - `cd frontend; npx playwright test`: **`20 passed`** (`Desktop Chrome` + `Pixel 7` mobile).
+  - `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run`: **Passed** against remote `PostgreSQL 17.12` on port `5432` (`0006` detected `pending`, `0001`–`0005` untouched).
+- **Limitation Requiring Disclosure**:
+  - Live SQL execution against an isolated disposable local PostgreSQL container/instance was **not possible** in this workspace because Docker Desktop's engine pipe and local `postgres`/`psql` binaries are not active/installed; SQL triggers, constraints, and RLS clauses in `0006` have been verified by static structural assertions, PostgreSQL 17 grammar inspection, Python unit/repository security tests, and remote `--dry-run` catalog preflight, and will undergo live PostgreSQL role execution tests once `--apply` is approved.
+
+---
+
+**Ready for Final User Approval**: Run `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` **only upon explicit user approval** of SHA-256 `46e0b1289bd97174c7fc3a1d058cf640b82b4f2d6001e13b89c23f9ce3b2955c`.

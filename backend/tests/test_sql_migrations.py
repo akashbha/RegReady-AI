@@ -61,12 +61,42 @@ def test_phase4_migration_0006_adds_rag_docintel_rls_and_vector_constraints() ->
         encoding="utf-8"
     )
     assert "chk_regulatory_sources_synthetic_isolation" in p4_sql
+    assert "chk_regulatory_sources_active_provenance" in p4_sql
+    assert "chk_regulatory_sources_superseded_not_self" in p4_sql
+    assert "embedding_dimension IS NOT NULL" in p4_sql
     assert "embedding_dimension = 1536" in p4_sql
+    assert "embedding_model IS NOT NULL" in p4_sql
+    assert "btrim(embedding_model) <> ''" in p4_sql
+    assert "embedding_version IS NOT NULL" in p4_sql
+    assert "btrim(embedding_version) <> ''" in p4_sql
+    assert "content_hash IS NOT NULL" in p4_sql
+    assert "content_hash ~ '^[a-f0-9]{64}$'" in p4_sql
     assert "search_tsv_simple" in p4_sql
     assert "USING hnsw (embedding vector_cosine_ops)" in p4_sql
+    assert "uq_documents_id_case UNIQUE (id, case_id)" in p4_sql
+    assert "fk_document_extractions_doc_case" in p4_sql
+    assert "fk_case_evidence_submissions_doc_case" in p4_sql
+    assert "fk_fact_versions_doc_case" in p4_sql
+    assert "trg_documents_immutable_identity" in p4_sql
+    assert "trg_document_extractions_preserve_provenance" in p4_sql
+    assert "trg_regulatory_sources_governance" in p4_sql
+    assert "trg_source_clauses_immutability" in p4_sql
+    assert "public.flag_ruleset_source_impact(p_source_id uuid)" in p4_sql
+    assert "public.has_historical_source_access(target_source_id uuid)" in p4_sql
+    assert "rulesets_reviewer_admin_update" in p4_sql
+    assert "CREATE POLICY rulesets_admin_update" in p4_sql
+    assert "FOR ALL TO regready_app_runtime" not in p4_sql
+    assert "regulatory_sources_admin_insert" in p4_sql
+    assert "regulatory_sources_admin_update" in p4_sql
+    assert "source_clauses_admin_insert" in p4_sql
+    assert "source_clauses_admin_update" in p4_sql
     assert "documents_owner_update" in p4_sql
     assert "document_extractions_owner_insert" in p4_sql
     assert "document_extractions_owner_update" in p4_sql
     assert "source_change_review_required" in p4_sql
     assert "GRANT SELECT, INSERT ON public.evaluation_runs" in p4_sql
+    assert (
+        "REVOKE ALL ON FUNCTION public.flag_ruleset_source_impact(uuid) "
+        "FROM PUBLIC, anon, authenticated;"
+    ) in p4_sql
     assert "regready_app_runtime" in p4_sql

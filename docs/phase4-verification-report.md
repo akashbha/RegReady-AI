@@ -3,7 +3,7 @@
 > **Date**: `2026-12-14`  
 > **Project**: `RegReady AI` — EY Techathon 7.0 ("AI for Every Business")  
 > **Active Environment**: `SYNTHETIC-MSME-REG-2026` (`ORGANIZER_JOURNEY_CONFIRMED = false`, zero real regulations invented)  
-> **Stop Gate**: **STOPPED BEFORE APPLYING REMOTE MIGRATION `0006`**. `supabase/migrations/0006_phase4_knowledge_and_docintel.sql` (SHA-256 `a1b5f995667081ed87920522ba5c0aa8436c00937ade6719089c153cf6fcf3a3`) awaits explicit user review and approval (and reachable TCP port `5432` host connectivity).
+> **Stop Gate**: **STOPPED BEFORE APPLYING REMOTE MIGRATION `0006`**. [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql) (`748` lines, `32,913` bytes, verified SHA-256 `46e0b1289bd97174c7fc3a1d058cf640b82b4f2d6001e13b89c23f9ce3b2955c`) awaits explicit user review and approval (detailed in [migration-0006-review-report.md](file:///d:/EY-Hackathon/docs/migration-0006-review-report.md)).
 
 ---
 
@@ -34,12 +34,12 @@
 | Check Category | Exact Command & Environment | Observed Result |
 |---|---|---|
 | **Backend Lint (`ruff`)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\ruff check app tests scripts` | **Passed (`0` issues)** |
-| **Offline Unit & API Pytest (Mocked Providers + In-Memory Repo)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests --ignore=tests/live -v` | **`94 passed` in `6.98s`** (includes Stage A private storage ACLs, Stage B PyAV & normalizer tests, Stage C SourceVault, embedding dim checks, Hybrid RRF, CitationGuard, DocIntel conflict/blur/injection tests, and `0001`–`0006` SQL structure tests) |
-| **Frontend Typecheck & Production Build** | `cd d:\EY-Hackathon\frontend; npm run typecheck; npm run build` | **Passed (`0` TS errors, `dist/assets/index-B-2NeN98.js` built in `4.03s`)** |
-| **Desktop & Mobile E2E Playwright (`phase1`–`phase4`)** | `cd d:\EY-Hackathon\frontend; npx playwright test` | **`20 passed` in `1.5m`** (`10` specs x `Desktop Chrome` & `Pixel 7` mobile against fastAPI `memory` repo & mocked external calls) |
-| **Live HTTPS Providers + Private Storage + Section 6 Demo** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests\live\test_live_providers.py tests\live\test_stage_a_storage_live.py tests\live\test_live_rag_and_docintel.py -k "not with_postgres_roles" -v -s` | **`7 passed, 1 deselected` in `52.32s`** over TLS `443` (real Sarvam `saaras:v4` + `bulbul:v4-flash`, PyAV WebM/Opus, `gemini-3.5-flash-lite` + Vision OCR, `gemini-embedding-2` dim `1536`, real `msme-documents` bucket upload/expiry/cleanup, speech-vs-doc PathDelta flip & Sarvam Hindi TTS readback) |
-| **Live PostgreSQL Pooler (`5432`) Role/Persistence Checks** | `test_check_postgres_session_pooler_port_reachability_status` + TCP `5432` check | **Blocked by Host Network**: `aws-0-ap-south-1.pooler.supabase.com:5432` unreachable from workspace (`Reachability: False`); `1` Postgres-role test deselected (`-k "not with_postgres_roles"`), and remote `test_stage_a_supabase_persistence.py` deferred until port `5432` connectivity resumes. |
-| **Docker Compose Validation** | `cd d:\EY-Hackathon; docker compose config -q` | **Exit `0`** (local Docker Desktop engine inactive) |
+| **Offline Unit & API Pytest (Mocked Providers + In-Memory/Mocked Repo)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests --ignore=tests/live -v` | **`101 passed` in `4.62s`** (includes Stage A private storage ACLs, Stage B PyAV & normalizer tests, Stage C SourceVault, embedding provenance & dim checks, Hybrid RRF, CitationGuard, DocIntel conflict/blur/injection, caller-bound `PostgresKnowledgeRepository` checks, pool identity reset, and `0001`–`0006` SQL security checks) |
+| **Frontend Typecheck & Production Build** | `cd d:\EY-Hackathon\frontend; npm run typecheck; npm run build` | **Passed (`0` TS errors, `dist/assets/index-B-2NeN98.js` built in `3.86s`)** |
+| **Desktop & Mobile E2E Playwright (`phase1`–`phase4`)** | `cd d:\EY-Hackathon\frontend; npx playwright test` | **`20 passed` in `28.7s`** (`10` specs x `Desktop Chrome` & `Pixel 7` mobile against FastAPI `memory` repo & mocked external calls) |
+| **Migration Preflight & PostgreSQL Connectivity (`5432`, Read-Only)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run` | **Passed (`PostgreSQL 17.12` over TLS `sslmode=require`)**: TCP `5432` & `443` reachable; `0001`–`0005` `already_applied` matching SHA-256; `0006` (`46e0b1289b...55c`) staged `pending` |
+| **Prior Live HTTPS Providers + Private Storage + Section 6 Demo** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests\live\test_live_providers.py tests\live\test_stage_a_storage_live.py tests\live\test_live_rag_and_docintel.py -k "not with_postgres_roles" -v -s` | **`7 passed, 1 deselected` in `52.32s`** (recorded prior to offline `0006` SQL security revisions; live `PostgresKnowledgeRepository` & PostgreSQL-role tests remain gated until `0006` `--apply` approval) |
+| **Disposable Local PostgreSQL Container Check** | `docker info` + local `postgres`/`psql` check | **Unavailable Locally**: Docker Desktop Linux engine inactive and no local `postgres`/`psql` binary installed; live `0006` SQL execution awaits remote approval |
 
 ---
 
@@ -71,24 +71,24 @@ Executed live via `cd d:\EY-Hackathon\backend; .\.venv\Scripts\python scripts\ru
 
 1. **Pending Human Voice Evaluation**: `0` human-recorded audio samples captured locally (`human_voice_evaluation_status = "pending_consenting_speakers"`).
 2. **Signed Download URL Revocation Window**: Once `/files/{doc_id}/signed-url` issues a Supabase Storage signed link (`5–60s` bounded expiry), revoking a reviewer assignment does not invalidate that token mid-window until TTL expiry (`30s` default); high-sensitivity downloads can enforce instant ACL revocation via `/files/{doc_id}/download`.
-3. **Host Tooling & Network Constraints**: TCP `5432`/`6543` to Supabase Pooler times out from the current host network; local `tesseract` traineddata (`eng`/`hin`/`kan`), `psql`, `supabase` CLI, and Docker Desktop engine are not running locally (`GeminiVisionOCRBackend` covers trilingual EN/HI/KN OCR when connected).
+3. **Host Tooling & TLS CA Constraints**: TCP `5432` and `443` reachability are restored, while `sslmode=verify-full` with public `certifi` fails handshake verification against Supabase's private pooler CA (`SUPABASE_PG_SSLROOTCERT` / `prod-ca-2021.crt` not yet provisioned locally, so connections run encrypted over `sslmode=require`). Local `tesseract` traineddata (`eng`/`hin`/`kan`), `psql`, `supabase` CLI, and Docker Desktop engine remain absent/inactive (`GeminiVisionOCRBackend` covers trilingual EN/HI/KN OCR when connected).
 4. **Organizer Journey Pending**: `ORGANIZER_JOURNEY_CONFIRMED` remains `false`; all UI/backend regulatory outputs remain visibly watermarked `SYNTHETIC-MSME-REG-2026`.
 
 ---
 
 ## 5. New Migration Awaiting Approval (`0006`)
 
-Before running `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` (once port `5432` connectivity is available), explicit approval is requested for:
-- **File**: [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql)
-- **Verified SHA-256**: `a1b5f995667081ed87920522ba5c0aa8436c00937ade6719089c153cf6fcf3a3`
-- **Summary of Changes**:
-  - Adds SourceVault governance columns (`permitted_use`, `review_status`, `journey_code`, `environment_classification`, `superseded_source_id`, `activated_by`, `activated_at`) and strict `chk_regulatory_sources_synthetic_isolation` CHECK constraint.
-  - Extends `source_clauses` (`page_number`, `parent_clause_ref`, `clause_type`, `embedding_model`, `embedding_version`, `embedding_dimension = 1536` CHECK, `content_hash`, generated `search_tsv_simple` GIN index for Devanagari/Kannada/alphanumeric search, and `hnsw (embedding vector_cosine_ops)` index — preserving `vector(1536)`).
-  - Adds DocIntel inspection columns (`documents`, `document_extractions`) + `documents_owner_update`, `document_extractions_owner_insert`, `document_extractions_owner_update` RLS policies for `regready_app_runtime`.
-  - Adds `rulesets.source_change_review_required` & double-precision sub-ms latency columns on `voice_processing_metrics` + reviewer/admin SourceVault/evaluation RLS policies.
+Before running `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply`, explicit approval is requested for:
+- **File**: [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql) (`748` lines, `32,913` bytes)
+- **Verified SHA-256**: `46e0b1289bd97174c7fc3a1d058cf640b82b4f2d6001e13b89c23f9ce3b2955c`
+- **Summary of Hardened Changes** (see [migration-0006-review-report.md](file:///d:/EY-Hackathon/docs/migration-0006-review-report.md) for full details):
+  - Adds SourceVault governance columns (`reviewed_by`, `review_notes`, `permitted_use`, `review_status`, `journey_code`, `environment_classification`, `superseded_source_id`, `activated_by`, `activated_at`), `chk_regulatory_sources_synthetic_isolation`, `chk_regulatory_sources_superseded_not_self`, `chk_regulatory_sources_active_provenance`, operation-specific policies replacing `FOR ALL`, `enforce_regulatory_source_governance()` + `preserve_source_clauses_immutability()` lifecycle/anti-cycle triggers, and narrowed `SELECT` policies (`has_historical_source_access(uuid)`).
+  - Extends `source_clauses` (`page_number`, `parent_clause_ref`, `clause_type`, `embedding_model`, `embedding_version`, explicit `IS NOT NULL` `chk_source_clauses_embedding_provenance`, `content_hash`, generated `search_tsv_simple` GIN index, and `hnsw (embedding vector_cosine_ops)` index preserving `vector(1536)`).
+  - Enforces composite `(document_id, case_id)` / `(storage_document_id, case_id)` / `(source_document_id, case_id)` FKs via `uq_documents_id_case` and installs immutability triggers (`prevent_document_identity_mutation`, `prevent_evidence_submission_reassignment`, `preserve_document_extraction_provenance`).
+  - Restricts `rulesets` `INSERT` and `UPDATE` strictly to `'admin'`, introduces `flag_ruleset_source_impact(uuid)` (`SECURITY DEFINER SET search_path = public, auth`) writing `audit_logs` + updating impact flags only, upgrades `voice_processing_metrics` latency columns to `double precision`, and keeps `0001`–`0005` untouched.
 
 ---
 
 ## 6. Phase 5 Readiness Assessment
 
-Phase 4 Stage A closure, Stage B, and Stage C application code, evaluation harness, offline regression (`94/94`), live HTTPS provider/Storage/RAG/DocIntel E2E (`7/7`), and Desktop/Mobile Playwright E2E (`20/20`) are complete and verified. **Phase 5 has not started.** Next authorized gate: review & apply `0006` over reachable PostgreSQL (`5432`) with live `PostgresKnowledgeRepository` & `PostgresCaseRepository` verification before proceeding to Phase 5 (full LangGraph durable checkpointing and watermarked PDF dossier rendering).
+Phase 4 Stage A closure, Stage B, Stage C application code, expanded `0006` SQL/repository security hardenings, offline regression (**`101/101`**), frontend build, and Desktop/Mobile Playwright E2E (**`20/20`**) are complete and verified. **Phase 5 has not started.** Next authorized gate: approve & apply `0006` via `db_migrate.py --apply`, verify live PostgreSQL `PostgresKnowledgeRepository`, RAG abstention/eval dataset expansion, and live `PostgresCaseRepository` storage/role ACLs before beginning Phase 5.
