@@ -16,21 +16,14 @@ const ALL_ROUTES = [
 ];
 
 test.describe("Phase 1 & 2 UI baseline checks", () => {
-  test("displays synthetic governance notice, speech lock, and unconfigured external services", async ({
+  test("displays synthetic governance notice, voice controls, and unconfigured external services", async ({
     page,
   }) => {
     await page.goto("/workspace");
     await expect(page.getByText("Synthetic prototype only")).toBeVisible();
     await expect(page.getByText(/external services unconfigured/)).toBeVisible();
-    await expect(page.getByText("Speech disabled until Phase 3")).toBeVisible();
-
-    const micButton = page.getByRole("button", { name: "Record speech input" });
-    await expect(micButton).toBeVisible();
-    await expect(micButton).toBeDisabled();
-
-    const box = await micButton.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.height).toBeGreaterThanOrEqual(56);
+    await expect(page.getByText("Speech: unconfigured")).toBeVisible();
+    await expect(page.getByText("LLM: unconfigured")).toBeVisible();
   });
 
   test("language selection updates active language badge and persists", async ({ page }) => {

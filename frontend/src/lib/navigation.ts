@@ -18,8 +18,8 @@ export const NAV_ITEMS: NavItem[] = [
     path: "/workspace",
     label: "Voice workspace",
     group: "Intake & facts",
-    phaseStatus: "Phase 2 text & questions",
-    summary: "Minimum Question Engine clarification intake with Phase 3 speech gated off.",
+    phaseStatus: "Phase 3 live",
+    summary: "Multilingual microphone capture, transcript review, candidate confirmation, and TTS.",
   },
   {
     path: "/facts",

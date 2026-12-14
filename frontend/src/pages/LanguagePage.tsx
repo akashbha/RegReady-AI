@@ -6,8 +6,10 @@ import { useAppState } from "@/context/AppStateContext";
 import { cn } from "@/lib/utils";
 
 export function LanguagePage() {
-  const { languages, selectedLanguage, setSelectedLanguage, servicesHealth } = useAppState();
-  const speechService = servicesHealth?.services.find((s) => s.service_name === "speech");
+  const { languages, selectedLanguage, switchLanguage, providerStatus, servicesHealth } =
+    useAppState();
+  const speechService =
+    providerStatus?.speech || servicesHealth?.services.find((s) => s.service_name === "speech");
 
   return (
     <div className="space-y-6">
@@ -45,7 +47,7 @@ export function LanguagePage() {
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  onClick={() => setSelectedLanguage(lang.code)}
+                  onClick={() => void switchLanguage(lang.code)}
                   className={cn(
                     "flex min-h-[68px] items-center justify-between rounded-lg border px-4 py-3 text-left transition-colors",
                     selected

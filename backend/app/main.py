@@ -3,6 +3,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.adapters.llm_adapter import ConfigurableLLMAdapter
+from app.adapters.speech_adapter import SarvamSpeechAdapter
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
@@ -23,6 +25,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/docs" if resolved.app_env != "production" else None,
         redoc_url="/redoc" if resolved.app_env != "production" else None,
     )
+
+    app.state.settings = resolved
+    app.state.speech_adapter = SarvamSpeechAdapter(resolved)
+    app.state.llm_adapter = ConfigurableLLMAdapter(resolved)
 
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(

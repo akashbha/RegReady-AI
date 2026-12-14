@@ -45,12 +45,12 @@ export function BusinessFactsPage() {
       value: parsedValue,
       is_explicit_null: isExplicitNull,
       source_evidence_ref: recordAsConflict
-        ? "doc:manual-conflict-check"
+        ? "turn:manual-conflict-check"
         : "turn:business-facts-editor",
-      source_type: recordAsConflict ? "document" : "user_edit",
+      source_type: "user_edit",
       confirmation_status:
         parsedValue === false ? "confirmed_negative" : "confirmed",
-      verification_status: recordAsConflict ? "evidence_supported" : "user_confirmed",
+      verification_status: "user_confirmed",
       correction_reason: correctionReason.trim() || null,
       record_as_conflict_if_different: recordAsConflict,
     });
