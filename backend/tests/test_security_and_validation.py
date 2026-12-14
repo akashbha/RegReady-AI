@@ -89,8 +89,15 @@ def test_reviewer_endpoint_enforces_rbac_roles() -> None:
 
 def test_upload_validation_checks_size_mime_and_magic_bytes() -> None:
     valid_pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
+    with pytest.raises(InvalidUploadError, match="traversal"):
+        validate_upload_metadata_and_magic_bytes(
+            "../../udyam_sample.pdf",
+            "application/pdf",
+            valid_pdf,
+        )
+
     clean_name, sha = validate_upload_metadata_and_magic_bytes(
-        "../../udyam_sample.pdf",
+        "udyam_sample.pdf",
         "application/pdf",
         valid_pdf,
     )

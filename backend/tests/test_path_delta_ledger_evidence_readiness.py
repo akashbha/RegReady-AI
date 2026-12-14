@@ -279,6 +279,7 @@ def test_jwks_asymmetric_jwt_and_ignores_user_metadata_role() -> None:
     token = jwt.encode(
         {
             "sub": "user-jwks-1",
+            "iss": "https://example.supabase.co/auth/v1",
             "aud": "authenticated",
             "role": "authenticated",
             "user_metadata": {"role": "admin"},

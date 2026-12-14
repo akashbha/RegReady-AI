@@ -113,7 +113,7 @@ def test_fact_change_invalidates_stale_pack_and_records_delta_and_audit(
     assert latest_delta["new_pathway"] == "PATHWAY_STANDARD_REGISTRATION"
     assert first_pack_id in latest_delta["invalidated_pack_ids"]
 
-    # Idempotent replay with same key & stale revision keeps current state without increment
+    # Idempotent replay with exact identical payload keeps current state without increment
     replay = tc.post(
         f"/api/v1/cases/{case['case_id']}/facts",
         headers=headers,
@@ -121,11 +121,95 @@ def test_fact_change_invalidates_stale_pack_and_records_delta_and_audit(
             "expected_revision": case["case_revision"],
             "fact_key": "annual_turnover_inr",
             "value": "7500000.00",
+            "source_type": "user_edit",
+            "source_evidence_ref": "turn:edit-1",
+            "correction_reason": "Audited revenue exceeded 50 lakh",
             "idempotency_key": "idem-turn-75l",
         },
     )
     assert replay.status_code == 200
     assert replay.json()["case_revision"] == updated["case_revision"]
+
+    # Reusing same idempotency_key with a different payload must fail with 409 Conflict
+    conflicting_reuse = tc.post(
+        f"/api/v1/cases/{case['case_id']}/facts",
+        headers=headers,
+        json={
+            "expected_revision": updated["case_revision"],
+            "fact_key": "annual_turnover_inr",
+            "value": "8500000.00",
+            "source_type": "user_edit",
+            "source_evidence_ref": "turn:edit-1",
+            "idempotency_key": "idem-turn-75l",
+        },
+    )
+    assert conflicting_reuse.status_code == 409
+    assert conflicting_reuse.json()["error"]["code"] == "idempotency_payload_conflict"
+
+
+def test_pre_voice_invariants_same_pathway_invalidation_evidence_resolution_and_approval_refusal(
+    phase2_client: tuple[TestClient, str],
+) -> None:
+    tc, key = phase2_client
+    headers = {"Authorization": f"Bearer {_make_token(key, 'applicant-invariants')}"}
+
+    # 1. Start ready SCN-01 case (PATHWAY_MICRO_EXEMPT_FILING, ready_for_mock_preparation)
+    res = tc.post(
+        "/api/v1/synthetic/scenarios/SCN-01-NORMAL-PATHWAY/instantiate",
+        headers=headers,
+        json={"apply_follow_up": True},
+    )
+    assert res.status_code == 201
+    case = res.json()
+    assert case["packs"][-1]["readiness_outcome"] == "ready_for_mock_preparation"
+    pack_v_before = case["packs"][-1]["pack_id"]
+
+    # 2. Unauthorized official submission must be refused even when case is ready
+    submit_res = tc.post(
+        f"/api/v1/cases/{case['case_id']}/submit",
+        headers=headers,
+        json={"requested_action": "official_government_submission"},
+    )
+    assert submit_res.status_code == 403
+    assert submit_res.json()["error"]["code"] == "unauthorized_action"
+    audit_res = tc.get(f"/api/v1/cases/{case['case_id']}/audit", headers=headers)
+    assert any(a["action"] == "official_submission_refused" for a in audit_res.json())
+
+    # 3. Changing turnover 38L -> 45L keeps same pathway/ledger, yet MUST invalidate prior report
+    same_path_edit = tc.post(
+        f"/api/v1/cases/{case['case_id']}/facts",
+        headers=headers,
+        json={
+            "expected_revision": case["case_revision"],
+            "fact_key": "annual_turnover_inr",
+            "value": "4500000.00",
+            "source_type": "user_edit",
+            "source_evidence_ref": "turn:turnover-adjust",
+            "correction_reason": "Revised estimate within Micro limit",
+        },
+    )
+    assert same_path_edit.status_code == 200
+    after = same_path_edit.json()
+    assert after["evaluated_pathway"] == "PATHWAY_MICRO_EXEMPT_FILING"
+    packs_map = {p["pack_id"]: p for p in after["packs"]}
+    assert packs_map[pack_v_before]["status"] == "invalidated"
+    assert pack_v_before in after["delta_history"][-1]["invalidated_pack_ids"]
+
+    # 4. Dangling documentary evidence reference must be rejected
+    bad_ev = tc.post(
+        f"/api/v1/cases/{case['case_id']}/facts",
+        headers=headers,
+        json={
+            "expected_revision": after["case_revision"],
+            "fact_key": "annual_turnover_inr",
+            "value": "4600000.00",
+            "source_type": "document",
+            "source_evidence_ref": "doc:nonexistent-doc-id",
+            "verification_status": "evidence_supported",
+        },
+    )
+    assert bad_ev.status_code == 422
+    assert bad_ev.json()["error"]["code"] == "missing_evidence_reference"
 
 
 def test_optimistic_concurrency_409_and_cross_user_403_isolation(

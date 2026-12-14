@@ -132,6 +132,10 @@ class BusinessFactRecord(BaseModel):
         """Return True if any later version explicitly superseded ``version_id``."""
         return any(ver.superseded_version_id == version_id for ver in self.versions)
 
+    def has_open_contradictions(self) -> bool:
+        """Return True only when unresolved contradictions remain on this fact."""
+        return any(c.resolution_status == "open" for c in self.open_contradictions)
+
 
 def normalize_fact_value(
     schema: FactSchemaDefinition,

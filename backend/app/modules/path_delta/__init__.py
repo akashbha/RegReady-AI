@@ -653,7 +653,13 @@ class PathDeltaEngine:
                 current_ledger=ledger_items,
             )
             pathway_changed = previous_snapshot.evaluated_pathway != evaluated_pathway
-            has_material_change = bool(diffs or pathway_changed)
+            has_material_change = bool(
+                diffs
+                or pathway_changed
+                or trigger_fact_key is not None
+                or changed_evidence_type is not None
+                or changed_rule_ids
+            )
             invalidated_ids = (
                 list(active_pack_ids_to_invalidate or []) if has_material_change else []
             )

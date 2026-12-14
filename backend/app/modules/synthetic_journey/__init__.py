@@ -612,6 +612,14 @@ SYNTHETIC_DEMO_SCENARIOS: tuple[SyntheticScenarioSpec, ...] = (
             _fact("in_prohibited_heritage_zone", False),
             _fact("uses_hazardous_solvents", False),
         ],
+        initial_evidence=[
+            {
+                "evidence_id": "syn-ledger-conflict",
+                "evidence_type": "synthetic_turnover_ledger",
+                "title": "Synthetic Conflicting Turnover Ledger",
+                "status": "verified",
+            }
+        ],
         follow_up_facts=[
             (
                 _fact(
@@ -722,12 +730,15 @@ def build_evidence_records(
     raw_items: list[dict[str, str]],
 ) -> list[EvidenceSubmissionRecord]:
     """Build EvidenceSubmissionRecord objects from fixture definitions."""
-    return [
-        EvidenceSubmissionRecord(
-            case_id=case_id,
-            evidence_type=item["evidence_type"],
-            title=item["title"],
-            status=item.get("status", "verified"),
-        )
-        for item in raw_items
-    ]
+    records: list[EvidenceSubmissionRecord] = []
+    for item in raw_items:
+        kwargs: dict[str, str] = {
+            "case_id": case_id,
+            "evidence_type": item["evidence_type"],
+            "title": item["title"],
+            "status": item.get("status", "verified"),
+        }
+        if "evidence_id" in item:
+            kwargs["evidence_id"] = item["evidence_id"]
+        records.append(EvidenceSubmissionRecord(**kwargs))
+    return records

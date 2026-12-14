@@ -72,6 +72,20 @@ class RevisionConflictError(RegReadyError):
         )
 
 
+class IdempotencyConflictError(RegReadyError):
+    """Raised when an idempotency key is reused with a conflicting payload or scope."""
+
+    def __init__(self, idempotency_key: str):
+        super().__init__(
+            code="idempotency_payload_conflict",
+            message=(
+                f"Idempotency key '{idempotency_key}' was already used with a different "
+                "payload or operation."
+            ),
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+
 class DomainValidationError(RegReadyError):
     """Raised on invalid business fact types, rule schemas, or invalid state transitions."""
 
@@ -91,6 +105,37 @@ class EnvironmentIsolationError(RegReadyError):
             code="environment_isolation_violation",
             message=message,
             status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+class ExternalProviderError(RegReadyError):
+    """Raised when an upstream Speech or LLM provider fails, times out, or rate-limits."""
+
+    def __init__(
+        self,
+        provider: str,
+        message: str,
+        *,
+        status_code: int = status.HTTP_502_BAD_GATEWAY,
+        retryable: bool = True,
+    ):
+        super().__init__(
+            code="external_provider_error",
+            message=f"{provider} provider error: {message}",
+            status_code=status_code,
+        )
+        self.provider = provider
+        self.retryable = retryable
+
+
+class RateLimitExceededError(RegReadyError):
+    """Raised when per-user or per-case voice/LLM rate limits are exceeded."""
+
+    def __init__(self, message: str = "Rate limit exceeded. Please wait before retrying."):
+        super().__init__(
+            code="rate_limit_exceeded",
+            message=message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         )
 
 

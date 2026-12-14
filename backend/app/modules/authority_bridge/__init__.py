@@ -1,5 +1,6 @@
 """Contracts for AuthorityBridge: clarification, bounded refusal, and human escalation."""
 
+import uuid
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -18,8 +19,10 @@ class EscalationTriggerReason(StrEnum):
 class EscalationSummary(BaseModel):
     """Structured handoff packet for Reviewer Workspace."""
 
+    escalation_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     case_id: str
     trigger_reason: EscalationTriggerReason
     summary: str
     unresolved_items: list[str] = Field(default_factory=list)
     status: str = "open"
+    assigned_reviewer_id: str | None = None

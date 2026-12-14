@@ -465,7 +465,7 @@ def _evaluate_leaf(
 
     if (
         record.verification_status == FactVerificationStatus.CONFLICTING
-        or record.open_contradictions
+        or record.has_open_contradictions()
     ):
         return LogicalValue.CONFLICT
 
@@ -567,7 +567,9 @@ def evaluate_rule(
         if rec is None or rec.verification_status == FactVerificationStatus.UNKNOWN:
             missing.append(fk)
             continue
-        if rec.verification_status == FactVerificationStatus.CONFLICTING or rec.open_contradictions:
+        if rec.verification_status == FactVerificationStatus.CONFLICTING or (
+            rec.has_open_contradictions()
+        ):
             conflicting.append(fk)
             continue
         ver = rec.current_version()

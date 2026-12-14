@@ -176,7 +176,7 @@ class MinimumQuestionEngine:
                 return False
             if (
                 rec.verification_status == FactVerificationStatus.CONFLICTING
-                or rec.open_contradictions
+                or rec.has_open_contradictions()
             ):
                 return False
             ver = rec.current_version()
@@ -236,7 +236,7 @@ class MinimumQuestionEngine:
                     rec = facts.get(fk)
                     if rec and (
                         rec.verification_status == FactVerificationStatus.CONFLICTING
-                        or rec.open_contradictions
+                        or rec.has_open_contradictions()
                     ):
                         continue
 

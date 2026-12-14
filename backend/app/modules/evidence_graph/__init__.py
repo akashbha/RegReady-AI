@@ -184,7 +184,7 @@ class EvidenceGraphBuilder:
                     f"{fk}={ver.normalized_value!r} (v{ver.version_no})",
                     verification_status=ver.verification_status.value,
                 )
-                rel = "contradicts" if rec.open_contradictions else "supports"
+                rel = "contradicts" if rec.has_open_contradictions() else "supports"
                 edges.append(
                     EvidenceEdge(
                         from_type=EvidenceNodeType.FACT_VERSION,

@@ -135,7 +135,8 @@ class ReadinessDecisionEngine:
     ) -> tuple[ReadinessOutcome, str]:
         """Determine exact readiness status and safe next-step recommendation."""
         has_open_fact_conflicts = any(
-            rec.verification_status == FactVerificationStatus.CONFLICTING or rec.open_contradictions
+            rec.verification_status == FactVerificationStatus.CONFLICTING
+            or rec.has_open_contradictions()
             for rec in facts.values()
         )
         has_conflicting_ledger = any(
@@ -277,7 +278,7 @@ class ReadinessDecisionEngine:
             rec = facts[fk]
             if (
                 rec.verification_status == FactVerificationStatus.CONFLICTING
-                or rec.open_contradictions
+                or rec.has_open_contradictions()
             ):
                 conflicting_items.append(fk)
             ver = rec.current_version()

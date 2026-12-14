@@ -30,3 +30,4 @@ frontend/blob-report/
 *.log
 .DS_Store
 Thumbs.db
+backend/benchmarks/tts_audio/
