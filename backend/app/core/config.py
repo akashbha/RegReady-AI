@@ -5,17 +5,20 @@ exception tracebacks, and health diagnostics.
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_BACKEND_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
     """Typed runtime settings for RegReady AI."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_BACKEND_ENV_FILE, ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -51,23 +54,44 @@ class Settings(BaseSettings):
     supabase_jwt_secret: SecretStr | None = None
     supabase_jwks_url: str = ""
     supabase_jwt_audience: str = "authenticated"
+    supabase_jwt_issuer: str = ""
     supabase_storage_docs_bucket: str = "msme-documents"
     supabase_storage_packs_bucket: str = "readiness-artifacts"
     database_url: SecretStr | None = None
+    app_database_url: SecretStr | None = None
+    supabase_pg_sslrootcert: str = ""
 
     # Sarvam Speech Provider
     sarvam_api_key: SecretStr | None = None
     sarvam_base_url: str = "https://api.sarvam.ai"
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_stt_mode: str = "codemix"
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    sarvam_tts_speaker_en: str = "simran_en_customer"
+    sarvam_tts_speaker_hi: str = "kavya_hi_conversational"
+    sarvam_tts_speaker_kn: str = "shubh_enhi_ads"
+    sarvam_timeout_seconds: float = Field(default=20.0, ge=1.0, le=120.0)
+    sarvam_max_retries: int = Field(default=2, ge=0, le=5)
+    enable_voice_streaming: bool = False
 
     # Configurable LLM Provider
     llm_provider: str = "unconfigured"
     llm_api_key: SecretStr | None = None
     llm_base_url: str = ""
     llm_model: str = ""
+    llm_embedding_model: str = "gemini-embedding-2"
+    llm_embedding_dimension: int = Field(default=1536, ge=128, le=4096)
+    llm_timeout_seconds: float = Field(default=20.0, ge=1.0, le=120.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
 
-    # Upload & Audio limits
+    # Upload, PDF, Audio & Rate Limits
     max_document_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
-    max_audio_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
+    max_pdf_pages: int = Field(default=50, ge=1, le=200)
+    max_audio_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    min_audio_duration_seconds: float = Field(default=0.25, ge=0.05)
+    max_audio_duration_seconds: float = Field(default=30.0, ge=1.0, le=60.0)
+    silence_rms_threshold: float = Field(default=0.002, ge=0.0)
+    voice_rate_limit_per_minute: int = Field(default=30, ge=1)
 
     @computed_field
     @property
@@ -93,6 +117,16 @@ class Settings(BaseSettings):
             return self.supabase_jwks_url.strip()
         if self.supabase_url.strip():
             return f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        return ""
+
+    @computed_field
+    @property
+    def resolved_jwt_issuer(self) -> str:
+        """Return explicit JWT issuer or Supabase Auth issuer URL if configured."""
+        if self.supabase_jwt_issuer.strip():
+            return self.supabase_jwt_issuer.strip().rstrip("/")
+        if self.supabase_url.strip():
+            return f"{self.supabase_url.rstrip('/')}/auth/v1"
         return ""
 
     @computed_field
@@ -160,6 +194,7 @@ class Settings(BaseSettings):
             self.supabase_jwt_secret,
             self.dev_auth_jwt_secret,
             self.database_url,
+            self.app_database_url,
             self.sarvam_api_key,
             self.llm_api_key,
         ]

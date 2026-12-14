@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 from pydantic import BaseModel, Field
 
+from app.adapters.providers import get_storage_adapter
+from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl
 from app.core.config import Settings, get_settings
 from app.core.exceptions import EnvironmentIsolationError
-from app.core.security import AuthPrincipal, get_current_principal
+from app.core.security import AuthPrincipal, UserRole, get_current_principal, require_roles
 from app.modules.business_context import (
     BusinessFactRecord,
     ConfirmationStatus,
@@ -29,6 +31,7 @@ from app.modules.synthetic_journey import (
 from app.repositories import (
     AuditEventRecord,
     BusinessCaseAggregate,
+    CaseDocumentRecord,
     get_case_repository,
 )
 from app.services import DeterministicCaseService
@@ -46,6 +49,7 @@ def _get_case_service(
 CaseServiceDep = Annotated[DeterministicCaseService, Depends(_get_case_service)]
 PrincipalDep = Annotated[AuthPrincipal, Depends(get_current_principal)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+StorageDep = Annotated[PrivateDocumentStorage, Depends(get_storage_adapter)]
 
 
 class CreateCaseRequest(BaseModel):
@@ -345,6 +349,157 @@ async def get_audit_logs(
 ) -> list[AuditEventRecord]:
     """Return append-only audit log history for a case."""
     return service.get_case(case_id=case_id, principal=principal).audit_logs
+
+
+class AssignReviewerRequest(BaseModel):
+    assigned_reviewer_id: str | None = Field(default=None, min_length=36, max_length=36)
+
+
+class CaseDocumentUploadResponse(BaseModel):
+    case: BusinessCaseAggregate
+    document: CaseDocumentRecord
+
+
+class SignedDownloadRequest(BaseModel):
+    expires_in_seconds: int = Field(default=30, ge=5, le=60)
+
+
+@router.post(
+    "/cases/{case_id}/files/upload",
+    response_model=CaseDocumentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_case_private_document(
+    case_id: str,
+    expected_revision: Annotated[int, Form(ge=0)],
+    document_type: Annotated[str, Form(min_length=2, max_length=100)],
+    file: Annotated[UploadFile, File(...)],
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+    storage: StorageDep,
+    idempotency_key: Annotated[str | None, Form()] = None,
+) -> CaseDocumentUploadResponse:
+    """Validate and upload a supporting document into private storage strictly for owner."""
+    content = await file.read()
+    updated_case, doc = service.upload_case_document(
+        case_id=case_id,
+        principal=principal,
+        expected_revision=expected_revision,
+        document_type=document_type,
+        filename=file.filename or "upload.bin",
+        mime_type=file.content_type or "application/octet-stream",
+        content=content,
+        storage=storage,
+        idempotency_key=idempotency_key,
+    )
+    return CaseDocumentUploadResponse(case=updated_case, document=doc)
+
+
+@router.get("/cases/{case_id}/files", response_model=list[CaseDocumentRecord])
+async def list_case_private_documents(
+    case_id: str,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+) -> list[CaseDocumentRecord]:
+    """List case-scoped private document metadata from DB without touching bucket listings."""
+    return service.list_case_documents(case_id=case_id, principal=principal)
+
+
+@router.get("/cases/{case_id}/files/{document_id}", response_model=CaseDocumentRecord)
+async def get_case_private_document(
+    case_id: str,
+    document_id: str,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+) -> CaseDocumentRecord:
+    """Fetch single private document metadata enforcing strict case_id == doc.case_id."""
+    return service.get_case_document(
+        case_id=case_id,
+        document_id=document_id,
+        principal=principal,
+    )
+
+
+@router.post(
+    "/cases/{case_id}/files/{document_id}/download-url",
+    response_model=SignedDownloadUrl,
+)
+async def issue_case_document_download_url(
+    case_id: str,
+    document_id: str,
+    payload: SignedDownloadRequest,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+    storage: StorageDep,
+) -> SignedDownloadUrl:
+    """Issue a short-lived signed download URL strictly after ownership/assigned check."""
+    return service.issue_document_signed_download_url(
+        case_id=case_id,
+        document_id=document_id,
+        principal=principal,
+        storage=storage,
+        expires_in_seconds=payload.expires_in_seconds,
+    )
+
+
+@router.get("/cases/{case_id}/files/{document_id}/download")
+async def proxy_download_case_document(
+    case_id: str,
+    document_id: str,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+    storage: StorageDep,
+) -> Response:
+    """Authenticated backend download proxy enforcing live authorization at transfer time."""
+    doc, data = service.download_case_document_bytes(
+        case_id=case_id,
+        document_id=document_id,
+        principal=principal,
+        storage=storage,
+    )
+    return Response(
+        content=data.content,
+        media_type=doc.mime_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{doc.original_filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/cases/{case_id}/escalations/assign", response_model=BusinessCaseAggregate)
+async def assign_case_escalation_reviewer(
+    case_id: str,
+    payload: AssignReviewerRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_roles(UserRole.ADMIN))],
+    service: CaseServiceDep,
+) -> BusinessCaseAggregate:
+    """Admin-only reviewer assignment for an escalated synthetic case."""
+    return service.assign_escalation_reviewer(
+        case_id=case_id,
+        principal=principal,
+        assigned_reviewer_id=payload.assigned_reviewer_id,
+    )
+
+
+class OfficialSubmissionAttemptRequest(BaseModel):
+    requested_action: str = Field(default="submit_official_application", max_length=120)
+
+
+@router.post("/cases/{case_id}/submit", status_code=status.HTTP_403_FORBIDDEN)
+async def attempt_official_submission(
+    case_id: str,
+    payload: OfficialSubmissionAttemptRequest,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+) -> None:
+    """Explicitly refuse live government submissions or official certifications."""
+    service.refuse_official_submission(
+        case_id=case_id,
+        principal=principal,
+        requested_action=payload.requested_action,
+    )
 
 
 @router.get("/synthetic/scenarios", response_model=list[SyntheticScenarioBrief])

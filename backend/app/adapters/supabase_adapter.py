@@ -12,15 +12,34 @@ class SupabaseServiceAdapter:
 
     def get_database_status(self) -> ServiceStatusItem:
         if self._settings.is_supabase_configured:
+            has_app_db = bool(
+                self._settings.app_database_url
+                and self._settings.app_database_url.get_secret_value().strip()
+            )
+            if has_app_db:
+                return ServiceStatusItem(
+                    service_name="supabase_platform",
+                    provider="supabase",
+                    status=ProviderState.CONFIGURED,
+                    detail=(
+                        "SUPABASE_URL and restricted APP_DATABASE_URL TLS PostgreSQL "
+                        "runtime (regready_app_runtime) configured."
+                    ),
+                    required_env_vars=[
+                        "SUPABASE_URL",
+                        "SUPABASE_PUBLISHABLE_KEY",
+                        "APP_DATABASE_URL",
+                    ],
+                )
             return ServiceStatusItem(
                 service_name="supabase_platform",
                 provider="supabase",
-                status=ProviderState.CONFIGURED,
+                status=ProviderState.DEGRADED,
                 detail=(
-                    "SUPABASE_URL and client/publishable key configured; "
-                    "live PostgreSQL queries require active Supabase connection."
+                    "SUPABASE_URL configured, but APP_DATABASE_URL is missing; "
+                    "persistent repository fails closed."
                 ),
-                required_env_vars=["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"],
+                required_env_vars=["APP_DATABASE_URL"],
             )
         return ServiceStatusItem(
             service_name="supabase_platform",

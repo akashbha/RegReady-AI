@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
     updated_at timestamptz NOT NULL DEFAULT timezone('utc', now())
 );
 
+DROP TRIGGER IF EXISTS trg_user_profiles_updated_at ON public.user_profiles;
 CREATE TRIGGER trg_user_profiles_updated_at
 BEFORE UPDATE ON public.user_profiles
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -170,6 +171,7 @@ CREATE TABLE IF NOT EXISTS public.business_cases (
 
 CREATE INDEX IF NOT EXISTS idx_business_cases_owner ON public.business_cases (owner_user_id, updated_at DESC);
 
+DROP TRIGGER IF EXISTS trg_business_cases_updated_at ON public.business_cases;
 CREATE TRIGGER trg_business_cases_updated_at
 BEFORE UPDATE ON public.business_cases
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -238,6 +240,7 @@ CREATE TABLE IF NOT EXISTS public.business_facts (
     UNIQUE (case_id, fact_key)
 );
 
+DROP TRIGGER IF EXISTS trg_business_facts_updated_at ON public.business_facts;
 CREATE TRIGGER trg_business_facts_updated_at
 BEFORE UPDATE ON public.business_facts
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -313,6 +316,7 @@ CREATE TABLE IF NOT EXISTS public.regulatory_state_ledger (
     UNIQUE (case_id, requirement_code)
 );
 
+DROP TRIGGER IF EXISTS trg_regulatory_state_ledger_updated_at ON public.regulatory_state_ledger;
 CREATE TRIGGER trg_regulatory_state_ledger_updated_at
 BEFORE UPDATE ON public.regulatory_state_ledger
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -386,6 +390,7 @@ CREATE TABLE IF NOT EXISTS public.escalation_cases (
 
 CREATE INDEX IF NOT EXISTS idx_escalation_cases_status ON public.escalation_cases (status, created_at);
 
+DROP TRIGGER IF EXISTS trg_escalation_cases_updated_at ON public.escalation_cases;
 CREATE TRIGGER trg_escalation_cases_updated_at
 BEFORE UPDATE ON public.escalation_cases
 FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();

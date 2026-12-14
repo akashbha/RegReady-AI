@@ -1,0 +1,1412 @@
+"""Least-privilege TLS PostgreSQL repository persisting full Phase 2 & 3 case aggregates."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from psycopg.types.json import Jsonb
+
+from app.core.config import Settings
+from app.core.exceptions import (
+    NotFoundDomainError,
+    RevisionConflictError,
+    UnauthorizedActionError,
+)
+from app.core.security import AuthPrincipal
+from app.db import (
+    least_privilege_rls_transaction,
+    pooled_tls_connection,
+)
+from app.modules.authority_bridge import EscalationSummary, EscalationTriggerReason
+from app.modules.business_context import (
+    BusinessFactRecord,
+    BusinessFactVersion,
+    ConfirmationStatus,
+    FactContradiction,
+    FactDataType,
+    FactVerificationStatus,
+)
+from app.modules.doc_intel import DocumentExtractionRecord
+from app.modules.evidence_graph import EvidenceGraphSnapshot
+from app.modules.minimum_question import QuestionPlanResult
+from app.modules.path_delta import (
+    EvaluationSnapshot,
+    EvidenceSubmissionRecord,
+    PathDeltaSummary,
+)
+from app.modules.readiness_pack import StructuredDecisionPack
+from app.modules.vaani_engine import SpeechEvidenceRecord
+from app.modules.vaani_engine.extraction import (
+    CandidateExtractionStatus,
+    CandidateFactRecord,
+)
+from app.repositories import (
+    AuditEventRecord,
+    BusinessCaseAggregate,
+    CaseDocumentRecord,
+    VoiceProcessingMetric,
+)
+
+SYNTHETIC_RULESET_UUID = "00000000-0000-4000-8000-202600000001"
+
+
+def _to_uuid(value: str) -> str:
+    """Return canonical UUID string or deterministic uuid5 for non-UUID synthetic IDs."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"regready:{value}"))
+
+
+def _optional_uuid(value: str | None) -> str | None:
+    if not value:
+        return None
+    return _to_uuid(value)
+
+
+def _require_principal(principal: AuthPrincipal | None) -> AuthPrincipal:
+    if principal is None:
+        raise UnauthorizedActionError(
+            "Authenticated principal context is required for persistent repository access."
+        )
+    try:
+        uuid.UUID(principal.user_id)
+    except ValueError as exc:
+        raise UnauthorizedActionError(
+            "Persistent repository requires a UUID-formatted authenticated subject."
+        ) from exc
+    return principal
+
+
+class PostgresCaseRepository:
+    """PostgreSQL CaseRepository executing strictly as regready_app_runtime (NOBYPASSRLS)."""
+
+    def __init__(self, settings: Settings):
+        self._settings = settings
+
+    @staticmethod
+    def _ensure_self_profile(cur: Any, principal: AuthPrincipal) -> None:
+        """Create default msme_applicant profile on first login under strict self-only RLS."""
+        cur.execute("SELECT id FROM public.user_profiles WHERE id = %s", (principal.user_id,))
+        if cur.fetchone() is None:
+            display_name = f"user-{principal.user_id[:8]}"
+            cur.execute(
+                "INSERT INTO public.user_profiles (id, role, display_name, preferred_language) "
+                "VALUES (%s, 'msme_applicant', %s, 'en-IN') ON CONFLICT (id) DO NOTHING",
+                (principal.user_id, display_name),
+            )
+
+    def _sync_children(
+        self,
+        cur: Any,
+        aggregate: BusinessCaseAggregate,
+        principal: AuthPrincipal,
+    ) -> None:
+        case_uuid = _to_uuid(aggregate.case_id)
+
+        # 1. Conversation turns (append-only, preserving external non-UUID turn IDs cleanly)
+        cur.execute(
+            "SELECT COALESCE(MAX(sequence_no), 0) AS max_seq "
+            "FROM public.conversation_turns WHERE case_id = %s",
+            (case_uuid,),
+        )
+        next_seq = int((cur.fetchone() or {}).get("max_seq") or 0) + 1
+        cur.execute(
+            "SELECT id, external_turn_id FROM public.conversation_turns WHERE case_id = %s",
+            (case_uuid,),
+        )
+        existing_turn_ids = {
+            str(r["id"]) for r in cur.fetchall()
+        }
+        for turn in aggregate.conversation_turns:
+            turn_uuid = _to_uuid(turn.turn_id)
+            if turn_uuid in existing_turn_ids:
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.conversation_turns (
+                    id, case_id, sequence_no, channel, input_language, raw_transcript,
+                    edited_transcript, stt_provider, stt_latency_ms, prompt_injection_flagged,
+                    created_by, provider_name, provider_model, detected_language,
+                    language_detection_probability, normalized_transcription,
+                    audio_duration_seconds, provider_request_id, confidence_metadata_json,
+                    processing_status, external_turn_id, created_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, false, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s
+                )
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    turn_uuid,
+                    case_uuid,
+                    next_seq,
+                    turn.channel,
+                    turn.requested_language,
+                    turn.raw_transcription or "(empty)",
+                    turn.normalized_transcription,
+                    turn.provider_name,
+                    turn.processing_latency_ms,
+                    principal.user_id,
+                    turn.provider_name,
+                    turn.provider_model,
+                    turn.detected_language,
+                    turn.language_detection_probability,
+                    turn.normalized_transcription,
+                    turn.audio_duration_seconds,
+                    turn.provider_request_id,
+                    Jsonb(turn.confidence_metadata) if turn.confidence_metadata else None,
+                    turn.processing_status,
+                    turn.turn_id,
+                    turn.timestamp,
+                ),
+            )
+            next_seq += 1
+            existing_turn_ids.add(turn_uuid)
+
+        # 2. Evidence submissions (case-scoped evidence registry independent of binary docs)
+        for ev in aggregate.evidence_items:
+            cur.execute(
+                """
+                INSERT INTO public.case_evidence_submissions (
+                    id, case_id, evidence_key, evidence_type, title, status, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (case_id, evidence_key) DO UPDATE SET
+                    evidence_type = EXCLUDED.evidence_type,
+                    title = EXCLUDED.title,
+                    status = EXCLUDED.status
+                """,
+                (
+                    _to_uuid(f"ev:{case_uuid}:{ev.evidence_id}"),
+                    case_uuid,
+                    ev.evidence_id,
+                    ev.evidence_type,
+                    ev.title,
+                    ev.status,
+                    ev.created_at,
+                ),
+            )
+
+        # 2b. Private Storage case document metadata & Stage C extractions (when 0006 applied)
+        cur.execute("SELECT id FROM public.documents WHERE case_id = %s", (case_uuid,))
+        existing_doc_ids = {str(r["id"]) for r in cur.fetchall()}
+        cur.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'document_extractions'
+            ) AS has_ext
+            """
+        )
+        has_stage_c_schema = bool((cur.fetchone() or {}).get("has_ext"))
+
+        for doc in aggregate.documents:
+            doc_uuid = _to_uuid(doc.document_id)
+            if doc_uuid in existing_doc_ids:
+                if has_stage_c_schema:
+                    cur.execute(
+                        """
+                        UPDATE public.documents
+                        SET intake_status = %s,
+                            rejection_reason = %s
+                        WHERE id = %s
+                        """,
+                        (doc.intake_status, doc.rejection_reason, doc_uuid),
+                    )
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.documents (
+                    id, case_id, uploaded_by, document_type, original_filename,
+                    mime_type, file_size_bytes, storage_bucket, storage_object_path,
+                    sha256_hash, intake_status, rejection_reason, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    doc_uuid,
+                    case_uuid,
+                    _to_uuid(doc.uploaded_by),
+                    doc.document_type,
+                    doc.original_filename,
+                    doc.mime_type,
+                    doc.file_size_bytes,
+                    doc.storage_bucket,
+                    doc.storage_object_path,
+                    doc.sha256_hash,
+                    doc.intake_status,
+                    doc.rejection_reason,
+                    doc.created_at,
+                ),
+            )
+            existing_doc_ids.add(doc_uuid)
+
+        if has_stage_c_schema:
+            for ext in aggregate.document_extractions:
+                ext_uuid = _to_uuid(ext.extraction_id)
+                cur.execute(
+                    """
+                    INSERT INTO public.document_extractions (
+                        id, document_id, case_id, extractor_provider, extracted_text,
+                        extracted_fields_json, validation_errors_json, ocr_backend_used,
+                        quality_warnings_json, discrepancies_json, prompt_injection_flagged,
+                        reviewed_status, reviewed_by, created_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                        discrepancies_json = EXCLUDED.discrepancies_json,
+                        reviewed_status = EXCLUDED.reviewed_status,
+                        reviewed_by = EXCLUDED.reviewed_by
+                    """,
+                    (
+                        ext_uuid,
+                        _to_uuid(ext.document_id),
+                        case_uuid,
+                        ext.extractor_provider,
+                        ext.extracted_text,
+                        Jsonb([ef.model_dump(mode="json") for ef in ext.extracted_fields]),
+                        Jsonb(ext.validation_errors),
+                        ext.quality.ocr_backend_used,
+                        Jsonb(ext.quality.quality_warnings),
+                        Jsonb([d.model_dump(mode="json") for d in ext.discrepancies]),
+                        ext.prompt_injection_flagged,
+                        ext.reviewed_status,
+                        _optional_uuid(ext.reviewed_by),
+                        ext.created_at,
+                    ),
+                )
+
+        # 3. Business facts + strictly append-only business_fact_versions + contradictions
+        cur.execute(
+            "SELECT id FROM public.business_fact_versions WHERE case_id = %s",
+            (case_uuid,),
+        )
+        existing_version_ids = {str(r["id"]) for r in cur.fetchall()}
+
+        for fact in aggregate.facts.values():
+            fact_uuid = _to_uuid(fact.fact_id)
+            cur.execute(
+                """
+                INSERT INTO public.business_facts (
+                    id, case_id, fact_key, data_type, current_version_id,
+                    is_decision_critical, verification_status, created_at, updated_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, NULL, %s, %s, timezone('utc', now()), timezone('utc', now())
+                )
+                ON CONFLICT (case_id, fact_key) DO UPDATE SET
+                    data_type = EXCLUDED.data_type,
+                    is_decision_critical = EXCLUDED.is_decision_critical,
+                    verification_status = EXCLUDED.verification_status,
+                    updated_at = timezone('utc', now())
+                RETURNING id
+                """,
+                (
+                    fact_uuid,
+                    case_uuid,
+                    fact.fact_key,
+                    fact.data_type.value,
+                    fact.is_decision_critical,
+                    fact.verification_status.value,
+                ),
+            )
+            db_fact_id = str((cur.fetchone() or {})["id"])
+
+            for ver in fact.versions:
+                ver_uuid = _to_uuid(ver.version_id)
+                if ver_uuid in existing_version_ids:
+                    continue
+                turn_fk = None
+                if ver.source_evidence_ref.startswith("turn:"):
+                    cand_tid = _to_uuid(ver.source_evidence_ref.split("turn:", 1)[1])
+                    if cand_tid in existing_turn_ids:
+                        turn_fk = cand_tid
+
+                cur.execute(
+                    """
+                    INSERT INTO public.business_fact_versions (
+                        id, fact_id, case_id, version_no, fact_value_json, raw_value_json,
+                        minor_units_paise, units, currency, is_explicit_null,
+                        source_evidence_ref, value_type, source_type, source_turn_id,
+                        verification_status, confirmation_status, is_decision_critical,
+                        superseded_by_version_id, change_reason, idempotency_key, created_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        ver_uuid,
+                        db_fact_id,
+                        case_uuid,
+                        ver.version_no,
+                        Jsonb({"value": ver.normalized_value}),
+                        Jsonb({"value": ver.raw_value}),
+                        ver.minor_units_paise,
+                        ver.units,
+                        ver.currency,
+                        ver.is_explicit_null,
+                        ver.source_evidence_ref,
+                        ver.data_type.value,
+                        ver.source_type,
+                        turn_fk,
+                        ver.verification_status.value,
+                        ver.confirmation_status.value,
+                        ver.is_decision_critical,
+                        _optional_uuid(ver.superseded_version_id),
+                        ver.correction_reason,
+                        ver.idempotency_key,
+                        ver.timestamp,
+                    ),
+                )
+                existing_version_ids.add(ver_uuid)
+
+            if fact.current_version_id:
+                cur.execute(
+                    "UPDATE public.business_facts SET current_version_id = %s "
+                    "WHERE id = %s AND case_id = %s",
+                    (_to_uuid(fact.current_version_id), db_fact_id, case_uuid),
+                )
+
+            for con in fact.open_contradictions:
+                con_uuid = _to_uuid(con.contradiction_id)
+                cur.execute(
+                    """
+                    INSERT INTO public.fact_contradictions (
+                        id, case_id, fact_key, version_a_id, version_b_id,
+                        conflict_description, resolution_status, resolved_at, created_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                        resolution_status = EXCLUDED.resolution_status,
+                        resolved_at = EXCLUDED.resolved_at
+                    """,
+                    (
+                        con_uuid,
+                        case_uuid,
+                        con.fact_key,
+                        _to_uuid(con.version_a_id),
+                        _to_uuid(con.version_b_id),
+                        con.conflict_description,
+                        con.resolution_status,
+                        con.resolved_at,
+                        con.created_at,
+                    ),
+                )
+
+        # 4. Rule executions (chronological INSERT-ONLY so path_delta FKs always resolve)
+        cur.execute(
+            "SELECT id FROM public.rule_executions WHERE case_id = %s",
+            (case_uuid,),
+        )
+        existing_exec_ids = {str(r["id"]) for r in cur.fetchall()}
+        fact_snapshot_json = {
+            fk: {
+                "val": fv.current_version().normalized_value if fv.current_version() else None,
+                "status": fv.verification_status.value,
+            }
+            for fk, fv in aggregate.facts.items()
+        }
+        for snap in aggregate.evaluation_history:
+            exec_uuid = _to_uuid(snap.execution_id)
+            if exec_uuid in existing_exec_ids:
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.rule_executions (
+                    id, case_id, ruleset_id, trigger_reason, input_fact_snapshot_json,
+                    rule_id_list_json, outcome_summary_json, case_revision, evaluation_mode,
+                    executed_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    exec_uuid,
+                    case_uuid,
+                    SYNTHETIC_RULESET_UUID,
+                    snap.delta.trigger_reason if snap.delta else "evaluation",
+                    Jsonb(fact_snapshot_json),
+                    Jsonb(list(snap.rule_results.keys())),
+                    Jsonb(snap.model_dump(mode="json")),
+                    snap.case_revision,
+                    snap.evaluation_mode,
+                    snap.executed_at,
+                ),
+            )
+            existing_exec_ids.add(exec_uuid)
+
+        # 5. Regulatory State Ledger (latest evaluation snapshot)
+        if aggregate.latest_evaluation:
+            exec_fk = _to_uuid(aggregate.latest_evaluation.execution_id)
+            for item in aggregate.latest_evaluation.ledger_items:
+                cur.execute(
+                    """
+                    INSERT INTO public.regulatory_state_ledger (
+                        case_id, requirement_code, title, applicability, fulfilment_status,
+                        depends_on_facts_json, citation_clause_ids_json, last_rule_execution_id,
+                        rationale, case_revision, source_reference, clause_reference,
+                        evidence_references_json, updated_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        timezone('utc', now())
+                    )
+                    ON CONFLICT (case_id, requirement_code) DO UPDATE SET
+                        title = EXCLUDED.title,
+                        applicability = EXCLUDED.applicability,
+                        fulfilment_status = EXCLUDED.fulfilment_status,
+                        depends_on_facts_json = EXCLUDED.depends_on_facts_json,
+                        citation_clause_ids_json = EXCLUDED.citation_clause_ids_json,
+                        last_rule_execution_id = EXCLUDED.last_rule_execution_id,
+                        rationale = EXCLUDED.rationale,
+                        case_revision = EXCLUDED.case_revision,
+                        source_reference = EXCLUDED.source_reference,
+                        clause_reference = EXCLUDED.clause_reference,
+                        evidence_references_json = EXCLUDED.evidence_references_json,
+                        updated_at = timezone('utc', now())
+                    """,
+                    (
+                        case_uuid,
+                        item.requirement_code,
+                        item.title,
+                        item.applicability.value,
+                        item.fulfilment_status.value,
+                        Jsonb(item.depends_on_facts),
+                        Jsonb(item.citation_clause_refs),
+                        exec_fk,
+                        item.rationale,
+                        item.case_revision,
+                        item.source_reference,
+                        item.clause_reference,
+                        Jsonb(item.model_dump(mode="json")),
+                    ),
+                )
+
+        # 6. Readiness Packs
+        for pack in aggregate.packs:
+            cur.execute(
+                """
+                INSERT INTO public.readiness_packs (
+                    id, case_id, pack_type, version_no, status, watermark_text,
+                    payload_json, invalidated_reason, case_revision, readiness_outcome,
+                    created_at, invalidated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                    status = EXCLUDED.status,
+                    invalidated_reason = EXCLUDED.invalidated_reason,
+                    invalidated_at = EXCLUDED.invalidated_at,
+                    payload_json = EXCLUDED.payload_json,
+                    readiness_outcome = EXCLUDED.readiness_outcome
+                """,
+                (
+                    _to_uuid(pack.pack_id),
+                    case_uuid,
+                    pack.pack_type.value,
+                    pack.version_no,
+                    pack.status,
+                    pack.synthetic_watermark,
+                    Jsonb(pack.model_dump(mode="json")),
+                    pack.invalidated_reason,
+                    pack.case_revision,
+                    pack.readiness_outcome.value,
+                    pack.created_at,
+                    pack.invalidated_at,
+                ),
+            )
+
+        # 7. PathDelta history (append-only)
+        cur.execute("SELECT id FROM public.path_deltas WHERE case_id = %s", (case_uuid,))
+        existing_delta_ids = {str(r["id"]) for r in cur.fetchall()}
+        for delta in aggregate.delta_history:
+            d_uuid = _to_uuid(delta.delta_id)
+            if d_uuid in existing_delta_ids:
+                continue
+            trig_ver = (
+                _optional_uuid(delta.trigger_version_id)
+                if delta.trigger_version_id
+                and _to_uuid(delta.trigger_version_id) in existing_version_ids
+                else None
+            )
+            prev_ex = (
+                _optional_uuid(delta.previous_execution_id)
+                if delta.previous_execution_id
+                and _to_uuid(delta.previous_execution_id) in existing_exec_ids
+                else None
+            )
+            curr_ex = _to_uuid(delta.current_execution_id)
+            if curr_ex not in existing_exec_ids:
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.path_deltas (
+                    id, case_id, previous_execution_id, current_execution_id,
+                    trigger_fact_key, trigger_version_id, delta_summary_json,
+                    invalidated_pack_ids_json, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    d_uuid,
+                    case_uuid,
+                    prev_ex,
+                    curr_ex,
+                    delta.trigger_fact_key,
+                    trig_ver,
+                    Jsonb(delta.model_dump(mode="json")),
+                    Jsonb(delta.invalidated_pack_ids),
+                    delta.created_at,
+                ),
+            )
+            existing_delta_ids.add(d_uuid)
+
+        # 8. EvidenceGraph relational edges
+        if aggregate.latest_evidence_graph:
+            cur.execute("SELECT id FROM public.evidence_edges WHERE case_id = %s", (case_uuid,))
+            existing_edge_ids = {str(r["id"]) for r in cur.fetchall()}
+            for edge in aggregate.latest_evidence_graph.edges:
+                e_uuid = _to_uuid(edge.edge_id)
+                if e_uuid in existing_edge_ids:
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO public.evidence_edges (
+                        id, case_id, from_node_type, from_node_id, relationship_type,
+                        to_node_type, to_node_id, metadata_json, external_from_id,
+                        external_to_id, case_revision
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        e_uuid,
+                        case_uuid,
+                        edge.from_type.value,
+                        _to_uuid(edge.from_id),
+                        edge.relationship,
+                        edge.to_type.value,
+                        _to_uuid(edge.to_id),
+                        Jsonb({"from": edge.from_id, "to": edge.to_id}),
+                        edge.from_id,
+                        edge.to_id,
+                        aggregate.latest_evidence_graph.case_revision,
+                    ),
+                )
+                existing_edge_ids.add(e_uuid)
+
+        # 9. Escalation cases
+        for esc in aggregate.escalations:
+            cur.execute(
+                """
+                INSERT INTO public.escalation_cases (
+                    id, case_id, trigger_reason, summary, unresolved_items_json,
+                    status, assigned_reviewer_id, created_at, updated_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, timezone('utc', now()), timezone('utc', now())
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    summary = EXCLUDED.summary,
+                    unresolved_items_json = EXCLUDED.unresolved_items_json,
+                    status = EXCLUDED.status,
+                    assigned_reviewer_id = EXCLUDED.assigned_reviewer_id,
+                    updated_at = timezone('utc', now())
+                """,
+                (
+                    _to_uuid(esc.escalation_id),
+                    case_uuid,
+                    esc.trigger_reason.value,
+                    esc.summary,
+                    Jsonb(esc.unresolved_items),
+                    esc.status,
+                    _optional_uuid(esc.assigned_reviewer_id),
+                ),
+            )
+
+        # 10. Pending/resolved voice candidate facts
+        for cand in aggregate.pending_candidates:
+            t_fk = _to_uuid(cand.source_turn_id)
+            cur.execute(
+                """
+                INSERT INTO public.case_candidate_facts (
+                    id, case_id, source_turn_id, field_id, raw_extracted_value,
+                    normalized_value_json, minor_units_paise, value_type, currency,
+                    units, transcript_evidence_span, extraction_status,
+                    ambiguity_flags_json, correction_target, requires_confirmation,
+                    clarification_reason, source_case_revision, confirmation_state, created_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    extraction_status = EXCLUDED.extraction_status,
+                    confirmation_state = EXCLUDED.confirmation_state
+                """,
+                (
+                    _to_uuid(cand.candidate_id),
+                    case_uuid,
+                    t_fk if t_fk in existing_turn_ids else None,
+                    cand.field_id,
+                    cand.raw_extracted_value,
+                    Jsonb({"value": cand.normalized_value}),
+                    cand.minor_units_paise,
+                    cand.value_type.value,
+                    cand.currency,
+                    cand.units,
+                    cand.transcript_evidence_span,
+                    cand.extraction_status.value,
+                    Jsonb(cand.ambiguity_flags),
+                    cand.correction_target,
+                    cand.requires_confirmation,
+                    cand.clarification_reason,
+                    cand.source_case_revision,
+                    cand.confirmation_state,
+                    cand.created_at,
+                ),
+            )
+
+        # 11. Voice processing metrics (append-only)
+        cur.execute(
+            "SELECT id FROM public.voice_processing_metrics WHERE case_id = %s",
+            (case_uuid,),
+        )
+        existing_metric_ids = {str(r["id"]) for r in cur.fetchall()}
+        for metric in aggregate.processing_metrics:
+            m_uuid = _to_uuid(metric.metric_id)
+            if m_uuid in existing_metric_ids:
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.voice_processing_metrics (
+                    id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
+                    stt_latency_ms, llm_latency_ms, rule_latency_ms, tts_latency_ms,
+                    end_to_end_latency_ms, prompt_tokens, completion_tokens, total_tokens,
+                    stt_model, llm_model, tts_model, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    m_uuid,
+                    case_uuid,
+                    metric.turn_id,
+                    metric.channel,
+                    metric.stt_status,
+                    metric.llm_status,
+                    metric.tts_status,
+                    round(metric.stt_latency_ms) if metric.stt_latency_ms is not None else None,
+                    round(metric.llm_latency_ms) if metric.llm_latency_ms is not None else None,
+                    round(metric.rule_latency_ms) if metric.rule_latency_ms is not None else None,
+                    round(metric.tts_latency_ms) if metric.tts_latency_ms is not None else None,
+                    (
+                        round(metric.end_to_end_latency_ms)
+                        if metric.end_to_end_latency_ms is not None
+                        else None
+                    ),
+                    metric.prompt_tokens,
+                    metric.completion_tokens,
+                    metric.total_tokens,
+                    metric.stt_model,
+                    metric.llm_model,
+                    metric.tts_model,
+                    metric.created_at,
+                ),
+            )
+            existing_metric_ids.add(m_uuid)
+
+        # 12. Append-only audit logs (insert strictly new audit events only)
+        cur.execute("SELECT id FROM public.audit_logs WHERE case_id = %s", (case_uuid,))
+        existing_audit_ids = {str(r["id"]) for r in cur.fetchall()}
+        for ev_log in aggregate.audit_logs:
+            a_uuid = _to_uuid(ev_log.audit_id)
+            if a_uuid in existing_audit_ids:
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.audit_logs (
+                    id, actor_user_id, actor_role, case_id, event_type, entity_type,
+                    entity_id, action, after_state_json, case_revision, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, 'business_case', %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    a_uuid,
+                    _to_uuid(ev_log.actor_user_id),
+                    ev_log.actor_role,
+                    case_uuid,
+                    ev_log.event_type,
+                    case_uuid,
+                    ev_log.action,
+                    Jsonb(ev_log.detail),
+                    ev_log.case_revision,
+                    ev_log.created_at,
+                ),
+            )
+            existing_audit_ids.add(a_uuid)
+
+    def _hydrate_case(self, cur: Any, case_row: dict[str, Any]) -> BusinessCaseAggregate:
+        case_uuid = str(case_row["id"])
+
+        # Facts + ordered versions + contradictions
+        cur.execute(
+            "SELECT * FROM public.business_facts WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        fact_rows = list(cur.fetchall())
+        cur.execute(
+            "SELECT * FROM public.business_fact_versions WHERE case_id = %s "
+            "ORDER BY created_at, version_no",
+            (case_uuid,),
+        )
+        ver_rows = list(cur.fetchall())
+        cur.execute(
+            "SELECT * FROM public.fact_contradictions WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        con_rows = list(cur.fetchall())
+
+        versions_by_fact: dict[str, list[BusinessFactVersion]] = {}
+        for vr in ver_rows:
+            raw_norm = vr["fact_value_json"]
+            norm_val = (
+                raw_norm.get("value")
+                if isinstance(raw_norm, dict) and "value" in raw_norm
+                else raw_norm
+            )
+            raw_orig = vr.get("raw_value_json")
+            orig_val = (
+                raw_orig.get("value")
+                if isinstance(raw_orig, dict) and "value" in raw_orig
+                else raw_orig
+            )
+            fid = str(vr["fact_id"])
+            versions_by_fact.setdefault(fid, []).append(
+                BusinessFactVersion(
+                    version_id=str(vr["id"]),
+                    fact_id=fid,
+                    case_id=case_uuid,
+                    fact_key=next(
+                        (str(fr["fact_key"]) for fr in fact_rows if str(fr["id"]) == fid),
+                        "",
+                    ),
+                    data_type=FactDataType(str(vr["value_type"])),
+                    version_no=int(vr["version_no"]),
+                    normalized_value=norm_val,
+                    raw_value=orig_val,
+                    minor_units_paise=vr.get("minor_units_paise"),
+                    units=vr.get("units"),
+                    currency=vr.get("currency"),
+                    is_explicit_null=bool(vr.get("is_explicit_null", False)),
+                    source_evidence_ref=str(vr.get("source_evidence_ref") or "turn:legacy"),
+                    source_type=str(vr["source_type"]),
+                    confirmation_status=ConfirmationStatus(str(vr["confirmation_status"])),
+                    verification_status=FactVerificationStatus(str(vr["verification_status"])),
+                    is_decision_critical=bool(vr.get("is_decision_critical", False)),
+                    superseded_version_id=(
+                        str(vr["superseded_by_version_id"])
+                        if vr.get("superseded_by_version_id")
+                        else None
+                    ),
+                    correction_reason=vr.get("change_reason"),
+                    idempotency_key=vr.get("idempotency_key"),
+                    timestamp=vr["created_at"],
+                )
+            )
+
+        cons_by_key: dict[str, list[FactContradiction]] = {}
+        for cr in con_rows:
+            fk = str(cr["fact_key"])
+            cons_by_key.setdefault(fk, []).append(
+                FactContradiction(
+                    contradiction_id=str(cr["id"]),
+                    case_id=case_uuid,
+                    fact_key=fk,
+                    version_a_id=str(cr["version_a_id"]),
+                    version_b_id=str(cr["version_b_id"]),
+                    conflict_description=str(cr["conflict_description"]),
+                    resolution_status=str(cr["resolution_status"]),
+                    resolved_by_version_id=(
+                        str(cr["resolved_by"]) if cr.get("resolved_by") else None
+                    ),
+                    created_at=cr["created_at"],
+                    resolved_at=cr.get("resolved_at"),
+                )
+            )
+
+        facts_map: dict[str, BusinessFactRecord] = {}
+        for fr in fact_rows:
+            fid = str(fr["id"])
+            fk = str(fr["fact_key"])
+            facts_map[fk] = BusinessFactRecord(
+                fact_id=fid,
+                case_id=case_uuid,
+                fact_key=fk,
+                data_type=FactDataType(str(fr.get("data_type") or "string")),
+                current_version_id=(
+                    str(fr["current_version_id"]) if fr.get("current_version_id") else None
+                ),
+                is_decision_critical=bool(fr.get("is_decision_critical", False)),
+                verification_status=FactVerificationStatus(str(fr["verification_status"])),
+                versions=versions_by_fact.get(fid, []),
+                open_contradictions=cons_by_key.get(fk, []),
+            )
+
+        # Evidence items
+        cur.execute(
+            "SELECT * FROM public.case_evidence_submissions WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        evidence_items = [
+            EvidenceSubmissionRecord(
+                evidence_id=str(er["evidence_key"]),
+                case_id=case_uuid,
+                evidence_type=str(er["evidence_type"]),
+                title=str(er["title"]),
+                status=str(er["status"]),
+                created_at=er["created_at"],
+            )
+            for er in cur.fetchall()
+        ]
+
+        # Private Storage documents
+        cur.execute(
+            "SELECT * FROM public.documents WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        documents = [
+            CaseDocumentRecord(
+                document_id=str(dr["id"]),
+                case_id=case_uuid,
+                uploaded_by=str(dr["uploaded_by"]),
+                document_type=str(dr["document_type"]),
+                original_filename=str(dr["original_filename"]),
+                mime_type=str(dr["mime_type"]),
+                file_size_bytes=int(dr["file_size_bytes"]),
+                storage_bucket=str(dr["storage_bucket"]),
+                storage_object_path=str(dr["storage_object_path"]),
+                sha256_hash=str(dr["sha256_hash"]),
+                intake_status=str(dr["intake_status"]),
+                rejection_reason=dr.get("rejection_reason"),
+                created_at=dr["created_at"],
+            )
+            for dr in cur.fetchall()
+        ]
+
+        # Evaluation history & PathDeltas
+        cur.execute(
+            "SELECT * FROM public.rule_executions WHERE case_id = %s ORDER BY executed_at",
+            (case_uuid,),
+        )
+        eval_history = [
+            EvaluationSnapshot.model_validate(er["outcome_summary_json"])
+            for er in cur.fetchall()
+        ]
+        latest_eval = eval_history[-1] if eval_history else None
+
+        # Stage C DocIntel extractions (hydrated safely only when 0006 schema applied)
+        cur.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'document_extractions'
+            ) AS has_ext
+            """
+        )
+        document_extractions: list[DocumentExtractionRecord] = []
+        if bool((cur.fetchone() or {}).get("has_ext")):
+            cur.execute(
+                "SELECT * FROM public.document_extractions WHERE case_id = %s ORDER BY created_at",
+                (case_uuid,),
+            )
+            for er in cur.fetchall():
+                warns = list(er.get("quality_warnings_json") or [])
+                document_extractions.append(
+                    DocumentExtractionRecord.model_validate(
+                        {
+                            "extraction_id": str(er["id"]),
+                            "document_id": str(er["document_id"]),
+                            "case_id": case_uuid,
+                            "document_type": next(
+                                (
+                                    d.document_type
+                                    for d in documents
+                                    if d.document_id == str(er["document_id"])
+                                ),
+                                "synthetic_fixture",
+                            ),
+                            "extractor_provider": str(er["extractor_provider"]),
+                            "extracted_text": str(er.get("extracted_text") or ""),
+                            "quality": {
+                                "page_count": 1,
+                                "quality_warnings": warns,
+                                "ocr_backend_used": er.get("ocr_backend_used"),
+                            },
+                            "extracted_fields": list(er.get("extracted_fields_json") or []),
+                            "validation_errors": list(er.get("validation_errors_json") or []),
+                            "discrepancies": list(er.get("discrepancies_json") or []),
+                            "prompt_injection_flagged": bool(
+                                er.get("prompt_injection_flagged") or False
+                            ),
+                            "reviewed_status": str(er.get("reviewed_status") or "pending"),
+                            "reviewed_by": str(er["reviewed_by"])
+                            if er.get("reviewed_by")
+                            else None,
+                            "created_at": er["created_at"],
+                        }
+                    )
+                )
+
+        cur.execute(
+            "SELECT * FROM public.path_deltas WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        delta_history = [
+            PathDeltaSummary.model_validate(dr["delta_summary_json"]) for dr in cur.fetchall()
+        ]
+
+        # Readiness packs
+        cur.execute(
+            "SELECT * FROM public.readiness_packs WHERE case_id = %s ORDER BY version_no",
+            (case_uuid,),
+        )
+        packs = [
+            StructuredDecisionPack.model_validate(pr["payload_json"]) for pr in cur.fetchall()
+        ]
+
+        # Escalations
+        cur.execute(
+            "SELECT * FROM public.escalation_cases WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        escalations = [
+            EscalationSummary(
+                escalation_id=str(ecr["id"]),
+                case_id=case_uuid,
+                trigger_reason=EscalationTriggerReason(str(ecr["trigger_reason"])),
+                summary=str(ecr["summary"]),
+                unresolved_items=list(ecr.get("unresolved_items_json") or []),
+                status=str(ecr["status"]),
+                assigned_reviewer_id=(
+                    str(ecr["assigned_reviewer_id"]) if ecr.get("assigned_reviewer_id") else None
+                ),
+            )
+            for ecr in cur.fetchall()
+        ]
+
+        # Conversation turns
+        cur.execute(
+            "SELECT * FROM public.conversation_turns WHERE case_id = %s ORDER BY sequence_no",
+            (case_uuid,),
+        )
+        turns = [
+            SpeechEvidenceRecord(
+                turn_id=str(tr.get("external_turn_id") or tr["id"]),
+                case_id=case_uuid,
+                case_revision=int(case_row["case_revision"]),
+                channel=str(tr["channel"]),
+                provider_name=str(
+                    tr.get("provider_name") or tr.get("stt_provider") or "text_fallback"
+                ),
+                provider_model=str(tr.get("provider_model") or "unknown"),
+                requested_language=str(tr["input_language"]),
+                detected_language=tr.get("detected_language"),
+                language_detection_probability=tr.get("language_detection_probability"),
+                raw_transcription=str(tr["raw_transcript"]),
+                normalized_transcription=tr.get("normalized_transcription"),
+                audio_duration_seconds=tr.get("audio_duration_seconds"),
+                processing_latency_ms=int(tr.get("stt_latency_ms") or 0),
+                provider_request_id=tr.get("provider_request_id"),
+                confidence_metadata=tr.get("confidence_metadata_json"),
+                processing_status=str(tr.get("processing_status") or "completed"),
+                timestamp=tr["created_at"],
+            )
+            for tr in cur.fetchall()
+        ]
+
+        # Candidate facts
+        cur.execute(
+            "SELECT * FROM public.case_candidate_facts WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        candidates: list[CandidateFactRecord] = []
+        for cfr in cur.fetchall():
+            nv_raw = cfr.get("normalized_value_json")
+            nv = nv_raw.get("value") if isinstance(nv_raw, dict) and "value" in nv_raw else nv_raw
+            candidates.append(
+                CandidateFactRecord(
+                    candidate_id=str(cfr["id"]),
+                    field_id=str(cfr["field_id"]),
+                    raw_extracted_value=str(cfr["raw_extracted_value"]),
+                    normalized_value=nv,
+                    minor_units_paise=cfr.get("minor_units_paise"),
+                    value_type=FactDataType(str(cfr["value_type"])),
+                    currency=cfr.get("currency"),
+                    units=cfr.get("units"),
+                    transcript_evidence_span=str(cfr["transcript_evidence_span"]),
+                    extraction_status=CandidateExtractionStatus(str(cfr["extraction_status"])),
+                    ambiguity_flags=list(cfr.get("ambiguity_flags_json") or []),
+                    correction_target=cfr.get("correction_target"),
+                    requires_confirmation=bool(cfr.get("requires_confirmation", True)),
+                    clarification_reason=cfr.get("clarification_reason"),
+                    source_turn_id=str(cfr["source_turn_id"] or "turn-legacy"),
+                    source_case_revision=int(cfr["source_case_revision"]),
+                    confirmation_state=str(cfr["confirmation_state"]),
+                    created_at=cfr["created_at"],
+                )
+            )
+
+        # Processing metrics
+        cur.execute(
+            "SELECT * FROM public.voice_processing_metrics WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        metrics = [
+            VoiceProcessingMetric(
+                metric_id=str(mr["id"]),
+                turn_id=str(mr["turn_id"]),
+                channel=str(mr["channel"]),
+                stt_status=str(mr["stt_status"]),
+                llm_status=str(mr["llm_status"]),
+                tts_status=str(mr["tts_status"]),
+                stt_latency_ms=mr.get("stt_latency_ms"),
+                llm_latency_ms=mr.get("llm_latency_ms"),
+                rule_latency_ms=mr.get("rule_latency_ms"),
+                tts_latency_ms=mr.get("tts_latency_ms"),
+                end_to_end_latency_ms=mr.get("end_to_end_latency_ms"),
+                prompt_tokens=int(mr["prompt_tokens"]),
+                completion_tokens=int(mr["completion_tokens"]),
+                total_tokens=int(mr["total_tokens"]),
+                stt_model=mr.get("stt_model"),
+                llm_model=mr.get("llm_model"),
+                tts_model=mr.get("tts_model"),
+                created_at=mr["created_at"],
+            )
+            for mr in cur.fetchall()
+        ]
+
+        # Audit logs
+        cur.execute(
+            "SELECT * FROM public.audit_logs WHERE case_id = %s ORDER BY created_at",
+            (case_uuid,),
+        )
+        audit_logs = [
+            AuditEventRecord(
+                audit_id=str(ar["id"]),
+                case_id=case_uuid,
+                actor_user_id=str(ar["actor_user_id"] or case_row["owner_user_id"]),
+                actor_role=str(ar["actor_role"]),
+                event_type=str(ar["event_type"]),
+                action=str(ar["action"]),
+                case_revision=int(ar.get("case_revision") or 0),
+                detail=dict(ar.get("after_state_json") or {}),
+                created_at=ar["created_at"],
+            )
+            for ar in cur.fetchall()
+        ]
+
+        q_plan = (
+            QuestionPlanResult.model_validate(case_row["latest_question_plan_json"])
+            if case_row.get("latest_question_plan_json")
+            else None
+        )
+        ev_graph = (
+            EvidenceGraphSnapshot.model_validate(case_row["latest_evidence_graph_json"])
+            if case_row.get("latest_evidence_graph_json")
+            else None
+        )
+
+        return BusinessCaseAggregate(
+            case_id=case_uuid,
+            case_code=str(case_row["case_code"]),
+            owner_user_id=str(case_row["owner_user_id"]),
+            business_name=str(case_row["business_name"]),
+            journey_id=str(case_row["journey_code"]),
+            journey_version=str(case_row.get("journey_version") or "1.0.0-synthetic"),
+            is_synthetic=bool(case_row["is_synthetic"]),
+            preferred_language=str(case_row["preferred_language"]),
+            case_revision=int(case_row["case_revision"]),
+            status=str(case_row["status"]),
+            evaluated_pathway=case_row.get("evaluated_pathway_code"),
+            facts=facts_map,
+            evidence_items=evidence_items,
+            documents=documents,
+            document_extractions=document_extractions,
+            latest_evaluation=latest_eval,
+            evaluation_history=eval_history,
+            delta_history=delta_history,
+            latest_question_plan=q_plan,
+            latest_evidence_graph=ev_graph,
+            packs=packs,
+            escalations=escalations,
+            audit_logs=audit_logs,
+            conversation_turns=turns,
+            pending_candidates=candidates,
+            processing_metrics=metrics,
+            idempotency_keys_seen=list(case_row.get("idempotency_keys_seen_json") or []),
+            idempotency_payloads=dict(case_row.get("idempotency_payloads_json") or {}),
+            created_at=case_row["created_at"],
+            updated_at=case_row["updated_at"],
+        )
+
+    def create_case(
+        self,
+        aggregate: BusinessCaseAggregate,
+        *,
+        principal: AuthPrincipal | None = None,
+    ) -> BusinessCaseAggregate:
+        actor = _require_principal(principal)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                self._ensure_self_profile(cur, actor)
+                case_uuid = _to_uuid(aggregate.case_id)
+                cur.execute(
+                    """
+                    INSERT INTO public.business_cases (
+                        id, owner_user_id, case_code, business_name, is_synthetic, journey_code,
+                        journey_version, preferred_language, status, active_ruleset_id,
+                        evaluated_pathway_code, case_revision, latest_question_plan_json,
+                        latest_evidence_graph_json, idempotency_keys_seen_json,
+                        idempotency_payloads_json, created_at, updated_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    RETURNING *
+                    """,
+                    (
+                        case_uuid,
+                        _to_uuid(aggregate.owner_user_id),
+                        aggregate.case_code,
+                        aggregate.business_name,
+                        aggregate.is_synthetic,
+                        aggregate.journey_id,
+                        aggregate.journey_version,
+                        aggregate.preferred_language,
+                        aggregate.status,
+                        SYNTHETIC_RULESET_UUID,
+                        aggregate.evaluated_pathway,
+                        aggregate.case_revision,
+                        Jsonb(aggregate.latest_question_plan.model_dump(mode="json"))
+                        if aggregate.latest_question_plan
+                        else None,
+                        Jsonb(aggregate.latest_evidence_graph.model_dump(mode="json"))
+                        if aggregate.latest_evidence_graph
+                        else None,
+                        Jsonb(aggregate.idempotency_keys_seen),
+                        Jsonb(aggregate.idempotency_payloads),
+                        aggregate.created_at,
+                        aggregate.updated_at,
+                    ),
+                )
+                row = dict(cur.fetchone() or {})
+                self._sync_children(cur, aggregate, actor)
+                return self._hydrate_case(cur, row)
+
+    def get_case(
+        self,
+        case_id: str,
+        *,
+        principal: AuthPrincipal | None = None,
+    ) -> BusinessCaseAggregate:
+        actor = _require_principal(principal)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                cur.execute(
+                    "SELECT * FROM public.business_cases WHERE id = %s",
+                    (_to_uuid(case_id),),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise NotFoundDomainError(
+                        f"Case '{case_id}' was not found or access is restricted by RLS."
+                    )
+                return self._hydrate_case(cur, dict(row))
+
+    def list_cases_for_owner(
+        self,
+        owner_user_id: str,
+        *,
+        principal: AuthPrincipal | None = None,
+    ) -> list[BusinessCaseAggregate]:
+        actor = _require_principal(principal)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                cur.execute(
+                    "SELECT * FROM public.business_cases WHERE owner_user_id = %s "
+                    "ORDER BY updated_at DESC",
+                    (_to_uuid(owner_user_id),),
+                )
+                rows = [dict(r) for r in cur.fetchall()]
+                return [self._hydrate_case(cur, r) for r in rows]
+
+    def list_all_cases(
+        self,
+        *,
+        principal: AuthPrincipal | None = None,
+    ) -> list[BusinessCaseAggregate]:
+        actor = _require_principal(principal)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                # RLS automatically filters rows to caller's permitted scope
+                cur.execute("SELECT * FROM public.business_cases ORDER BY updated_at DESC")
+                rows = [dict(r) for r in cur.fetchall()]
+                return [self._hydrate_case(cur, r) for r in rows]
+
+    def save_case_with_revision_check(
+        self,
+        aggregate: BusinessCaseAggregate,
+        *,
+        expected_revision: int,
+        principal: AuthPrincipal | None = None,
+    ) -> BusinessCaseAggregate:
+        actor = _require_principal(principal)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                case_uuid = _to_uuid(aggregate.case_id)
+                now_utc = datetime.now(UTC)
+
+                # Reviewer-only escalation updates do not own the case row directly; handle
+                # reviewer assignment/status cleanly without mutating owner case columns.
+                is_owner = _to_uuid(aggregate.owner_user_id) == actor.user_id
+                if not is_owner and actor.role.value in {"reviewer", "admin"}:
+                    cur.execute(
+                        "SELECT * FROM public.business_cases WHERE id = %s",
+                        (case_uuid,),
+                    )
+                    existing_row = cur.fetchone()
+                    if existing_row is None:
+                        raise NotFoundDomainError(
+                            f"Case '{aggregate.case_id}' was not found or access is restricted."
+                        )
+                    for esc in aggregate.escalations:
+                        cur.execute(
+                            """
+                            UPDATE public.escalation_cases
+                            SET assigned_reviewer_id = %s,
+                                status = %s,
+                                updated_at = timezone('utc', now())
+                            WHERE id = %s AND case_id = %s
+                            """,
+                            (
+                                _optional_uuid(esc.assigned_reviewer_id),
+                                esc.status,
+                                _to_uuid(esc.escalation_id),
+                                case_uuid,
+                            ),
+                        )
+                    # Record new audit entries from reviewer/admin actor
+                    cur.execute("SELECT id FROM public.audit_logs WHERE case_id = %s", (case_uuid,))
+                    existing_audit_ids = {str(r["id"]) for r in cur.fetchall()}
+                    for ev_log in aggregate.audit_logs:
+                        a_uuid = _to_uuid(ev_log.audit_id)
+                        if a_uuid in existing_audit_ids:
+                            continue
+                        cur.execute(
+                            """
+                            INSERT INTO public.audit_logs (
+                                id, actor_user_id, actor_role, case_id, event_type, entity_type,
+                                entity_id, action, after_state_json, case_revision, created_at
+                            )
+                            VALUES (%s, %s, %s, %s, %s, 'business_case', %s, %s, %s, %s, %s)
+                            ON CONFLICT (id) DO NOTHING
+                            """,
+                            (
+                                a_uuid,
+                                actor.user_id,
+                                actor.role.value,
+                                case_uuid,
+                                ev_log.event_type,
+                                case_uuid,
+                                ev_log.action,
+                                Jsonb(ev_log.detail),
+                                ev_log.case_revision,
+                                ev_log.created_at,
+                            ),
+                        )
+                    cur.execute("SELECT * FROM public.business_cases WHERE id = %s", (case_uuid,))
+                    return self._hydrate_case(cur, dict(cur.fetchone() or {}))
+
+                cur.execute(
+                    """
+                    UPDATE public.business_cases
+                    SET
+                        preferred_language = %s,
+                        status = %s,
+                        evaluated_pathway_code = %s,
+                        case_revision = %s,
+                        latest_question_plan_json = %s,
+                        latest_evidence_graph_json = %s,
+                        idempotency_keys_seen_json = %s,
+                        idempotency_payloads_json = %s,
+                        updated_at = %s
+                    WHERE id = %s AND case_revision = %s
+                    RETURNING *
+                    """,
+                    (
+                        aggregate.preferred_language,
+                        aggregate.status,
+                        aggregate.evaluated_pathway,
+                        aggregate.case_revision,
+                        Jsonb(aggregate.latest_question_plan.model_dump(mode="json"))
+                        if aggregate.latest_question_plan
+                        else None,
+                        Jsonb(aggregate.latest_evidence_graph.model_dump(mode="json"))
+                        if aggregate.latest_evidence_graph
+                        else None,
+                        Jsonb(aggregate.idempotency_keys_seen),
+                        Jsonb(aggregate.idempotency_payloads),
+                        now_utc,
+                        case_uuid,
+                        expected_revision,
+                    ),
+                )
+                updated_row = cur.fetchone()
+                if updated_row is None:
+                    cur.execute(
+                        "SELECT case_revision FROM public.business_cases WHERE id = %s",
+                        (case_uuid,),
+                    )
+                    check = cur.fetchone()
+                    if check is None:
+                        raise NotFoundDomainError(
+                            f"Case '{aggregate.case_id}' was not found or access is restricted."
+                        )
+                    raise RevisionConflictError(expected_revision, int(check["case_revision"]))
+
+                self._sync_children(cur, aggregate, actor)
+                return self._hydrate_case(cur, dict(updated_row))

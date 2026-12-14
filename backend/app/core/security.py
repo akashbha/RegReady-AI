@@ -75,10 +75,13 @@ def _get_jwk_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
 
 
+_TOKEN_PARAM_RE = re.compile(r"([?&](?:token|apikey|key|sig)=)[^&\s\"']+", re.IGNORECASE)
+
+
 def redact_secrets(text: str, settings: Settings | None = None) -> str:
-    """Replace any configured secret strings in diagnostic output with [REDACTED]."""
+    """Replace any configured secret strings or signed URL tokens with [REDACTED]."""
     resolved = settings or get_settings()
-    sanitized = text
+    sanitized = _TOKEN_PARAM_RE.sub(r"\1[REDACTED]", text)
     for secret in resolved.configured_secrets():
         if len(secret) >= 4:
             sanitized = sanitized.replace(secret, "[REDACTED]")
@@ -102,7 +105,19 @@ def validate_upload_metadata_and_magic_bytes(
     Returns ``(safe_filename, sha256_hex)``.
     """
     limit = max_bytes if max_bytes is not None else get_settings().max_document_bytes
-    clean_name = Path(filename).name.strip()
+    raw_name = (filename or "").strip()
+    if (
+        not raw_name
+        or "\x00" in raw_name
+        or "/" in raw_name
+        or "\\" in raw_name
+        or ".." in raw_name
+        or "%2e" in raw_name.lower()
+        or "%2f" in raw_name.lower()
+        or "%5c" in raw_name.lower()
+    ):
+        raise InvalidUploadError("Uploaded filename contains invalid path or traversal characters.")
+    clean_name = Path(raw_name).name.strip()
     if not clean_name or clean_name in {".", ".."}:
         raise InvalidUploadError("Uploaded filename is empty or invalid.")
 
@@ -162,12 +177,19 @@ def decode_supabase_jwt(token: str, settings: Settings) -> AuthPrincipal:
             signing_key = _get_jwk_client(settings.resolved_jwks_url).get_signing_key_from_jwt(
                 token
             )
+            issuer = settings.resolved_jwt_issuer or None
             payload = jwt.decode(
                 token,
                 signing_key.key,
                 algorithms=[alg],
-                audience=settings.supabase_jwt_audience,
-                options={"verify_aud": bool(settings.supabase_jwt_audience)},
+                audience=settings.supabase_jwt_audience or None,
+                issuer=issuer,
+                leeway=10,
+                options={
+                    "verify_aud": bool(settings.supabase_jwt_audience),
+                    "verify_iss": bool(issuer),
+                    "verify_exp": True,
+                },
             )
         elif alg == "HS256":
             hs256_secret = _resolve_hs256_secret(settings)
@@ -180,6 +202,7 @@ def decode_supabase_jwt(token: str, settings: Settings) -> AuthPrincipal:
                 token,
                 hs256_secret,
                 algorithms=["HS256"],
+                leeway=10,
                 options={"verify_aud": False},
             )
         else:
