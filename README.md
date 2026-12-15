@@ -13,6 +13,7 @@
 ## Documentation (Phase 0–4 Stage C)
 
 - [System Architecture](docs/architecture.md)
+- [Migration `0006` Review & Verification Report](docs/migration-0006-review-report.md)
 - [Knowledge Engine & Hybrid RAG Specification](docs/knowledge-engine-specification.md)
 - [SourceVault Governance Specification](docs/source-governance-specification.md)
 - [DocIntel & Conflict-to-Voice Specification](docs/document-intelligence-specification.md)
@@ -36,7 +37,7 @@
 - [Phase 2 Verification Report](docs/phase2-verification-report.md)
 - [Development Backlog & Implementation Tracker](docs/implementation-tracker.md)
 
-## Local Development (Phase 1–3)
+## Local Development (Phase 1–4)
 
 ### 1. Backend
 ```powershell
@@ -59,15 +60,15 @@ npm run dev
 # Backend offline deterministic lint + unit/integration tests
 cd backend
 .\.venv\Scripts\ruff check app tests scripts
-.\.venv\Scripts\pytest tests --ignore=tests/live -v
+.\.venv\Scripts\pytest tests --ignore=tests/live --ignore=tests/db_integration -q
 
 # Migration dry-run & apply (PostgreSQL TLS connection via DATABASE_URL)
 cd backend
 .\.venv\Scripts\python scripts\db_migrate.py --dry-run
 .\.venv\Scripts\python scripts\db_migrate.py --apply
 
-# Opt-in live provider + Stage A Supabase persistence/RLS integration tests
-.\.venv\Scripts\pytest tests/live -v
+# Opt-in live provider + Supabase persistence/Storage/RAG integration tests
+.\.venv\Scripts\pytest tests/live -v -s
 
 # Voice benchmark runner (TTS test fixtures kept strictly distinct from human audio)
 .\.venv\Scripts\python scripts\run_voice_benchmark.py --generate-tts --balanced --limit 20 --sleep 4.5

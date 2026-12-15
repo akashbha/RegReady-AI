@@ -2,7 +2,7 @@
 
 > **Review Date**: `2026-12-16`  
 > **Target Environment**: `SYNTHETIC-MSME-REG-2026` (`ORGANIZER_JOURNEY_CONFIRMED = false`, Supabase project `regready-ai`, Mumbai `ap-south-1`, `PostgreSQL 17.12`)  
-> **Execution Status**: **STOPPED AT APPROVAL GATE (`0006` NOT APPLIED REMOTELY)**
+> **Execution Status**: **APPLIED REMOTELY & VERIFIED (`0001`–`0006` `already_applied`)**
 > **Verified Against Code Commit**: `2136f54148db133631a01f08965dafd8c919e34c` (CI Run `#13` / [`49722253644`](https://github.com/akashbha/RegReady-AI/actions/runs/49722253644))
 
 ---
@@ -69,12 +69,12 @@ To upgrade `DATABASE_URL` and `APP_DATABASE_URL` from `sslmode=require` to `sslm
   - `cd frontend; npm run typecheck; npm run build`: **Passed** (`0` TS errors, `dist/` built cleanly; `frontend-verify` job also **passed**).
   - `cd frontend; npx playwright test`: **`20 passed in 41.1s`** (`Desktop Chrome` + `Pixel 7` mobile; also **passed** in `frontend-verify`).
   - `docker compose config -q`: **Exit code `0`**.
-  - `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run`: **Passed** against remote `PostgreSQL 17.12` on port `5432` (`0006` detected `pending` at SHA-256 `208ab095af6e86edf9409623dbf027b4509acb530c6188932009a45f99a7ce9d`; `0001`–`0005` untouched).
-  - Isolated CI PostgreSQL 17 + `pgvector` container (`postgres-17-migration-verify`, `pgvector/pgvector:pg17` TLS `verify-full`): Applied fresh `0001`–`0006`, upgraded `0001`–`0005 -> seeded SYN-UPGRADE-PRE0006 -> 0006`, and executed `pytest tests/db_integration/test_postgres17_0006_runtime.py`: **`3 passed in 3.99s`** (TLS `verify-full`, pooled `DISCARD ALL`, triggers, SourceVault lifecycle & full 5-effect post-activation rollback, composite FKs, RLS isolation, DocIntel persistence, atomic pack invalidation, exact historical citations, hybrid SQL, and cold `uvicorn` process survival).
+  - `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` & post-apply `--dry-run`: **Applied cleanly & verified** against remote `PostgreSQL 17.12` on port `5432` (`0001`–`0006` all `already_applied`; `25` public tables with `rowsecurity = true`, `63` public RLS policies, `0` public `storage.objects` policies, `regready_app_runtime` `NOBYPASSRLS`).
+  - `cd backend; .\.venv\Scripts\pytest tests/live -v -s`: **`10 passed, 2 failed` in `132.95s`** (`4/4` `test_live_providers.py`, `2/2` `test_live_rag_and_docintel.py`, `2/2` `test_stage_a_storage_live.py`, `2/4` `test_stage_a_supabase_persistence.py` passed; `2` `ES256` JWT decode tests failed `401` due to `-5h30m` Windows host UTC clock skew causing `PyJWT` `ImmatureSignatureError` on `iat`).
 - **Remaining Limitations**:
-  - Remote `SUPABASE_PG_SSLROOTCERT` (`prod-ca-2021.crt`) is not provisioned locally on Windows, so remote Supabase connections use `sslmode=require` encryption (`sslmode=verify-full` verified only against the CI container).
-  - `0006` has **not** yet been executed remotely (`--apply` awaits explicit approval), and live remote HTTPS provider/storage tests were not re-run in this offline + PG17 CI cycle.
+  - Remote `SUPABASE_PG_SSLROOTCERT` (`prod-ca-2021.crt`) is not provisioned locally on Windows, so remote Supabase connections use `sslmode=require` encryption (`sslmode=verify-full` verified against the CI PG17 TLS container).
+  - Windows host UTC clock offset (`-5h30m` vs Supabase Auth UTC) prevented the two local `ES256` live-token HTTP tests from validating `iat` locally (both `ES256` & restart survival remain verified in PG17 CI `#13`).
 
 ---
 
-**Ready for Final User Approval**: Run `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` **only upon explicit user approval** of SHA-256 `208ab095af6e86edf9409623dbf027b4509acb530c6188932009a45f99a7ce9d`.
+**Execution Complete**: Migration `0006` (`208ab095af6e86edf9409623dbf027b4509acb530c6188932009a45f99a7ce9d`) is recorded in `public.schema_migrations` on `regready-ai`.
