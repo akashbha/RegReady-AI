@@ -397,7 +397,7 @@ async def test_sourcevault_lifecycle_triggers_concurrency_and_rollback_pg17() ->
                         None,
                     ),
                 )
-        with pytest.raises(psycopg.Error, match="cannot be deleted"):
+        with pytest.raises(psycopg.Error, match="permission denied"):
             with least_privilege_rls_transaction(
                 rt_conn, user_id=admin.user_id, app_role=admin.role.value
             ) as cur:
@@ -407,6 +407,19 @@ async def test_sourcevault_lifecycle_triggers_concurrency_and_rollback_pg17() ->
                 )
     finally:
         rt_conn.close()
+
+    # Even table owner / postgres triggers reject source deletion
+    del_admin = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        with pytest.raises(psycopg.Error, match="cannot be deleted"):
+            with del_admin.transaction():
+                with del_admin.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM public.regulatory_sources WHERE id = %s",
+                        (saved_act.source_id,),
+                    )
+    finally:
+        del_admin.close()
 
     # 10. Separate draft -> rejected lifecycle path
     rej_draft = repo.create_draft_source(
@@ -751,40 +764,53 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
         ],
         principal=rev_ok,
     )
-    s2_rev = SourceVaultManager.review_source(source=s2_draft, principal=rev_ok, approve=True)
+    s2_rev = know_repo.transition_source_status(
+        s2_draft.source_id,
+        expected_previous_status=SourceReviewStatus.DRAFT,
+        updated_source=SourceVaultManager.review_source(
+            source=s2_draft, principal=rev_ok, approve=True
+        ),
+        principal=rev_ok,
+    )
     s2_act = SourceVaultManager.activate_source(
         source=s2_rev, principal=admin, organizer_journey_confirmed=False
     )
 
-    # Interrupted supersession failure rolls back cleanly without invalidating current packs
-    orig_flag = know_repo.flag_ruleset_source_change
-
-    def _boom_flag(*args: object, **kwargs: object) -> list[str]:
-        raise RuntimeError("Simulated mid-supersession failure")
-
-    know_repo.flag_ruleset_source_change = _boom_flag  # type: ignore[method-assign]
-    try:
-        with pytest.raises(RuntimeError, match="Simulated mid-supersession failure"):
-            know_repo.complete_source_supersession(
-                new_source_reviewed=s2_rev,
-                new_source_active=s2_act,
-                old_source_superseded=s1_act.model_copy(
-                    update={"review_status": SourceReviewStatus.SUPERSEDED}
-                ),
-                flag_rules=True,
-                principal=admin,
-            )
-    finally:
-        know_repo.flag_ruleset_source_change = orig_flag  # type: ignore[method-assign]
+    # Interrupted supersession (immutable hash error on step 2 after s2 updated) rolls back cleanly
+    with pytest.raises(psycopg.Error, match="immutable"):
+        know_repo.complete_source_supersession(
+            new_source_reviewed=s2_rev,
+            new_source_active=s2_act,
+            old_source_superseded=s1_act.model_copy(
+                update={
+                    "review_status": SourceReviewStatus.SUPERSEDED,
+                    "checksum_sha256": "f" * 64,
+                }
+            ),
+            flag_rules=True,
+            principal=admin,
+        )
 
     assert know_repo.get_source(s1_act.source_id, principal=admin).review_status == (
         SourceReviewStatus.ACTIVE
     )
     assert know_repo.get_source(s2_draft.source_id, principal=admin).review_status == (
-        SourceReviewStatus.DRAFT
+        SourceReviewStatus.REVIEWED
     )
     rt_check = open_tls_connection(settings, use_app_runtime=True)
     try:
+        # Simulated mid-transaction crash inside flag_ruleset_source_impact also rolls back cleanly
+        try:
+            with least_privilege_rls_transaction(
+                rt_check, user_id=admin.user_id, app_role=admin.role.value
+            ) as cur:
+                cur.execute(
+                    "SELECT public.flag_ruleset_source_impact(%s)",
+                    (s2_rev.source_id,),
+                )
+                raise RuntimeError("Simulated mid-flag crash")
+        except RuntimeError:
+            pass
         with least_privilege_rls_transaction(
             rt_check, user_id=app_a.user_id, app_role=app_a.role.value
         ) as cur:

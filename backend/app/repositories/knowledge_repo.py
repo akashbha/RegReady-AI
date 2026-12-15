@@ -357,12 +357,26 @@ class InMemoryDevKnowledgeRepository:
         sources_snapshot = {k: v.model_copy(deep=True) for k, v in self._sources.items()}
         flags_snapshot = dict(self._ruleset_review_required)
         try:
-            saved_new = self.transition_source_status(
-                new_source_reviewed.source_id,
-                expected_previous_status=SourceReviewStatus.DRAFT,
-                updated_source=new_source_reviewed,
-                principal=caller,
-            )
+            if new_source_reviewed.source_id not in self._sources:
+                raise NotFoundDomainError(
+                    f"Successor source '{new_source_reviewed.source_id}' was not found."
+                )
+            curr_new_status = self._sources[new_source_reviewed.source_id].review_status
+            if curr_new_status == SourceReviewStatus.DRAFT:
+                saved_new = self.transition_source_status(
+                    new_source_reviewed.source_id,
+                    expected_previous_status=SourceReviewStatus.DRAFT,
+                    updated_source=new_source_reviewed,
+                    principal=caller,
+                )
+            elif curr_new_status == SourceReviewStatus.REVIEWED:
+                saved_new = self._sources[new_source_reviewed.source_id].model_copy(deep=True)
+            else:
+                raise DomainValidationError(
+                    f"Successor source must be 'draft' or 'reviewed', "
+                    f"found '{curr_new_status.value}'.",
+                    code="source_lifecycle_conflict",
+                )
             if new_source_active is not None:
                 saved_new = self.transition_source_status(
                     new_source_active.source_id,
@@ -911,9 +925,13 @@ class PostgresKnowledgeRepository:
 
                 old_prior_status = locked_map[old_source_superseded.source_id]
                 new_prior_status = locked_map[new_source_reviewed.source_id]
-                if new_prior_status != SourceReviewStatus.DRAFT.value:
+                if new_prior_status not in {
+                    SourceReviewStatus.DRAFT.value,
+                    SourceReviewStatus.REVIEWED.value,
+                }:
                     raise DomainValidationError(
-                        f"Successor source must be in 'draft', found '{new_prior_status}'.",
+                        f"Successor source must be 'draft' or 'reviewed', "
+                        f"found '{new_prior_status}'.",
                         code="source_lifecycle_conflict",
                     )
                 if old_prior_status not in {
@@ -926,12 +944,19 @@ class PostgresKnowledgeRepository:
                     )
 
                 # 1. Explicit UPDATEs: successor draft -> reviewed -> (optional) active
-                final_new_row = self._exec_transition_in_cur(
-                    cur,
-                    source_id=new_source_reviewed.source_id,
-                    expected_previous_status=SourceReviewStatus.DRAFT,
-                    updated_source=new_source_reviewed,
-                )
+                if new_prior_status == SourceReviewStatus.DRAFT.value:
+                    final_new_row = self._exec_transition_in_cur(
+                        cur,
+                        source_id=new_source_reviewed.source_id,
+                        expected_previous_status=SourceReviewStatus.DRAFT,
+                        updated_source=new_source_reviewed,
+                    )
+                else:
+                    cur.execute(
+                        "SELECT * FROM public.regulatory_sources WHERE id = %s",
+                        (new_source_reviewed.source_id,),
+                    )
+                    final_new_row = dict(cur.fetchone() or {})
                 if new_source_active is not None:
                     final_new_row = self._exec_transition_in_cur(
                         cur,
