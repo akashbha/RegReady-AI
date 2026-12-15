@@ -48,11 +48,11 @@ from app.modules.knowledge_engine import (
     SourceEnvironmentClass,
     SourceReviewStatus,
     SourceVaultManager,
+    build_synthetic_regulatory_pdf_bytes,
     chunk_regulatory_document,
     compute_sha256_hex,
     parse_pdf_document,
 )
-from app.modules.knowledge_engine.ingestion import build_synthetic_regulatory_pdf_bytes
 from app.modules.knowledge_engine.retrieval import RetrievalQueryFilter
 from app.modules.readiness_pack import StructuredSourceCitation
 from app.modules.synthetic_journey import build_synthetic_rule_manifest

@@ -159,13 +159,16 @@ jobs:
           pytest tests/db_integration/test_postgres17_0006_runtime.py -v -s --tb=short 2>&1 | tee /tmp/pg17_pytest.log
           rc=${PIPESTATUS[0]}
           set -e
-          if [ "$rc" -ne 0 ]; then
-            python - << 'PYEOF'
+          python - << 'PYEOF' "$rc"
+          import sys
           from pathlib import Path
+          rc = int(sys.argv[1])
           txt = Path("/tmp/pg17_pytest.log").read_text(encoding="utf-8", errors="replace")
-          tail = [line.strip() for line in txt.splitlines() if line.strip()][-35:]
-          msg = " | ".join(tail)[:3500].replace("\n", " ")
-          print(f"::error title=PG17 Runtime Test Failure::{msg}")
+          lines = [line.strip() for line in txt.splitlines() if line.strip()]
+          summary = " | ".join(lines[-35:])[:3500].replace("\n", " ")
+          if rc != 0:
+              print(f"::error title=PG17 Runtime Test Failure::{summary}")
+          else:
+              print(f"::notice title=PG17 Runtime Test Summary::{summary}")
           PYEOF
-          fi
           exit "$rc"
