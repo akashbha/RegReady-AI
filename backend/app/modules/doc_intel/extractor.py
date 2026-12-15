@@ -128,6 +128,10 @@ class DocumentExtractionRecord(BaseModel):
     extracted_fields: list[ExtractedDocumentField] = Field(default_factory=list)
     validation_errors: list[str] = Field(default_factory=list)
     discrepancies: list[SpeechDocumentDiscrepancy] = Field(default_factory=list)
+    source_facts: list[dict[str, Any]] = Field(default_factory=list)
+    page_numbers: list[int] = Field(default_factory=list)
+    bounding_boxes: list[dict[str, Any]] = Field(default_factory=list)
+    confidence_notes: str | None = None
     prompt_injection_flagged: bool = False
     reviewed_status: str = Field(
         default="pending",
@@ -635,6 +639,42 @@ async def extract_document_intelligence(
     )
 
     reviewed_status = "conflicting" if discrepancies else "pending"
+    source_facts = [
+        {
+            "field_id": ef.field_id,
+            "raw_text": ef.raw_text,
+            "normalized_value": ef.normalized_value,
+            "minor_units_paise": ef.minor_units_paise,
+            "page_number": ef.page_number,
+            "bounding_box": ef.bounding_box,
+            "extraction_note": ef.extraction_note,
+        }
+        for ef in extracted_fields
+    ]
+    page_numbers = sorted(
+        {pno for pno, _ in page_texts} | {ef.page_number for ef in extracted_fields}
+    ) or list(range(1, page_count + 1))
+    bounding_boxes = [
+        {
+            "field_id": ef.field_id,
+            "page_number": ef.page_number,
+            "bounding_box": ef.bounding_box,
+        }
+        for ef in extracted_fields
+        if ef.bounding_box is not None
+    ]
+    note_parts = [
+        f"extractor={extractor_provider}",
+        f"pages={page_count}",
+        f"ocr={ocr_used or 'none'}",
+    ]
+    if blur_score is not None and contrast_std is not None:
+        note_parts.append(f"blur_var={blur_score},contrast_std={contrast_std}")
+    if quality.quality_warnings:
+        note_parts.append(f"warnings={','.join(quality.quality_warnings)}")
+    confidence_notes = (
+        "Factual signal report (not an authenticity score): " + "; ".join(note_parts)
+    )
     return DocumentExtractionRecord(
         document_id=document_id,
         case_id=case_id,
@@ -645,6 +685,10 @@ async def extract_document_intelligence(
         extracted_fields=extracted_fields,
         validation_errors=validation_errors,
         discrepancies=discrepancies,
+        source_facts=source_facts,
+        page_numbers=page_numbers,
+        bounding_boxes=bounding_boxes,
+        confidence_notes=confidence_notes,
         prompt_injection_flagged=flagged_injection,
         reviewed_status=reviewed_status,
     )

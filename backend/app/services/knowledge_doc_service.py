@@ -368,7 +368,11 @@ class KnowledgeDocService:
                 chunk.embedding_version = emb_res.model_version
                 chunk.embedding_dimension = emb_res.dimension
 
-        saved = self._knowledge_repo.save_source(source, chunks=chunks, principal=principal)
+        saved = self._knowledge_repo.create_draft_source(
+            source,
+            chunks=chunks,
+            principal=principal,
+        )
         return SourceWithClausesResponse(
             source=saved,
             clauses=chunks,
@@ -393,7 +397,12 @@ class KnowledgeDocService:
             approve=approve,
             review_notes=review_notes,
         )
-        return self._knowledge_repo.save_source(updated, principal=principal)
+        return self._knowledge_repo.transition_source_status(
+            source_id,
+            expected_previous_status=current.review_status,
+            updated_source=updated,
+            principal=principal,
+        )
 
     async def activate_source(
         self,
@@ -408,7 +417,12 @@ class KnowledgeDocService:
             principal=principal,
             organizer_journey_confirmed=self._settings.organizer_journey_confirmed,
         )
-        return self._knowledge_repo.save_source(updated, principal=principal)
+        return self._knowledge_repo.transition_source_status(
+            source_id,
+            expected_previous_status=current.review_status,
+            updated_source=updated,
+            principal=principal,
+        )
 
     async def supersede_source(
         self,
@@ -502,11 +516,16 @@ class KnowledgeDocService:
             flag_rules=bool(impact.rules_marked_for_review),
             principal=principal,
         )
-        if impact.rules_marked_for_review:
-            # Flag active packs on affected synthetic cases so stale dossiers never look valid
+        if impact.rules_marked_for_review and not isinstance(
+            self._knowledge_repo, PostgresKnowledgeRepository
+        ):
+            # In-memory dev repository fallback: snapshot impacted cases for atomic rollback
+            affected_snapshots: list[tuple[BusinessCaseAggregate, int]] = []
             for case_agg in cases:
                 if case_agg.case_id not in active_case_ids:
                     continue
+                prior_snapshot = case_agg.model_copy(deep=True)
+                affected_snapshots.append((prior_snapshot, case_agg.case_revision))
                 self._case_service._invalidate_active_packs(
                     case_agg,
                     reason=(
@@ -803,6 +822,12 @@ class KnowledgeDocService:
         )
 
         # Keep uploading & extracting cleanly non-mutating on regulatory conclusions!
+        doc.page_count = extraction.quality.page_count
+        doc.image_width = extraction.quality.image_width
+        doc.image_height = extraction.quality.image_height
+        doc.is_scanned = extraction.quality.is_scanned
+        doc.ocr_backend = extraction.quality.ocr_backend_used
+        doc.quality_warnings = list(extraction.quality.quality_warnings)
         if extraction.quality.unreadable_pages:
             doc.intake_status = "extraction_failed"
         elif extraction.discrepancies or extraction.prompt_injection_flagged:
@@ -810,9 +835,7 @@ class KnowledgeDocService:
         else:
             doc.intake_status = "extracted_pending_review"
 
-        aggregate.document_extractions = [
-            ex for ex in aggregate.document_extractions if ex.document_id != document_id
-        ] + [extraction]
+        aggregate.document_extractions.append(extraction)
         aggregate.audit_logs.append(
             AuditEventRecord(
                 case_id=case_id,
@@ -912,6 +935,8 @@ class KnowledgeDocService:
         )
         if existing_ev is not None:
             existing_ev.status = ev_status
+            if not existing_ev.storage_document_id and doc is not None:
+                existing_ev.storage_document_id = doc.document_id
         else:
             aggregate.evidence_items.append(
                 EvidenceSubmissionRecord(
@@ -920,6 +945,7 @@ class KnowledgeDocService:
                     evidence_type=ext.document_type,
                     title=doc.original_filename if doc else ext.document_type,
                     status=ev_status,
+                    storage_document_id=doc.document_id if doc else ext.document_id,
                 )
             )
 
@@ -930,6 +956,8 @@ class KnowledgeDocService:
         if req.action == "accept_document_facts":
             ext.reviewed_status = "accepted"
             ext.reviewed_by = principal.user_id
+            if req.resolution_notes:
+                ext.confidence_notes = req.resolution_notes
             if doc:
                 doc.intake_status = "accepted"
             for ef in ext.extracted_fields:
@@ -966,6 +994,8 @@ class KnowledgeDocService:
         elif req.action == "flag_conflict":
             ext.reviewed_status = "conflicting"
             ext.reviewed_by = principal.user_id
+            if req.resolution_notes:
+                ext.confidence_notes = req.resolution_notes
             if doc:
                 doc.intake_status = "conflict_detected"
             for d in ext.discrepancies:
@@ -993,6 +1023,8 @@ class KnowledgeDocService:
         else:
             ext.reviewed_status = "rejected"
             ext.reviewed_by = principal.user_id
+            if req.resolution_notes:
+                ext.confidence_notes = req.resolution_notes
             if doc:
                 doc.intake_status = "rejected"
 

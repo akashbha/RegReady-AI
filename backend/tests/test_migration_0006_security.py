@@ -539,4 +539,114 @@ def test_postgres_repo_extraction_upsert_never_overwrites_case_or_extracted_fiel
     assert "document_id =" not in conflict_clause
     assert "extracted_text =" not in conflict_clause
     assert "extracted_fields_json =" not in conflict_clause
+    assert "discrepancies_json =" not in conflict_clause
     assert "prompt_injection_flagged =" not in conflict_clause
+    for col in [
+        "ocr_backend_used",
+        "quality_warnings_json",
+        "discrepancies_json",
+        "prompt_injection_flagged",
+        "source_facts_json",
+        "page_numbers_json",
+        "bounding_boxes_json",
+        "confidence_notes",
+        "storage_document_id",
+        "source_document_id",
+        "readiness_pack_source_citations",
+    ]:
+        assert col in src
+
+
+def test_sourcevault_explicit_insert_update_concurrency_and_rollback() -> None:
+    """Verify explicit INSERT draft vs locked UPDATE transition & rollback atomicity."""
+    repo = InMemoryDevKnowledgeRepository()
+    rev = _principal("22222222-2222-4222-8222-222222222222", UserRole.REVIEWER)
+    admin = _principal("55555555-5555-4555-8555-555555555555", UserRole.ADMIN)
+
+    draft = _draft_source(version_label="1.0", seed=b"task1-draft")
+    # Non-draft insert must fail closed
+    with pytest.raises(DomainValidationError, match="draft"):
+        repo.create_draft_source(
+            draft.model_copy(update={"review_status": SourceReviewStatus.ACTIVE}),
+            principal=rev,
+        )
+
+    created = repo.create_draft_source(draft, principal=rev)
+    assert created.review_status == SourceReviewStatus.DRAFT
+
+    reviewed = SourceVaultManager.review_source(source=created, principal=rev, approve=True)
+    saved_rev = repo.transition_source_status(
+        created.source_id,
+        expected_previous_status=SourceReviewStatus.DRAFT,
+        updated_source=reviewed,
+        principal=rev,
+    )
+    assert saved_rev.review_status == SourceReviewStatus.REVIEWED
+
+    # Concurrent stale transition expecting DRAFT rejects cleanly
+    with pytest.raises(DomainValidationError, match="Concurrent SourceVault state conflict"):
+        repo.transition_source_status(
+            created.source_id,
+            expected_previous_status=SourceReviewStatus.DRAFT,
+            updated_source=reviewed,
+            principal=rev,
+        )
+
+    activated = SourceVaultManager.activate_source(
+        source=saved_rev, principal=admin, organizer_journey_confirmed=False
+    )
+    repo.transition_source_status(
+        created.source_id,
+        expected_previous_status=SourceReviewStatus.REVIEWED,
+        updated_source=activated,
+        principal=admin,
+    )
+
+    # Interrupted supersession rolls back completely without leaving partial reviewed successor
+    s2_draft = _draft_source(version_label="2.0", seed=b"task1-s2").model_copy(
+        update={"superseded_source_id": created.source_id}
+    )
+    repo.create_draft_source(s2_draft, principal=rev)
+    s2_rev = SourceVaultManager.review_source(source=s2_draft, principal=rev, approve=True)
+
+    orig_flag = repo.flag_ruleset_source_change
+    repo.flag_ruleset_source_change = lambda **kw: (_ for _ in ()).throw(RuntimeError("Crash"))  # type: ignore[assignment]
+    try:
+        with pytest.raises(RuntimeError, match="Crash"):
+            repo.complete_source_supersession(
+                new_source_reviewed=s2_rev,
+                new_source_active=None,
+                old_source_superseded=activated.model_copy(
+                    update={"review_status": SourceReviewStatus.SUPERSEDED}
+                ),
+                flag_rules=True,
+                principal=admin,
+            )
+    finally:
+        repo.flag_ruleset_source_change = orig_flag  # type: ignore[method-assign]
+
+    assert (
+        repo.get_source(created.source_id, principal=admin).review_status
+        == SourceReviewStatus.ACTIVE
+    )
+    assert (
+        repo.get_source(s2_draft.source_id, principal=admin).review_status
+        == SourceReviewStatus.DRAFT
+    )
+
+
+def test_postgres_knowledge_repo_uses_explicit_insert_and_for_update_locking() -> None:
+    """Inspect PostgresKnowledgeRepository SQL for zero ON CONFLICT lifecycle bypass."""
+    import inspect
+
+    insert_sql = PostgresKnowledgeRepository._insert_draft_source_sql()
+    update_sql = PostgresKnowledgeRepository._update_source_lifecycle_sql()
+    trans_src = inspect.getsource(PostgresKnowledgeRepository.transition_source_status)
+    sup_src = inspect.getsource(PostgresKnowledgeRepository.complete_source_supersession)
+
+    assert "ON CONFLICT" not in insert_sql
+    assert "UPDATE public.regulatory_sources" in update_sql
+    assert "AND review_status = %s" in update_sql
+    assert "FOR UPDATE" in trans_src
+    assert "FOR UPDATE" in sup_src
+    assert "ON CONFLICT" not in sup_src

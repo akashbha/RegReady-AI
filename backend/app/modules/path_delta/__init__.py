@@ -34,6 +34,7 @@ class EvidenceSubmissionRecord(BaseModel):
     evidence_type: str
     title: str
     status: str = Field(default="verified", pattern="^(verified|conflicting|rejected)$")
+    storage_document_id: str | None = None
     sha256_hash: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

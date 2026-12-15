@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Protocol
 
 from psycopg.types.json import Jsonb
 
 from app.core.config import Settings
 from app.core.exceptions import (
+    DomainValidationError,
     EnvironmentIsolationError,
     NotFoundDomainError,
     ProviderUnconfiguredError,
@@ -62,14 +62,36 @@ class KnowledgeRepository(Protocol):
         """Retrieve source metadata or raise NotFoundDomainError."""
         ...
 
-    def save_source(
+    def create_draft_source(
         self,
         source: RegulatorySourceRecord,
         *,
         chunks: list[SourceClauseChunk] | None = None,
         principal: AuthPrincipal,
     ) -> RegulatorySourceRecord:
-        """Persist source metadata and clause chunks."""
+        """Explicitly insert a new regulatory source strictly in 'draft' status."""
+        ...
+
+    def transition_source_status(
+        self,
+        source_id: str,
+        *,
+        expected_previous_status: SourceReviewStatus,
+        updated_source: RegulatorySourceRecord,
+        principal: AuthPrincipal,
+    ) -> RegulatorySourceRecord:
+        """Lock row, validate expected prior status, and explicitly UPDATE lifecycle."""
+        ...
+
+    def save_source(
+        self,
+        source: RegulatorySourceRecord,
+        *,
+        chunks: list[SourceClauseChunk] | None = None,
+        principal: AuthPrincipal,
+        expected_previous_status: SourceReviewStatus | None = None,
+    ) -> RegulatorySourceRecord:
+        """Persist source metadata via explicit draft INSERT or locked UPDATE."""
         ...
 
     def list_clauses(
@@ -181,7 +203,7 @@ class InMemoryDevKnowledgeRepository:
             raise NotFoundDomainError(f"Regulatory source '{source_id}' was not found.")
         return found.model_copy(deep=True)
 
-    def save_source(
+    def create_draft_source(
         self,
         source: RegulatorySourceRecord,
         *,
@@ -191,6 +213,16 @@ class InMemoryDevKnowledgeRepository:
         caller = _validate_principal(principal)
         SourceVaultManager.require_reviewer_or_admin(caller, "persist regulatory sources")
         SourceVaultManager.validate_source_environment_boundaries(source)
+        if source.review_status != SourceReviewStatus.DRAFT:
+            raise DomainValidationError(
+                "New regulatory sources must enter SourceVault in 'draft' state.",
+                code="draft_required_on_insert",
+            )
+        if source.source_id in self._sources:
+            raise DomainValidationError(
+                f"Regulatory source '{source.source_id}' already exists.",
+                code="duplicate_source_id",
+            )
         if chunks is not None:
             for ch in chunks:
                 SourceVaultManager.validate_chunk_embedding_provenance(ch)
@@ -210,6 +242,61 @@ class InMemoryDevKnowledgeRepository:
         if chunks is not None:
             self._clauses[stored.source_id] = [c.model_copy(deep=True) for c in chunks]
         return stored.model_copy(deep=True)
+
+    def transition_source_status(
+        self,
+        source_id: str,
+        *,
+        expected_previous_status: SourceReviewStatus,
+        updated_source: RegulatorySourceRecord,
+        principal: AuthPrincipal,
+    ) -> RegulatorySourceRecord:
+        caller = _validate_principal(principal)
+        SourceVaultManager.require_reviewer_or_admin(caller, "transition regulatory sources")
+        SourceVaultManager.validate_source_environment_boundaries(updated_source)
+        current = self._sources.get(source_id)
+        if current is None:
+            raise NotFoundDomainError(f"Regulatory source '{source_id}' was not found.")
+        if current.review_status != expected_previous_status:
+            raise DomainValidationError(
+                f"Concurrent SourceVault state conflict: expected "
+                f"'{expected_previous_status.value}', found '{current.review_status.value}'.",
+                code="source_lifecycle_conflict",
+            )
+        if updated_source.superseded_source_id is not None:
+            old_target = self._sources.get(updated_source.superseded_source_id)
+            if old_target is None:
+                raise NotFoundDomainError(
+                    f"Referenced superseded source '{updated_source.superseded_source_id}' "
+                    "was not found."
+                )
+            SourceVaultManager.validate_supersession(
+                new_source=updated_source,
+                old_source=old_target,
+                existing_sources=list(self._sources.values()),
+            )
+        stored = updated_source.model_copy(deep=True)
+        self._sources[source_id] = stored
+        return stored.model_copy(deep=True)
+
+    def save_source(
+        self,
+        source: RegulatorySourceRecord,
+        *,
+        chunks: list[SourceClauseChunk] | None = None,
+        principal: AuthPrincipal,
+        expected_previous_status: SourceReviewStatus | None = None,
+    ) -> RegulatorySourceRecord:
+        existing = self._sources.get(source.source_id)
+        if existing is None:
+            return self.create_draft_source(source, chunks=chunks, principal=principal)
+        prior = expected_previous_status or existing.review_status
+        return self.transition_source_status(
+            source.source_id,
+            expected_previous_status=prior,
+            updated_source=source,
+            principal=principal,
+        )
 
     def list_clauses(
         self,
@@ -256,19 +343,49 @@ class InMemoryDevKnowledgeRepository:
         caller = _validate_principal(principal)
         SourceVaultManager.require_reviewer_or_admin(caller, "supersede regulatory sources")
         final_new = new_source_active or new_source_reviewed
+        old_current = self._sources.get(old_source_superseded.source_id)
+        if old_current is None:
+            raise NotFoundDomainError(
+                f"Regulatory source '{old_source_superseded.source_id}' was not found."
+            )
         SourceVaultManager.validate_supersession(
             new_source=final_new,
-            old_source=self._sources[old_source_superseded.source_id],
+            old_source=old_current,
             existing_sources=list(self._sources.values()),
         )
-        saved_new = self.save_source(final_new, principal=caller)
-        saved_old = self.save_source(old_source_superseded, principal=caller)
-        if flag_rules:
-            self.flag_ruleset_source_change(
-                impacted_source_id=saved_new.source_id,
+        # Snapshot for atomic rollback in in-memory repository
+        sources_snapshot = {k: v.model_copy(deep=True) for k, v in self._sources.items()}
+        flags_snapshot = dict(self._ruleset_review_required)
+        try:
+            saved_new = self.transition_source_status(
+                new_source_reviewed.source_id,
+                expected_previous_status=SourceReviewStatus.DRAFT,
+                updated_source=new_source_reviewed,
                 principal=caller,
             )
-        return saved_old, saved_new
+            if new_source_active is not None:
+                saved_new = self.transition_source_status(
+                    new_source_active.source_id,
+                    expected_previous_status=SourceReviewStatus.REVIEWED,
+                    updated_source=new_source_active,
+                    principal=caller,
+                )
+            saved_old = self.transition_source_status(
+                old_source_superseded.source_id,
+                expected_previous_status=old_current.review_status,
+                updated_source=old_source_superseded,
+                principal=caller,
+            )
+            if flag_rules:
+                self.flag_ruleset_source_change(
+                    impacted_source_id=saved_new.source_id,
+                    principal=caller,
+                )
+            return saved_old, saved_new
+        except Exception:
+            self._sources = sources_snapshot
+            self._ruleset_review_required = flags_snapshot
+            raise
 
     def query_hybrid_sql(
         self,
@@ -376,7 +493,7 @@ class PostgresKnowledgeRepository:
                 return self._row_to_source(dict(row))
 
     @staticmethod
-    def _upsert_source_sql() -> str:
+    def _insert_draft_source_sql() -> str:
         return """
         INSERT INTO public.regulatory_sources (
             id, source_code, title, issuing_authority, jurisdiction, document_url,
@@ -390,14 +507,37 @@ class PostgresKnowledgeRepository:
             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
         )
-        ON CONFLICT (id) DO UPDATE SET
-            review_status = EXCLUDED.review_status,
-            superseded_source_id = EXCLUDED.superseded_source_id,
-            reviewed_by = COALESCE(public.regulatory_sources.reviewed_by, EXCLUDED.reviewed_by),
-            review_notes = COALESCE(EXCLUDED.review_notes, public.regulatory_sources.review_notes),
-            activated_by = COALESCE(public.regulatory_sources.activated_by, EXCLUDED.activated_by),
-            activated_at = COALESCE(public.regulatory_sources.activated_at, EXCLUDED.activated_at)
         RETURNING *
+        """
+
+    @staticmethod
+    def _update_source_lifecycle_sql() -> str:
+        return """
+        UPDATE public.regulatory_sources
+        SET review_status = %s,
+            superseded_source_id = %s,
+            reviewed_by = COALESCE(reviewed_by, %s),
+            review_notes = COALESCE(%s, review_notes),
+            activated_by = COALESCE(activated_by, %s),
+            activated_at = COALESCE(activated_at, %s)
+        WHERE id = %s
+          AND review_status = %s
+        RETURNING *
+        """
+
+    @staticmethod
+    def _insert_clause_sql() -> str:
+        return """
+        INSERT INTO public.source_clauses (
+            id, source_id, clause_ref, section_title, clause_text,
+            clause_hash, metadata_json, embedding, page_number,
+            parent_clause_ref, clause_type, embedding_model,
+            embedding_version, embedding_dimension, content_hash
+        )
+        VALUES (
+            %s, %s, %s, %s, %s, %s, %s, %s::vector(1536),
+            %s, %s, %s, %s, %s, %s, %s
+        )
         """
 
     @staticmethod
@@ -431,7 +571,38 @@ class PostgresKnowledgeRepository:
             source.created_at,
         )
 
-    def save_source(
+    @staticmethod
+    def _exec_transition_in_cur(
+        cur: object,
+        *,
+        source_id: str,
+        expected_previous_status: SourceReviewStatus,
+        updated_source: RegulatorySourceRecord,
+    ) -> dict[str, object]:
+        cur.execute(  # type: ignore[attr-defined]
+            PostgresKnowledgeRepository._update_source_lifecycle_sql(),
+            (
+                updated_source.review_status.value,
+                updated_source.superseded_source_id,
+                updated_source.reviewed_by,
+                updated_source.review_notes,
+                updated_source.activated_by,
+                updated_source.activated_at,
+                source_id,
+                expected_previous_status.value,
+            ),
+        )
+        row = cur.fetchone()  # type: ignore[attr-defined]
+        if row is None:
+            raise DomainValidationError(
+                f"Concurrent SourceVault state conflict while transitioning '{source_id}' "
+                f"from '{expected_previous_status.value}' to "
+                f"'{updated_source.review_status.value}'.",
+                code="source_lifecycle_conflict",
+            )
+        return dict(row)
+
+    def create_draft_source(
         self,
         source: RegulatorySourceRecord,
         *,
@@ -440,6 +611,11 @@ class PostgresKnowledgeRepository:
     ) -> RegulatorySourceRecord:
         caller = _validate_principal(principal)
         SourceVaultManager.validate_source_environment_boundaries(source)
+        if source.review_status != SourceReviewStatus.DRAFT:
+            raise DomainValidationError(
+                "New regulatory sources must enter PostgreSQL in 'draft' status.",
+                code="draft_required_on_insert",
+            )
         if chunks:
             for ch in chunks:
                 SourceVaultManager.validate_chunk_embedding_provenance(ch)
@@ -450,7 +626,7 @@ class PostgresKnowledgeRepository:
                 role_claim="authenticated",
                 app_role=caller.role.value,
             ) as cur:
-                cur.execute(self._upsert_source_sql(), self._source_params(source))
+                cur.execute(self._insert_draft_source_sql(), self._source_params(source))
                 saved_row = dict(cur.fetchone() or {})
                 if chunks:
                     for ch in chunks:
@@ -460,39 +636,7 @@ class PostgresKnowledgeRepository:
                             else None
                         )
                         cur.execute(
-                            """
-                            INSERT INTO public.source_clauses (
-                                id, source_id, clause_ref, section_title, clause_text,
-                                clause_hash, metadata_json, embedding, page_number,
-                                parent_clause_ref, clause_type, embedding_model,
-                                embedding_version, embedding_dimension, content_hash
-                            )
-                            VALUES (
-                                %s, %s, %s, %s, %s, %s, %s, %s::vector(1536),
-                                %s, %s, %s, %s, %s, %s, %s
-                            )
-                            ON CONFLICT (source_id, clause_ref) DO UPDATE SET
-                                embedding = COALESCE(
-                                    EXCLUDED.embedding,
-                                    public.source_clauses.embedding
-                                ),
-                                embedding_model = COALESCE(
-                                    EXCLUDED.embedding_model,
-                                    public.source_clauses.embedding_model
-                                ),
-                                embedding_version = COALESCE(
-                                    EXCLUDED.embedding_version,
-                                    public.source_clauses.embedding_version
-                                ),
-                                embedding_dimension = COALESCE(
-                                    EXCLUDED.embedding_dimension,
-                                    public.source_clauses.embedding_dimension
-                                ),
-                                content_hash = COALESCE(
-                                    EXCLUDED.content_hash,
-                                    public.source_clauses.content_hash
-                                )
-                            """,
+                            self._insert_clause_sql(),
                             (
                                 ch.clause_id,
                                 source.source_id,
@@ -512,6 +656,148 @@ class PostgresKnowledgeRepository:
                             ),
                         )
                 return self._row_to_source(saved_row)
+
+    def transition_source_status(
+        self,
+        source_id: str,
+        *,
+        expected_previous_status: SourceReviewStatus,
+        updated_source: RegulatorySourceRecord,
+        principal: AuthPrincipal,
+    ) -> RegulatorySourceRecord:
+        caller = _validate_principal(principal)
+        SourceVaultManager.validate_source_environment_boundaries(updated_source)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=caller.user_id,
+                role_claim="authenticated",
+                app_role=caller.role.value,
+            ) as cur:
+                cur.execute(
+                    "SELECT review_status FROM public.regulatory_sources WHERE id = %s FOR UPDATE",
+                    (source_id,),
+                )
+                locked = cur.fetchone()
+                if locked is None:
+                    raise NotFoundDomainError(f"Regulatory source '{source_id}' was not found.")
+                if str(locked["review_status"]) != expected_previous_status.value:
+                    raise DomainValidationError(
+                        f"Expected source '{source_id}' in '{expected_previous_status.value}', "
+                        f"found '{locked['review_status']}'.",
+                        code="source_lifecycle_conflict",
+                    )
+                updated_row = self._exec_transition_in_cur(
+                    cur,
+                    source_id=source_id,
+                    expected_previous_status=expected_previous_status,
+                    updated_source=updated_source,
+                )
+                return self._row_to_source(updated_row)
+
+    def save_source(
+        self,
+        source: RegulatorySourceRecord,
+        *,
+        chunks: list[SourceClauseChunk] | None = None,
+        principal: AuthPrincipal,
+        expected_previous_status: SourceReviewStatus | None = None,
+    ) -> RegulatorySourceRecord:
+        caller = _validate_principal(principal)
+        SourceVaultManager.validate_source_environment_boundaries(source)
+        if chunks:
+            for ch in chunks:
+                SourceVaultManager.validate_chunk_embedding_provenance(ch)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=caller.user_id,
+                role_claim="authenticated",
+                app_role=caller.role.value,
+            ) as cur:
+                cur.execute(
+                    "SELECT review_status FROM public.regulatory_sources WHERE id = %s FOR UPDATE",
+                    (source.source_id,),
+                )
+                locked = cur.fetchone()
+                if locked is None:
+                    if source.review_status != SourceReviewStatus.DRAFT:
+                        raise DomainValidationError(
+                            "New regulatory sources must enter PostgreSQL in 'draft' status.",
+                            code="draft_required_on_insert",
+                        )
+                    cur.execute(self._insert_draft_source_sql(), self._source_params(source))
+                    saved_row = dict(cur.fetchone() or {})
+                    if chunks:
+                        for ch in chunks:
+                            vec_lit = (
+                                "[" + ",".join(str(x) for x in ch.embedding) + "]"
+                                if ch.embedding
+                                else None
+                            )
+                            cur.execute(
+                                self._insert_clause_sql(),
+                                (
+                                    ch.clause_id,
+                                    source.source_id,
+                                    ch.clause_ref,
+                                    ch.section_title,
+                                    ch.clause_text,
+                                    ch.clause_hash,
+                                    Jsonb(ch.metadata_json),
+                                    vec_lit,
+                                    ch.page_number,
+                                    ch.parent_clause_ref,
+                                    ch.clause_type.value,
+                                    ch.embedding_model,
+                                    ch.embedding_version,
+                                    ch.embedding_dimension,
+                                    ch.clause_hash,
+                                ),
+                            )
+                    return self._row_to_source(saved_row)
+
+                prior = expected_previous_status or SourceReviewStatus(str(locked["review_status"]))
+                if str(locked["review_status"]) != prior.value:
+                    raise DomainValidationError(
+                        f"Expected source '{source.source_id}' in '{prior.value}', "
+                        f"found '{locked['review_status']}'.",
+                        code="source_lifecycle_conflict",
+                    )
+                updated_row = self._exec_transition_in_cur(
+                    cur,
+                    source_id=source.source_id,
+                    expected_previous_status=prior,
+                    updated_source=source,
+                )
+                if chunks:
+                    for ch in chunks:
+                        vec_lit = (
+                            "[" + ",".join(str(x) for x in ch.embedding) + "]"
+                            if ch.embedding
+                            else None
+                        )
+                        cur.execute(
+                            """
+                            UPDATE public.source_clauses
+                            SET embedding = COALESCE(%s::vector(1536), embedding),
+                                embedding_model = COALESCE(%s, embedding_model),
+                                embedding_version = COALESCE(%s, embedding_version),
+                                embedding_dimension = COALESCE(%s, embedding_dimension),
+                                content_hash = COALESCE(%s, content_hash)
+                            WHERE source_id = %s AND clause_ref = %s
+                            """,
+                            (
+                                vec_lit,
+                                ch.embedding_model,
+                                ch.embedding_version,
+                                ch.embedding_dimension,
+                                ch.clause_hash,
+                                source.source_id,
+                                ch.clause_ref,
+                            ),
+                        )
+                return self._row_to_source(updated_row)
 
     def list_clauses(
         self,
@@ -594,11 +880,12 @@ class PostgresKnowledgeRepository:
         flag_rules: bool,
         principal: AuthPrincipal,
     ) -> tuple[RegulatorySourceRecord, RegulatorySourceRecord]:
-        """Atomically review/activate successor source, supersede old source, & flag rules."""
+        """Atomically lock rows, transition successor, supersede old source, and flag rules."""
         caller = _validate_principal(principal)
         SourceVaultManager.validate_source_environment_boundaries(
             new_source_active or new_source_reviewed
         )
+        lock_ids = sorted({old_source_superseded.source_id, new_source_reviewed.source_id})
         with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
             with least_privilege_rls_transaction(
                 conn,
@@ -606,24 +893,62 @@ class PostgresKnowledgeRepository:
                 role_claim="authenticated",
                 app_role=caller.role.value,
             ) as cur:
-                # 1. Transition successor draft -> reviewed (and link superseded_source_id)
+                # 0. Lock both rows deterministically to prevent concurrent race anomalies
                 cur.execute(
-                    """
-                    UPDATE public.regulatory_sources
-                    SET superseded_source_id = %s
-                    WHERE id = %s
-                    """,
-                    (new_source_reviewed.superseded_source_id, new_source_reviewed.source_id),
+                    "SELECT id, review_status FROM public.regulatory_sources "
+                    "WHERE id = ANY(%s::uuid[]) ORDER BY id FOR UPDATE",
+                    (lock_ids,),
                 )
-                cur.execute(self._upsert_source_sql(), self._source_params(new_source_reviewed))
-                final_new_row = dict(cur.fetchone() or {})
+                locked_map = {str(r["id"]): str(r["review_status"]) for r in cur.fetchall()}
+                if old_source_superseded.source_id not in locked_map:
+                    raise NotFoundDomainError(
+                        f"Regulatory source '{old_source_superseded.source_id}' was not found."
+                    )
+                if new_source_reviewed.source_id not in locked_map:
+                    raise NotFoundDomainError(
+                        f"Successor source '{new_source_reviewed.source_id}' was not found."
+                    )
+
+                old_prior_status = locked_map[old_source_superseded.source_id]
+                new_prior_status = locked_map[new_source_reviewed.source_id]
+                if new_prior_status != SourceReviewStatus.DRAFT.value:
+                    raise DomainValidationError(
+                        f"Successor source must be in 'draft', found '{new_prior_status}'.",
+                        code="source_lifecycle_conflict",
+                    )
+                if old_prior_status not in {
+                    SourceReviewStatus.REVIEWED.value,
+                    SourceReviewStatus.ACTIVE.value,
+                }:
+                    raise DomainValidationError(
+                        f"Old source must be 'reviewed' or 'active', found '{old_prior_status}'.",
+                        code="source_lifecycle_conflict",
+                    )
+
+                # 1. Explicit UPDATEs: successor draft -> reviewed -> (optional) active
+                final_new_row = self._exec_transition_in_cur(
+                    cur,
+                    source_id=new_source_reviewed.source_id,
+                    expected_previous_status=SourceReviewStatus.DRAFT,
+                    updated_source=new_source_reviewed,
+                )
                 if new_source_active is not None:
-                    cur.execute(self._upsert_source_sql(), self._source_params(new_source_active))
-                    final_new_row = dict(cur.fetchone() or {})
-                # 2. Mark previous source superseded
-                cur.execute(self._upsert_source_sql(), self._source_params(old_source_superseded))
-                old_row = dict(cur.fetchone() or {})
-                # 3. Scoped SECURITY DEFINER impact propagation + audit log in same txn
+                    final_new_row = self._exec_transition_in_cur(
+                        cur,
+                        source_id=new_source_active.source_id,
+                        expected_previous_status=SourceReviewStatus.REVIEWED,
+                        updated_source=new_source_active,
+                    )
+
+                # 2. Explicit UPDATE: previous source -> superseded
+                old_row = self._exec_transition_in_cur(
+                    cur,
+                    source_id=old_source_superseded.source_id,
+                    expected_previous_status=SourceReviewStatus(old_prior_status),
+                    updated_source=old_source_superseded,
+                )
+
+                # 3. Atomic RPC: flag rulesets + invalidate current packs + write audit logs
                 if flag_rules:
                     cur.execute(
                         "SELECT public.flag_ruleset_source_impact(%s)",
@@ -745,7 +1070,7 @@ async def seed_synthetic_knowledge_if_empty(
         return
     pdf_bytes = build_synthetic_regulatory_pdf_bytes()
     checksum = compute_sha256_hex(pdf_bytes)
-    src = RegulatorySourceRecord(
+    draft_src = RegulatorySourceRecord(
         source_code="SYNTHETIC-MSME-REG-2026",
         title="Synthetic Prototype MSME Registration & Inspection Fixture PDF",
         issuing_authority="RegReady Synthetic Fixture Board (NOT GOVT)",
@@ -755,20 +1080,36 @@ async def seed_synthetic_knowledge_if_empty(
         checksum_sha256=checksum,
         language="en-IN",
         permitted_use="synthetic_dev",  # type: ignore[arg-type]
-        review_status=SourceReviewStatus.ACTIVE,
+        review_status=SourceReviewStatus.DRAFT,
         journey_code="SYNTHETIC-MSME-REG-2026",
         environment_classification=SourceEnvironmentClass.SYNTHETIC_DEV,
         is_synthetic=True,
         created_by=_SEED_ADMIN_PRINCIPAL.user_id,
-        reviewed_by=_SEED_ADMIN_PRINCIPAL.user_id,
-        activated_by=_SEED_ADMIN_PRINCIPAL.user_id,
-        activated_at=datetime.now(UTC),
     )
     parsed = await parse_pdf_document(pdf_bytes)
-    chunks = chunk_regulatory_document(pages=parsed.pages, source=src)
-    repo.save_source(
-        src,
-        chunks=chunks,
+    chunks = chunk_regulatory_document(pages=parsed.pages, source=draft_src)
+    created = repo.create_draft_source(draft_src, chunks=chunks, principal=_SEED_ADMIN_PRINCIPAL)
+    reviewed = SourceVaultManager.review_source(
+        source=created,
+        principal=_SEED_ADMIN_PRINCIPAL,
+        approve=True,
+        review_notes="Default synthetic fixture seed reviewed",
+    )
+    reviewed_saved = repo.transition_source_status(
+        created.source_id,
+        expected_previous_status=SourceReviewStatus.DRAFT,
+        updated_source=reviewed,
+        principal=_SEED_ADMIN_PRINCIPAL,
+    )
+    activated = SourceVaultManager.activate_source(
+        source=reviewed_saved,
+        principal=_SEED_ADMIN_PRINCIPAL,
+        organizer_journey_confirmed=False,
+    )
+    repo.transition_source_status(
+        created.source_id,
+        expected_previous_status=SourceReviewStatus.REVIEWED,
+        updated_source=activated,
         principal=_SEED_ADMIN_PRINCIPAL,
     )
 

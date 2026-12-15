@@ -24,7 +24,7 @@ jobs:
       - name: Run ruff lint check
         run: ruff check app tests scripts
       - name: Run offline pytest suite
-        run: pytest tests --ignore=tests/live -v
+        run: pytest tests --ignore=tests/live --ignore=tests/db_integration -v
 
   frontend-verify:
     runs-on: ubuntu-latest
@@ -58,3 +58,101 @@ jobs:
       - name: Run Playwright E2E smoke tests
         working-directory: frontend
         run: npx playwright test
+
+  postgres-17-migration-verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start isolated PostgreSQL 17 + pgvector TLS container
+        run: |
+          mkdir -p /tmp/pg17-certs
+          openssl req -new -x509 -days 1 -nodes -text \
+            -out /tmp/pg17-certs/server.crt \
+            -keyout /tmp/pg17-certs/server.key \
+            -subj "/CN=127.0.0.1" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost"
+          chmod 644 /tmp/pg17-certs/server.crt /tmp/pg17-certs/server.key
+          docker run -d --name pg17-verify \
+            -p 5432:5432 \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=pg17verifypassword \
+            -e POSTGRES_DB=regready_fresh \
+            -v /tmp/pg17-certs:/certs:ro \
+            --entrypoint bash \
+            pgvector/pgvector:pg17 \
+            -c "cp /certs/server.crt /tmp/server.crt && cp /certs/server.key /tmp/server.key && chown postgres:postgres /tmp/server.crt /tmp/server.key && chmod 600 /tmp/server.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key"
+          for i in $(seq 1 30); do
+            if docker exec pg17-verify pg_isready -h 127.0.0.1 -p 5432 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec pg17-verify psql -U postgres -d regready_fresh -c "CREATE DATABASE regready_upgrade;"
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+      - name: Execute Fresh (0001-0006) & Upgrade (0001-0005 -> seed -> 0006) migrations
+        env:
+          TEST_PG17_FRESH_URL: postgresql://postgres:pg17verifypassword@127.0.0.1:5432/regready_fresh?sslmode=verify-full
+          TEST_PG17_UPGRADE_URL: postgresql://postgres:pg17verifypassword@127.0.0.1:5432/regready_upgrade?sslmode=verify-full
+          SUPABASE_PG_SSLROOTCERT: /tmp/pg17-certs/server.crt
+        run: |
+          docker exec -i pg17-verify psql -v ON_ERROR_STOP=1 -U postgres -d regready_fresh < tests/db_integration/supabase_compat_bootstrap.sql
+          docker exec -i pg17-verify psql -v ON_ERROR_STOP=1 -U postgres -d regready_upgrade < tests/db_integration/supabase_compat_bootstrap.sql
+
+          # 1. Fresh DB: apply all migrations 0001 -> 0006 cleanly via controlled runner
+          DATABASE_URL="$TEST_PG17_FRESH_URL" python scripts/db_migrate.py --apply
+          docker exec pg17-verify psql -v ON_ERROR_STOP=1 -U postgres -d regready_fresh \
+            -c "ALTER ROLE regready_app_runtime WITH LOGIN PASSWORD 'appruntimepass';"
+
+          # 2. Upgrade DB: apply 0001 -> 0005 only -> seed representative records -> apply 0006
+          for f in ../supabase/migrations/0001_*.sql ../supabase/migrations/0002_*.sql ../supabase/migrations/0003_*.sql ../supabase/migrations/0004_*.sql ../supabase/migrations/0005_*.sql; do
+            echo "Applying pre-0006: $f"
+            docker exec -i pg17-verify psql -v ON_ERROR_STOP=1 -U postgres -d regready_upgrade < "$f"
+          done
+          python - << 'PYEOF'
+          import hashlib, os
+          from pathlib import Path
+          import psycopg
+          conn = psycopg.connect(
+              os.environ["TEST_PG17_UPGRADE_URL"],
+              sslrootcert=os.environ["SUPABASE_PG_SSLROOTCERT"],
+          )
+          with conn.transaction():
+              with conn.cursor() as cur:
+                  cur.execute(
+                      "CREATE TABLE IF NOT EXISTS public.schema_migrations ("
+                      "version text PRIMARY KEY, "
+                      "filename text NOT NULL UNIQUE, "
+                      "checksum_sha256 text NOT NULL CHECK (checksum_sha256 ~ '^[a-f0-9]{64}$'), "
+                      "applied_at timestamptz NOT NULL DEFAULT timezone('utc', now()), "
+                      "applied_by text NOT NULL DEFAULT current_user)"
+                  )
+                  cur.execute(
+                      "REVOKE ALL ON TABLE public.schema_migrations "
+                      "FROM PUBLIC, anon, authenticated, service_role"
+                  )
+                  for p in sorted(Path("../supabase/migrations").glob("000[1-5]_*.sql")):
+                      ver = p.name.split("_", 1)[0]
+                      sha = hashlib.sha256(p.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+                      cur.execute(
+                          "INSERT INTO public.schema_migrations (version, filename, checksum_sha256) VALUES (%s, %s, %s)",
+                          (ver, p.name, sha),
+                      )
+          conn.close()
+          PYEOF
+          python tests/db_integration/seed_pre_0006.py
+          DATABASE_URL="$TEST_PG17_UPGRADE_URL" python scripts/db_migrate.py --apply
+      - name: Run PostgreSQL 17 runtime security, lifecycle, DocIntel & restart tests
+        env:
+          TEST_PG17_FRESH_URL: postgresql://postgres:pg17verifypassword@127.0.0.1:5432/regready_fresh?sslmode=verify-full
+          TEST_PG17_FRESH_APP_URL: postgresql://regready_app_runtime:appruntimepass@127.0.0.1:5432/regready_fresh?sslmode=verify-full
+          TEST_PG17_UPGRADE_URL: postgresql://postgres:pg17verifypassword@127.0.0.1:5432/regready_upgrade?sslmode=verify-full
+          SUPABASE_PG_SSLROOTCERT: /tmp/pg17-certs/server.crt
+        run: |
+          pytest tests/db_integration/test_postgres17_0006_runtime.py -v -s

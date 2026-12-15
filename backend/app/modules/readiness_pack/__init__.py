@@ -90,6 +90,16 @@ class ConfirmedFactSummary(BaseModel):
     source_evidence_ref: str
 
 
+class StructuredSourceCitation(BaseModel):
+    """Exact relational link between a readiness pack and retrieved SourceVault clauses."""
+
+    source_id: str
+    clause_id: str | None = None
+    source_code: str
+    source_version: str
+    clause_ref: str
+
+
 class StructuredDecisionPack(BaseModel):
     """Complete deterministic Readiness Decision Pack (Phase 2 structured JSON output)."""
 
@@ -108,6 +118,7 @@ class StructuredDecisionPack(BaseModel):
     unmet_requirements: list[str] = Field(default_factory=list)
     conflicting_items: list[str] = Field(default_factory=list)
     source_references: list[str] = Field(default_factory=list)
+    cited_sources: list[StructuredSourceCitation] = Field(default_factory=list)
     recommended_next_action: str
     audit_references: list[str] = Field(default_factory=list)
     is_synthetic: bool = True

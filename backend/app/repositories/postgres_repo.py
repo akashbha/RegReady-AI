@@ -36,7 +36,7 @@ from app.modules.path_delta import (
     EvidenceSubmissionRecord,
     PathDeltaSummary,
 )
-from app.modules.readiness_pack import StructuredDecisionPack
+from app.modules.readiness_pack import StructuredDecisionPack, StructuredSourceCitation
 from app.modules.vaani_engine import SpeechEvidenceRecord
 from app.modules.vaani_engine.extraction import (
     CandidateExtractionStatus,
@@ -167,42 +167,18 @@ class PostgresCaseRepository:
             next_seq += 1
             existing_turn_ids.add(turn_uuid)
 
-        # 2. Evidence submissions (case-scoped evidence registry independent of binary docs)
-        for ev in aggregate.evidence_items:
-            cur.execute(
-                """
-                INSERT INTO public.case_evidence_submissions (
-                    id, case_id, evidence_key, evidence_type, title, status, created_at
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (case_id, evidence_key) DO UPDATE SET
-                    evidence_type = EXCLUDED.evidence_type,
-                    title = EXCLUDED.title,
-                    status = EXCLUDED.status
-                """,
-                (
-                    _to_uuid(f"ev:{case_uuid}:{ev.evidence_id}"),
-                    case_uuid,
-                    ev.evidence_id,
-                    ev.evidence_type,
-                    ev.title,
-                    ev.status,
-                    ev.created_at,
-                ),
-            )
-
-        # 2b. Private Storage case document metadata & Stage C extractions (when 0006 applied)
+        # 2. Private Storage case document metadata FIRST (so evidence/facts FKs can link)
         cur.execute("SELECT id FROM public.documents WHERE case_id = %s", (case_uuid,))
         existing_doc_ids = {str(r["id"]) for r in cur.fetchall()}
         cur.execute(
             """
             SELECT EXISTS (
                 SELECT 1 FROM information_schema.tables
-                WHERE table_schema = 'public' AND table_name = 'document_extractions'
-            ) AS has_ext
+                WHERE table_schema = 'public' AND table_name = 'readiness_pack_source_citations'
+            ) AS has_stage_c
             """
         )
-        has_stage_c_schema = bool((cur.fetchone() or {}).get("has_ext"))
+        has_stage_c_schema = bool((cur.fetchone() or {}).get("has_stage_c"))
 
         for doc in aggregate.documents:
             doc_uuid = _to_uuid(doc.document_id)
@@ -212,56 +188,167 @@ class PostgresCaseRepository:
                         """
                         UPDATE public.documents
                         SET intake_status = %s,
-                            rejection_reason = %s
-                        WHERE id = %s
+                            rejection_reason = %s,
+                            page_count = COALESCE(%s, page_count),
+                            image_width = COALESCE(%s, image_width),
+                            image_height = COALESCE(%s, image_height),
+                            is_scanned = %s
+                        WHERE id = %s AND case_id = %s
                         """,
-                        (doc.intake_status, doc.rejection_reason, doc_uuid),
+                        (
+                            doc.intake_status,
+                            doc.rejection_reason,
+                            doc.page_count,
+                            doc.image_width,
+                            doc.image_height,
+                            bool(doc.is_scanned),
+                            doc_uuid,
+                            case_uuid,
+                        ),
                     )
                 continue
+            if has_stage_c_schema:
+                cur.execute(
+                    """
+                    INSERT INTO public.documents (
+                        id, case_id, uploaded_by, document_type, original_filename,
+                        mime_type, file_size_bytes, storage_bucket, storage_object_path,
+                        sha256_hash, intake_status, rejection_reason,
+                        page_count, image_width, image_height, is_scanned, created_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        doc_uuid,
+                        case_uuid,
+                        _to_uuid(doc.uploaded_by),
+                        doc.document_type,
+                        doc.original_filename,
+                        doc.mime_type,
+                        doc.file_size_bytes,
+                        doc.storage_bucket,
+                        doc.storage_object_path,
+                        doc.sha256_hash,
+                        doc.intake_status,
+                        doc.rejection_reason,
+                        doc.page_count,
+                        doc.image_width,
+                        doc.image_height,
+                        bool(doc.is_scanned),
+                        doc.created_at,
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO public.documents (
+                        id, case_id, uploaded_by, document_type, original_filename,
+                        mime_type, file_size_bytes, storage_bucket, storage_object_path,
+                        sha256_hash, intake_status, rejection_reason, created_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        doc_uuid,
+                        case_uuid,
+                        _to_uuid(doc.uploaded_by),
+                        doc.document_type,
+                        doc.original_filename,
+                        doc.mime_type,
+                        doc.file_size_bytes,
+                        doc.storage_bucket,
+                        doc.storage_object_path,
+                        doc.sha256_hash,
+                        doc.intake_status,
+                        doc.rejection_reason,
+                        doc.created_at,
+                    ),
+                )
+            existing_doc_ids.add(doc_uuid)
+
+        # 2b. Evidence submissions (linking storage_document_id when backed by uploaded document)
+        for ev in aggregate.evidence_items:
+            raw_storage_id = ev.storage_document_id
+            if raw_storage_id is None:
+                cand_doc_uuid = _to_uuid(ev.evidence_id)
+                if cand_doc_uuid in existing_doc_ids:
+                    raw_storage_id = cand_doc_uuid
+            storage_doc_fk = _optional_uuid(raw_storage_id)
             cur.execute(
                 """
-                INSERT INTO public.documents (
-                    id, case_id, uploaded_by, document_type, original_filename,
-                    mime_type, file_size_bytes, storage_bucket, storage_object_path,
-                    sha256_hash, intake_status, rejection_reason, created_at
+                INSERT INTO public.case_evidence_submissions (
+                    id, case_id, evidence_key, evidence_type, title, status,
+                    storage_document_id, created_at
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (id) DO NOTHING
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (case_id, evidence_key) DO UPDATE SET
+                    evidence_type = EXCLUDED.evidence_type,
+                    title = EXCLUDED.title,
+                    status = EXCLUDED.status,
+                    storage_document_id = COALESCE(
+                        public.case_evidence_submissions.storage_document_id,
+                        EXCLUDED.storage_document_id
+                    )
                 """,
                 (
-                    doc_uuid,
+                    _to_uuid(f"ev:{case_uuid}:{ev.evidence_id}"),
                     case_uuid,
-                    _to_uuid(doc.uploaded_by),
-                    doc.document_type,
-                    doc.original_filename,
-                    doc.mime_type,
-                    doc.file_size_bytes,
-                    doc.storage_bucket,
-                    doc.storage_object_path,
-                    doc.sha256_hash,
-                    doc.intake_status,
-                    doc.rejection_reason,
-                    doc.created_at,
+                    ev.evidence_id,
+                    ev.evidence_type,
+                    ev.title,
+                    ev.status,
+                    storage_doc_fk,
+                    ev.created_at,
                 ),
             )
-            existing_doc_ids.add(doc_uuid)
 
         if has_stage_c_schema:
             for ext in aggregate.document_extractions:
                 ext_uuid = _to_uuid(ext.extraction_id)
+                source_facts_payload = ext.source_facts or [
+                    {
+                        "field_id": ef.field_id,
+                        "raw_text": ef.raw_text,
+                        "normalized_value": ef.normalized_value,
+                        "minor_units_paise": ef.minor_units_paise,
+                        "page_number": ef.page_number,
+                        "bounding_box": ef.bounding_box,
+                        "extraction_note": ef.extraction_note,
+                    }
+                    for ef in ext.extracted_fields
+                ]
+                page_numbers_payload = ext.page_numbers or (
+                    sorted({ef.page_number for ef in ext.extracted_fields})
+                    or list(range(1, ext.quality.page_count + 1))
+                )
+                bounding_boxes_payload = ext.bounding_boxes or [
+                    {
+                        "field_id": ef.field_id,
+                        "page_number": ef.page_number,
+                        "bounding_box": ef.bounding_box,
+                    }
+                    for ef in ext.extracted_fields
+                    if ef.bounding_box is not None
+                ]
                 cur.execute(
                     """
                     INSERT INTO public.document_extractions (
                         id, document_id, case_id, extractor_provider, extracted_text,
                         extracted_fields_json, validation_errors_json, ocr_backend_used,
                         quality_warnings_json, discrepancies_json, prompt_injection_flagged,
-                        reviewed_status, reviewed_by, created_at
+                        source_facts_json, page_numbers_json, bounding_boxes_json,
+                        confidence_notes, reviewed_status, reviewed_by, created_at
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (id) DO UPDATE SET
-                        discrepancies_json = EXCLUDED.discrepancies_json,
                         reviewed_status = EXCLUDED.reviewed_status,
-                        reviewed_by = EXCLUDED.reviewed_by
+                        reviewed_by = EXCLUDED.reviewed_by,
+                        confidence_notes = COALESCE(
+                            EXCLUDED.confidence_notes,
+                            public.document_extractions.confidence_notes
+                        )
                     """,
                     (
                         ext_uuid,
@@ -275,6 +362,10 @@ class PostgresCaseRepository:
                         Jsonb(ext.quality.quality_warnings),
                         Jsonb([d.model_dump(mode="json") for d in ext.discrepancies]),
                         ext.prompt_injection_flagged,
+                        Jsonb(source_facts_payload),
+                        Jsonb(page_numbers_payload),
+                        Jsonb(bounding_boxes_payload),
+                        ext.confidence_notes,
                         ext.reviewed_status,
                         _optional_uuid(ext.reviewed_by),
                         ext.created_at,
@@ -326,19 +417,29 @@ class PostgresCaseRepository:
                     cand_tid = _to_uuid(ver.source_evidence_ref.split("turn:", 1)[1])
                     if cand_tid in existing_turn_ids:
                         turn_fk = cand_tid
+                doc_fk = None
+                if ver.source_document_id:
+                    cand_did = _to_uuid(ver.source_document_id)
+                    if cand_did in existing_doc_ids:
+                        doc_fk = cand_did
+                elif ver.source_evidence_ref.startswith("doc:"):
+                    cand_did = _to_uuid(ver.source_evidence_ref.split("doc:", 1)[1])
+                    if cand_did in existing_doc_ids:
+                        doc_fk = cand_did
 
                 cur.execute(
                     """
                     INSERT INTO public.business_fact_versions (
                         id, fact_id, case_id, version_no, fact_value_json, raw_value_json,
                         minor_units_paise, units, currency, is_explicit_null,
-                        source_evidence_ref, value_type, source_type, source_turn_id,
-                        verification_status, confirmation_status, is_decision_critical,
-                        superseded_by_version_id, change_reason, idempotency_key, created_at
+                        source_evidence_ref, source_document_id, value_type, source_type,
+                        source_turn_id, verification_status, confirmation_status,
+                        is_decision_critical, superseded_by_version_id, change_reason,
+                        idempotency_key, created_at
                     )
                     VALUES (
                         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     ON CONFLICT (id) DO NOTHING
                     """,
@@ -354,6 +455,7 @@ class PostgresCaseRepository:
                         ver.currency,
                         ver.is_explicit_null,
                         ver.source_evidence_ref,
+                        doc_fk,
                         ver.data_type.value,
                         ver.source_type,
                         turn_fk,
@@ -490,8 +592,9 @@ class PostgresCaseRepository:
                     ),
                 )
 
-        # 6. Readiness Packs
+        # 6. Readiness Packs & structured SourceVault citation links
         for pack in aggregate.packs:
+            pack_uuid = _to_uuid(pack.pack_id)
             cur.execute(
                 """
                 INSERT INTO public.readiness_packs (
@@ -508,7 +611,7 @@ class PostgresCaseRepository:
                     readiness_outcome = EXCLUDED.readiness_outcome
                 """,
                 (
-                    _to_uuid(pack.pack_id),
+                    pack_uuid,
                     case_uuid,
                     pack.pack_type.value,
                     pack.version_no,
@@ -522,6 +625,68 @@ class PostgresCaseRepository:
                     pack.invalidated_at,
                 ),
             )
+            if has_stage_c_schema:
+                for cite in pack.cited_sources:
+                    cur.execute(
+                        """
+                        INSERT INTO public.readiness_pack_source_citations (
+                            case_id, pack_id, source_id, clause_id,
+                            source_code, source_version, clause_ref
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (pack_id, source_id, clause_ref) DO NOTHING
+                        """,
+                        (
+                            case_uuid,
+                            pack_uuid,
+                            _to_uuid(cite.source_id),
+                            _optional_uuid(cite.clause_id),
+                            cite.source_code,
+                            cite.source_version,
+                            cite.clause_ref,
+                        ),
+                    )
+                clause_refs = sorted(
+                    {
+                        item.clause_reference
+                        for item in pack.requirement_ledger
+                        if item.clause_reference
+                    }
+                )
+                if clause_refs and not pack.cited_sources:
+                    cur.execute(
+                        """
+                        SELECT rs.id AS source_id, sc.id AS clause_id,
+                               rs.source_code, rs.version_label, sc.clause_ref
+                        FROM public.regulatory_sources rs
+                        JOIN public.source_clauses sc ON sc.source_id = rs.id
+                        WHERE rs.review_status = 'active'
+                          AND rs.journey_code = %s
+                          AND rs.is_synthetic = %s
+                          AND sc.clause_ref = ANY(%s)
+                        """,
+                        (aggregate.journey_id, aggregate.is_synthetic, clause_refs),
+                    )
+                    for ref_row in cur.fetchall():
+                        cur.execute(
+                            """
+                            INSERT INTO public.readiness_pack_source_citations (
+                                case_id, pack_id, source_id, clause_id,
+                                source_code, source_version, clause_ref
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (pack_id, source_id, clause_ref) DO NOTHING
+                            """,
+                            (
+                                case_uuid,
+                                pack_uuid,
+                                str(ref_row["source_id"]),
+                                str(ref_row["clause_id"]),
+                                str(ref_row["source_code"]),
+                                str(ref_row["version_label"]),
+                                str(ref_row["clause_ref"]),
+                            ),
+                        )
 
         # 7. PathDelta history (append-only)
         cur.execute("SELECT id FROM public.path_deltas WHERE case_id = %s", (case_uuid,))
@@ -684,43 +849,89 @@ class PostgresCaseRepository:
             m_uuid = _to_uuid(metric.metric_id)
             if m_uuid in existing_metric_ids:
                 continue
-            cur.execute(
-                """
-                INSERT INTO public.voice_processing_metrics (
-                    id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
-                    stt_latency_ms, llm_latency_ms, rule_latency_ms, tts_latency_ms,
-                    end_to_end_latency_ms, prompt_tokens, completion_tokens, total_tokens,
-                    stt_model, llm_model, tts_model, created_at
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (id) DO NOTHING
-                """,
-                (
-                    m_uuid,
-                    case_uuid,
-                    metric.turn_id,
-                    metric.channel,
-                    metric.stt_status,
-                    metric.llm_status,
-                    metric.tts_status,
-                    round(metric.stt_latency_ms) if metric.stt_latency_ms is not None else None,
-                    round(metric.llm_latency_ms) if metric.llm_latency_ms is not None else None,
-                    round(metric.rule_latency_ms) if metric.rule_latency_ms is not None else None,
-                    round(metric.tts_latency_ms) if metric.tts_latency_ms is not None else None,
+            if has_stage_c_schema:
+                cur.execute(
+                    """
+                    INSERT INTO public.voice_processing_metrics (
+                        id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
+                        stt_latency_ms, llm_latency_ms, confirmation_latency_ms, db_latency_ms,
+                        rule_latency_ms, tts_latency_ms, end_to_end_latency_ms,
+                        provider_retry_count, prompt_tokens, completion_tokens, total_tokens,
+                        stt_model, llm_model, tts_model, created_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (id) DO NOTHING
+                    """,
                     (
-                        round(metric.end_to_end_latency_ms)
-                        if metric.end_to_end_latency_ms is not None
-                        else None
+                        m_uuid,
+                        case_uuid,
+                        metric.turn_id,
+                        metric.channel,
+                        metric.stt_status,
+                        metric.llm_status,
+                        metric.tts_status,
+                        metric.stt_latency_ms,
+                        metric.llm_latency_ms,
+                        metric.confirmation_latency_ms,
+                        metric.db_latency_ms,
+                        metric.rule_latency_ms,
+                        metric.tts_latency_ms,
+                        metric.end_to_end_latency_ms,
+                        metric.provider_retry_count,
+                        metric.prompt_tokens,
+                        metric.completion_tokens,
+                        metric.total_tokens,
+                        metric.stt_model,
+                        metric.llm_model,
+                        metric.tts_model,
+                        metric.created_at,
                     ),
-                    metric.prompt_tokens,
-                    metric.completion_tokens,
-                    metric.total_tokens,
-                    metric.stt_model,
-                    metric.llm_model,
-                    metric.tts_model,
-                    metric.created_at,
-                ),
-            )
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO public.voice_processing_metrics (
+                        id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
+                        stt_latency_ms, llm_latency_ms, rule_latency_ms, tts_latency_ms,
+                        end_to_end_latency_ms, prompt_tokens, completion_tokens, total_tokens,
+                        stt_model, llm_model, tts_model, created_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        m_uuid,
+                        case_uuid,
+                        metric.turn_id,
+                        metric.channel,
+                        metric.stt_status,
+                        metric.llm_status,
+                        metric.tts_status,
+                        round(metric.stt_latency_ms) if metric.stt_latency_ms is not None else None,
+                        round(metric.llm_latency_ms) if metric.llm_latency_ms is not None else None,
+                        round(metric.rule_latency_ms)
+                        if metric.rule_latency_ms is not None
+                        else None,
+                        round(metric.tts_latency_ms) if metric.tts_latency_ms is not None else None,
+                        (
+                            round(metric.end_to_end_latency_ms)
+                            if metric.end_to_end_latency_ms is not None
+                            else None
+                        ),
+                        metric.prompt_tokens,
+                        metric.completion_tokens,
+                        metric.total_tokens,
+                        metric.stt_model,
+                        metric.llm_model,
+                        metric.tts_model,
+                        metric.created_at,
+                    ),
+                )
             existing_metric_ids.add(m_uuid)
 
         # 12. Append-only audit logs (insert strictly new audit events only)
@@ -808,6 +1019,9 @@ class PostgresCaseRepository:
                     currency=vr.get("currency"),
                     is_explicit_null=bool(vr.get("is_explicit_null", False)),
                     source_evidence_ref=str(vr.get("source_evidence_ref") or "turn:legacy"),
+                    source_document_id=(
+                        str(vr["source_document_id"]) if vr.get("source_document_id") else None
+                    ),
                     source_type=str(vr["source_type"]),
                     confirmation_status=ConfirmationStatus(str(vr["confirmation_status"])),
                     verification_status=FactVerificationStatus(str(vr["verification_status"])),
@@ -873,6 +1087,9 @@ class PostgresCaseRepository:
                 evidence_type=str(er["evidence_type"]),
                 title=str(er["title"]),
                 status=str(er["status"]),
+                storage_document_id=(
+                    str(er["storage_document_id"]) if er.get("storage_document_id") else None
+                ),
                 created_at=er["created_at"],
             )
             for er in cur.fetchall()
@@ -897,10 +1114,15 @@ class PostgresCaseRepository:
                 sha256_hash=str(dr["sha256_hash"]),
                 intake_status=str(dr["intake_status"]),
                 rejection_reason=dr.get("rejection_reason"),
+                page_count=dr.get("page_count"),
+                image_width=dr.get("image_width"),
+                image_height=dr.get("image_height"),
+                is_scanned=bool(dr["is_scanned"]) if dr.get("is_scanned") is not None else None,
                 created_at=dr["created_at"],
             )
             for dr in cur.fetchall()
         ]
+        doc_by_id = {d.document_id: d for d in documents}
 
         # Evaluation history & PathDeltas
         cur.execute(
@@ -918,42 +1140,53 @@ class PostgresCaseRepository:
             """
             SELECT EXISTS (
                 SELECT 1 FROM information_schema.tables
-                WHERE table_schema = 'public' AND table_name = 'document_extractions'
-            ) AS has_ext
+                WHERE table_schema = 'public' AND table_name = 'readiness_pack_source_citations'
+            ) AS has_stage_c
             """
         )
+        has_stage_c_schema = bool((cur.fetchone() or {}).get("has_stage_c"))
         document_extractions: list[DocumentExtractionRecord] = []
-        if bool((cur.fetchone() or {}).get("has_ext")):
+        if has_stage_c_schema:
             cur.execute(
                 "SELECT * FROM public.document_extractions WHERE case_id = %s ORDER BY created_at",
                 (case_uuid,),
             )
             for er in cur.fetchall():
                 warns = list(er.get("quality_warnings_json") or [])
+                parent_doc = doc_by_id.get(str(er["document_id"]))
+                if parent_doc is not None:
+                    parent_doc.ocr_backend = er.get("ocr_backend_used")
+                    parent_doc.quality_warnings = list(warns)
                 document_extractions.append(
                     DocumentExtractionRecord.model_validate(
                         {
                             "extraction_id": str(er["id"]),
                             "document_id": str(er["document_id"]),
                             "case_id": case_uuid,
-                            "document_type": next(
-                                (
-                                    d.document_type
-                                    for d in documents
-                                    if d.document_id == str(er["document_id"])
-                                ),
-                                "synthetic_fixture",
+                            "document_type": (
+                                parent_doc.document_type if parent_doc else "synthetic_fixture"
                             ),
                             "extractor_provider": str(er["extractor_provider"]),
                             "extracted_text": str(er.get("extracted_text") or ""),
                             "quality": {
-                                "page_count": 1,
+                                "page_count": (parent_doc.page_count if parent_doc else None) or 1,
+                                "image_width": parent_doc.image_width if parent_doc else None,
+                                "image_height": parent_doc.image_height if parent_doc else None,
+                                "is_scanned": bool(
+                                    parent_doc.is_scanned
+                                    if parent_doc and parent_doc.is_scanned is not None
+                                    else False
+                                ),
                                 "quality_warnings": warns,
                                 "ocr_backend_used": er.get("ocr_backend_used"),
                             },
                             "extracted_fields": list(er.get("extracted_fields_json") or []),
                             "validation_errors": list(er.get("validation_errors_json") or []),
                             "discrepancies": list(er.get("discrepancies_json") or []),
+                            "source_facts": list(er.get("source_facts_json") or []),
+                            "page_numbers": list(er.get("page_numbers_json") or []),
+                            "bounding_boxes": list(er.get("bounding_boxes_json") or []),
+                            "confidence_notes": er.get("confidence_notes"),
                             "prompt_injection_flagged": bool(
                                 er.get("prompt_injection_flagged") or False
                             ),
@@ -974,14 +1207,80 @@ class PostgresCaseRepository:
             PathDeltaSummary.model_validate(dr["delta_summary_json"]) for dr in cur.fetchall()
         ]
 
-        # Readiness packs
+        # Readiness packs + structured source citations + fail-closed source-review invalidation
         cur.execute(
             "SELECT * FROM public.readiness_packs WHERE case_id = %s ORDER BY version_no",
             (case_uuid,),
         )
-        packs = [
-            StructuredDecisionPack.model_validate(pr["payload_json"]) for pr in cur.fetchall()
-        ]
+        raw_pack_rows = list(cur.fetchall())
+        citations_by_pack: dict[str, list[StructuredSourceCitation]] = {}
+        superseded_pack_ids: set[str] = set()
+        ruleset_review_required = False
+        if has_stage_c_schema:
+            cur.execute(
+                """
+                SELECT rpsc.pack_id, rpsc.source_id, rpsc.clause_id, rpsc.source_code,
+                       rpsc.source_version, rpsc.clause_ref, rs.review_status
+                FROM public.readiness_pack_source_citations rpsc
+                JOIN public.regulatory_sources rs ON rs.id = rpsc.source_id
+                WHERE rpsc.case_id = %s
+                """,
+                (case_uuid,),
+            )
+            for cr in cur.fetchall():
+                pid = str(cr["pack_id"])
+                citations_by_pack.setdefault(pid, []).append(
+                    StructuredSourceCitation(
+                        source_id=str(cr["source_id"]),
+                        clause_id=str(cr["clause_id"]) if cr.get("clause_id") else None,
+                        source_code=str(cr["source_code"]),
+                        source_version=str(cr["source_version"]),
+                        clause_ref=str(cr["clause_ref"]),
+                    )
+                )
+                if str(cr["review_status"]) in {"superseded", "rejected"}:
+                    superseded_pack_ids.add(pid)
+            active_rs_id = case_row.get("active_ruleset_id") or SYNTHETIC_RULESET_UUID
+            cur.execute(
+                "SELECT source_change_review_required FROM public.rulesets WHERE id = %s",
+                (active_rs_id,),
+            )
+            rs_flag_row = cur.fetchone()
+            ruleset_review_required = bool(
+                rs_flag_row and rs_flag_row.get("source_change_review_required")
+            )
+
+        packs: list[StructuredDecisionPack] = []
+        for pr in raw_pack_rows:
+            pid = str(pr["id"])
+            pack_obj = StructuredDecisionPack.model_validate(pr["payload_json"])
+            pack_status = str(pr["status"])
+            inv_reason = pr.get("invalidated_reason")
+            inv_at = pr.get("invalidated_at")
+            if pack_status in {"current", "draft"} and (
+                ruleset_review_required or pid in superseded_pack_ids
+            ):
+                # Fail closed after crash/restart whenever underlying sources/rules changed
+                pack_status = "invalidated"
+                inv_reason = inv_reason or (
+                    "Source change or superseded clause detected; ruleset review required."
+                )
+                inv_at = inv_at or datetime.now(UTC)
+            pack_cites = citations_by_pack.get(pid) or pack_obj.cited_sources
+            packs.append(
+                pack_obj.model_copy(
+                    update={
+                        "status": (
+                            "invalidated"
+                            if pack_status == "invalidated"
+                            else pack_obj.status
+                        ),
+                        "invalidated_reason": inv_reason or pack_obj.invalidated_reason,
+                        "invalidated_at": inv_at or pack_obj.invalidated_at,
+                        "cited_sources": pack_cites,
+                    }
+                )
+            )
 
         # Escalations
         cur.execute(

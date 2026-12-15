@@ -78,6 +78,7 @@ class BusinessFactVersion(BaseModel):
     currency: str | None = None
     is_explicit_null: bool = False
     source_evidence_ref: str
+    source_document_id: str | None = None
     source_type: str = Field(
         pattern="^(user_voice|user_text|user_edit|document|system|synthetic_fixture)$"
     )
@@ -370,6 +371,14 @@ class BusinessContextManager:
             currency=schema.currency,
             is_explicit_null=update.is_explicit_null,
             source_evidence_ref=update.source_evidence_ref,
+            source_document_id=(
+                update.source_evidence_ref.split("doc:", 1)[1]
+                if (
+                    update.source_type == "document"
+                    and update.source_evidence_ref.startswith("doc:")
+                )
+                else None
+            ),
             source_type=update.source_type,
             confirmation_status=confirmation,
             verification_status=new_status,

@@ -122,10 +122,7 @@ ALTER TABLE public.documents
     ADD COLUMN IF NOT EXISTS page_count integer CHECK (page_count IS NULL OR page_count >= 1),
     ADD COLUMN IF NOT EXISTS image_width integer,
     ADD COLUMN IF NOT EXISTS image_height integer,
-    ADD COLUMN IF NOT EXISTS is_scanned boolean NOT NULL DEFAULT false,
-    ADD COLUMN IF NOT EXISTS ocr_backend text,
-    ADD COLUMN IF NOT EXISTS quality_warnings_json jsonb NOT NULL DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS extracted_text text;
+    ADD COLUMN IF NOT EXISTS is_scanned boolean NOT NULL DEFAULT false;
 
 ALTER TABLE public.documents
     DROP CONSTRAINT IF EXISTS uq_documents_id_case,
@@ -148,6 +145,11 @@ ALTER TABLE public.documents
     );
 
 ALTER TABLE public.document_extractions
+    ADD COLUMN IF NOT EXISTS extracted_text text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS ocr_backend_used text,
+    ADD COLUMN IF NOT EXISTS quality_warnings_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS discrepancies_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS prompt_injection_flagged boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS source_facts_json jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS page_numbers_json jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS bounding_boxes_json jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -239,6 +241,7 @@ BEGIN
        OR NEW.validation_errors_json IS DISTINCT FROM OLD.validation_errors_json
        OR NEW.ocr_backend_used IS DISTINCT FROM OLD.ocr_backend_used
        OR NEW.quality_warnings_json IS DISTINCT FROM OLD.quality_warnings_json
+       OR NEW.discrepancies_json IS DISTINCT FROM OLD.discrepancies_json
        OR NEW.prompt_injection_flagged IS DISTINCT FROM OLD.prompt_injection_flagged
        OR NEW.source_facts_json IS DISTINCT FROM OLD.source_facts_json
        OR NEW.page_numbers_json IS DISTINCT FROM OLD.page_numbers_json
@@ -246,14 +249,10 @@ BEGIN
        OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
         RAISE EXCEPTION 'Original extracted document evidence and provenance cannot be overwritten or reassigned across cases';
     END IF;
-    IF NOT public.owns_case(OLD.case_id)
-       AND NEW.discrepancies_json IS DISTINCT FROM OLD.discrepancies_json THEN
-        RAISE EXCEPTION 'Reviewers may record extraction review dispositions only without altering discrepancy records';
-    END IF;
-    IF NOT public.owns_case(OLD.case_id)
-       AND NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
-       AND NEW.reviewed_by IS DISTINCT FROM auth.uid() THEN
-        RAISE EXCEPTION 'Reviewer extraction disposition must record authenticated reviewer identity';
+    IF NOT public.owns_case(OLD.case_id) THEN
+        IF NEW.reviewed_by IS NULL OR NEW.reviewed_by IS DISTINCT FROM auth.uid() THEN
+            RAISE EXCEPTION 'Reviewer extraction disposition must record authenticated reviewer identity';
+        END IF;
     END IF;
     RETURN NEW;
 END;
@@ -282,6 +281,61 @@ CREATE POLICY document_extractions_owner_update
     WITH CHECK (public.owns_case(case_id) OR public.can_review_case(case_id));
 
 -- ============================================================================
+-- 3b. Structured Readiness Pack Source Citations (Exact Relational History)
+-- ============================================================================
+ALTER TABLE public.readiness_packs
+    DROP CONSTRAINT IF EXISTS uq_readiness_packs_id_case,
+    ADD CONSTRAINT uq_readiness_packs_id_case UNIQUE (id, case_id);
+
+CREATE TABLE IF NOT EXISTS public.readiness_pack_source_citations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    case_id uuid NOT NULL REFERENCES public.business_cases(id) ON DELETE CASCADE,
+    pack_id uuid NOT NULL,
+    source_id uuid NOT NULL REFERENCES public.regulatory_sources(id),
+    clause_id uuid REFERENCES public.source_clauses(id),
+    source_code text NOT NULL,
+    source_version text NOT NULL,
+    clause_ref text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT timezone('utc', now()),
+    UNIQUE (pack_id, source_id, clause_ref),
+    CONSTRAINT fk_readiness_pack_citations_pack_case
+        FOREIGN KEY (pack_id, case_id) REFERENCES public.readiness_packs (id, case_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_readiness_pack_source_citations_source
+    ON public.readiness_pack_source_citations (source_id, case_id);
+
+ALTER TABLE public.readiness_pack_source_citations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS readiness_pack_citations_select ON public.readiness_pack_source_citations;
+CREATE POLICY readiness_pack_citations_select
+    ON public.readiness_pack_source_citations FOR SELECT
+    USING (public.owns_case(case_id) OR public.can_review_case(case_id));
+
+DROP POLICY IF EXISTS readiness_pack_citations_owner_insert ON public.readiness_pack_source_citations;
+CREATE POLICY readiness_pack_citations_owner_insert
+    ON public.readiness_pack_source_citations FOR INSERT TO regready_app_runtime
+    WITH CHECK (public.owns_case(case_id));
+
+CREATE OR REPLACE FUNCTION public.prevent_readiness_pack_citation_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    RAISE EXCEPTION 'readiness_pack_source_citations is append-only; historical citation links are immutable';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_readiness_pack_citations_immutable ON public.readiness_pack_source_citations;
+CREATE TRIGGER trg_readiness_pack_citations_immutable
+BEFORE UPDATE OR DELETE ON public.readiness_pack_source_citations
+FOR EACH ROW EXECUTE FUNCTION public.prevent_readiness_pack_citation_mutation();
+
+GRANT SELECT, INSERT ON public.readiness_pack_source_citations TO regready_app_runtime;
+GRANT SELECT ON public.readiness_pack_source_citations TO authenticated;
+
+-- ============================================================================
 -- 4. SourceVault Lifecycle Immutability, Scoped Visibility & Ruleset Protection
 -- ============================================================================
 ALTER TABLE public.rulesets
@@ -301,13 +355,15 @@ ALTER TABLE public.voice_processing_metrics
 CREATE OR REPLACE FUNCTION public.enforce_regulatory_source_governance()
 RETURNS trigger
 LANGUAGE plpgsql
-SET search_path = public
+SET search_path = public, auth
 AS $$
 DECLARE
     v_target_env text;
     v_target_journey text;
     v_target_synth boolean;
     v_has_cycle boolean := false;
+    v_actor_uid uuid;
+    v_actor_role public.user_role;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'regulatory_sources cannot be deleted; mark draft rejected or active superseded';
@@ -395,17 +451,26 @@ BEGIN
     END IF;
 
     IF NEW.review_status IS DISTINCT FROM OLD.review_status THEN
+        v_actor_uid := auth.uid();
+        v_actor_role := public.current_user_role();
+        IF v_actor_uid IS NULL OR v_actor_role IS NULL OR v_actor_role NOT IN ('reviewer', 'admin') THEN
+            RAISE EXCEPTION 'Authenticated reviewer or admin identity required for SourceVault lifecycle transitions';
+        END IF;
+
         IF OLD.review_status = 'draft' AND NEW.review_status IN ('reviewed', 'rejected') THEN
-            IF NEW.reviewed_by IS NULL THEN
-                RAISE EXCEPTION 'reviewed_by provenance is required when reviewing or rejecting a source';
+            IF NEW.reviewed_by IS NULL OR NEW.reviewed_by IS DISTINCT FROM v_actor_uid THEN
+                RAISE EXCEPTION 'reviewed_by provenance must equal authenticated caller when reviewing or rejecting';
             END IF;
         ELSIF OLD.review_status = 'reviewed' AND NEW.review_status IN ('active', 'rejected', 'superseded') THEN
             IF NEW.review_status = 'active' THEN
                 IF NEW.permitted_use = 'external_research_non_runtime' THEN
                     RAISE EXCEPTION 'external_research_non_runtime sources cannot be activated for runtime decisions';
                 END IF;
-                IF NEW.reviewed_by IS NULL OR NEW.activated_by IS NULL OR NEW.activated_at IS NULL THEN
-                    RAISE EXCEPTION 'reviewed_by, activated_by, and activated_at are required to activate a source';
+                IF NEW.reviewed_by IS NULL
+                   OR NEW.activated_by IS NULL
+                   OR NEW.activated_by IS DISTINCT FROM v_actor_uid
+                   OR NEW.activated_at IS NULL THEN
+                    RAISE EXCEPTION 'reviewed_by and authenticated activated_by/activated_at are required to activate a source';
                 END IF;
             END IF;
         ELSIF OLD.review_status = 'active' AND NEW.review_status = 'superseded' THEN
@@ -497,6 +562,12 @@ BEGIN
     RETURN (
         EXISTS (
             SELECT 1
+            FROM public.readiness_pack_source_citations rpsc
+            WHERE rpsc.source_id = target_source_id
+              AND (public.owns_case(rpsc.case_id) OR public.can_review_case(rpsc.case_id))
+        )
+        OR EXISTS (
+            SELECT 1
             FROM public.evidence_edges ee
             JOIN public.source_clauses sc
               ON ((ee.from_node_type = 'source_clause' AND ee.from_node_id = sc.id)
@@ -519,19 +590,6 @@ BEGIN
                     )
               )
         )
-        OR EXISTS (
-            SELECT 1
-            FROM public.rule_executions rex
-            JOIN public.rulesets rset ON rset.id = rex.ruleset_id
-            WHERE rset.impacted_by_source_id = target_source_id
-              AND (public.owns_case(rex.case_id) OR public.can_review_case(rex.case_id))
-        )
-        OR EXISTS (
-            SELECT 1
-            FROM public.readiness_packs rp
-            WHERE (public.owns_case(rp.case_id) OR public.can_review_case(rp.case_id))
-              AND rp.payload_json::text LIKE '%' || target_source_id::text || '%'
-        )
     );
 END;
 $$;
@@ -549,12 +607,18 @@ AS $$
 DECLARE
     v_uid uuid;
     v_role public.user_role;
+    v_source_code text;
+    v_version_label text;
     v_journey text;
     v_env text;
     v_synth boolean;
     v_status text;
     v_use text;
     v_updated integer := 0;
+    v_inv_count integer := 0;
+    v_reason text;
+    v_now timestamptz := timezone('utc', now());
+    v_pack_row record;
 BEGIN
     v_uid := auth.uid();
     IF v_uid IS NULL THEN
@@ -569,8 +633,9 @@ BEGIN
         RAISE EXCEPTION 'Only reviewers or administrators may mark ruleset source-change impact';
     END IF;
 
-    SELECT journey_code, environment_classification, is_synthetic, review_status, permitted_use
-      INTO v_journey, v_env, v_synth, v_status, v_use
+    SELECT source_code, version_label, journey_code, environment_classification,
+           is_synthetic, review_status, permitted_use
+      INTO v_source_code, v_version_label, v_journey, v_env, v_synth, v_status, v_use
     FROM public.regulatory_sources
     WHERE id = p_source_id;
 
@@ -594,6 +659,67 @@ BEGIN
 
     GET DIAGNOSTICS v_updated = ROW_COUNT;
 
+    v_reason := format(
+        'Source %s (%s) updated/superseded; affected rulesets require re-review.',
+        v_source_code,
+        v_version_label
+    );
+
+    -- Atomically invalidate current/draft readiness packs in the same transaction
+    FOR v_pack_row IN
+        UPDATE public.readiness_packs rp
+        SET status = 'invalidated',
+            invalidated_reason = v_reason,
+            invalidated_at = v_now,
+            payload_json = jsonb_set(
+                jsonb_set(
+                    jsonb_set(rp.payload_json, '{status}', '"invalidated"'::jsonb, true),
+                    '{invalidated_reason}',
+                    to_jsonb(v_reason),
+                    true
+                ),
+                '{invalidated_at}',
+                to_jsonb(v_now),
+                true
+            )
+        FROM public.business_cases bc
+        WHERE bc.id = rp.case_id
+          AND bc.journey_code = v_journey
+          AND bc.is_synthetic = v_synth
+          AND rp.status IN ('current', 'draft')
+        RETURNING rp.id AS pack_id, rp.case_id AS case_id, bc.case_revision AS case_revision
+    LOOP
+        v_inv_count := v_inv_count + 1;
+        INSERT INTO public.audit_logs (
+            actor_user_id,
+            actor_role,
+            case_id,
+            event_type,
+            entity_type,
+            entity_id,
+            action,
+            case_revision,
+            after_state_json
+        )
+        VALUES (
+            v_uid,
+            v_role::text,
+            v_pack_row.case_id,
+            'source_updated',
+            'readiness_pack',
+            v_pack_row.pack_id,
+            'readiness_pack_invalidated_on_source_change',
+            v_pack_row.case_revision,
+            jsonb_build_object(
+                'invalidated_pack_id', v_pack_row.pack_id,
+                'impacted_by_source_id', p_source_id,
+                'source_code', v_source_code,
+                'version_label', v_version_label,
+                'reason', v_reason
+            )
+        );
+    END LOOP;
+
     INSERT INTO public.audit_logs (
         actor_user_id,
         actor_role,
@@ -616,7 +742,8 @@ BEGIN
             'impacted_by_source_id', p_source_id,
             'journey_code', v_journey,
             'environment_classification', v_env,
-            'rulesets_flagged_count', v_updated
+            'rulesets_flagged_count', v_updated,
+            'packs_invalidated_count', v_inv_count
         )
     );
 
@@ -744,5 +871,6 @@ GRANT SELECT ON public.evaluation_runs, public.evaluation_case_results TO authen
 REVOKE ALL ON FUNCTION public.prevent_document_identity_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.prevent_evidence_submission_reassignment() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.preserve_document_extraction_provenance() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.prevent_readiness_pack_citation_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.enforce_regulatory_source_governance() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.preserve_source_clauses_immutability() FROM PUBLIC;
