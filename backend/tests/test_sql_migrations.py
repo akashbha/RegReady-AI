@@ -84,6 +84,7 @@ def test_phase4_migration_0006_adds_rag_docintel_rls_and_vector_constraints() ->
     assert "public.flag_ruleset_source_impact(p_source_id uuid)" in p4_sql
     assert "public.has_historical_source_access(target_source_id uuid)" in p4_sql
     assert "payload_json::text LIKE" not in p4_sql
+    assert "jsonb_build_array(sc.clause_ref)" not in p4_sql
     assert "readiness_pack_source_citations" in p4_sql
     assert "uq_readiness_packs_id_case UNIQUE (id, case_id)" in p4_sql
     assert "ocr_backend_used text" in p4_sql

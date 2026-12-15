@@ -578,17 +578,10 @@ BEGIN
         OR EXISTS (
             SELECT 1
             FROM public.regulatory_state_ledger rsl
+            JOIN public.source_clauses sc ON sc.source_id = target_source_id
             WHERE (public.owns_case(rsl.case_id) OR public.can_review_case(rsl.case_id))
               AND rsl.source_reference = v_source_code
-              AND EXISTS (
-                  SELECT 1
-                  FROM public.source_clauses sc
-                  WHERE sc.source_id = target_source_id
-                    AND (
-                        rsl.citation_clause_ids_json @> jsonb_build_array(sc.id::text)
-                        OR rsl.citation_clause_ids_json @> jsonb_build_array(sc.clause_ref)
-                    )
-              )
+              AND rsl.citation_clause_ids_json @> jsonb_build_array(sc.id::text)
         )
     );
 END;
