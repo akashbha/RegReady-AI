@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from psycopg.types.json import Jsonb
@@ -417,6 +418,37 @@ class PostgresKnowledgeRepository:
 
     def __init__(self, settings: Settings):
         self._settings = settings
+        self._pre_commit_test_hook: Callable[[], None] | None = None
+
+    @staticmethod
+    def _validate_immutable_source_fields(
+        locked_row: dict[str, object],
+        candidate: RegulatorySourceRecord,
+    ) -> None:
+        checks = {
+            "source_code": (str(locked_row["source_code"]), candidate.source_code),
+            "title": (str(locked_row["title"]), candidate.title),
+            "issuing_authority": (
+                str(locked_row["issuing_authority"]),
+                candidate.issuing_authority,
+            ),
+            "version_label": (str(locked_row["version_label"]), candidate.version_label),
+            "checksum_sha256": (str(locked_row["checksum_sha256"]), candidate.checksum_sha256),
+            "permitted_use": (str(locked_row["permitted_use"]), candidate.permitted_use.value),
+            "journey_code": (str(locked_row["journey_code"]), candidate.journey_code),
+            "environment_classification": (
+                str(locked_row["environment_classification"]),
+                candidate.environment_classification.value,
+            ),
+            "is_synthetic": (bool(locked_row["is_synthetic"]), candidate.is_synthetic),
+        }
+        changed = [k for k, (old_v, new_v) in checks.items() if old_v != new_v]
+        if changed:
+            raise DomainValidationError(
+                f"Immutable regulatory source field(s) {changed} cannot be modified; "
+                "ingest a successor version instead.",
+                code="immutable_source_field_mutation",
+            )
 
     @staticmethod
     def _row_to_source(row: dict[str, object]) -> RegulatorySourceRecord:
@@ -689,16 +721,18 @@ class PostgresKnowledgeRepository:
                 app_role=caller.role.value,
             ) as cur:
                 cur.execute(
-                    "SELECT review_status FROM public.regulatory_sources WHERE id = %s FOR UPDATE",
+                    "SELECT * FROM public.regulatory_sources WHERE id = %s FOR UPDATE",
                     (source_id,),
                 )
                 locked = cur.fetchone()
                 if locked is None:
                     raise NotFoundDomainError(f"Regulatory source '{source_id}' was not found.")
-                if str(locked["review_status"]) != expected_previous_status.value:
+                locked_dict = dict(locked)
+                self._validate_immutable_source_fields(locked_dict, updated_source)
+                if str(locked_dict["review_status"]) != expected_previous_status.value:
                     raise DomainValidationError(
                         f"Expected source '{source_id}' in '{expected_previous_status.value}', "
-                        f"found '{locked['review_status']}'.",
+                        f"found '{locked_dict['review_status']}'.",
                         code="source_lifecycle_conflict",
                     )
                 updated_row = self._exec_transition_in_cur(
@@ -909,22 +943,28 @@ class PostgresKnowledgeRepository:
             ) as cur:
                 # 0. Lock both rows deterministically to prevent concurrent race anomalies
                 cur.execute(
-                    "SELECT id, review_status FROM public.regulatory_sources "
+                    "SELECT * FROM public.regulatory_sources "
                     "WHERE id = ANY(%s::uuid[]) ORDER BY id FOR UPDATE",
                     (lock_ids,),
                 )
-                locked_map = {str(r["id"]): str(r["review_status"]) for r in cur.fetchall()}
-                if old_source_superseded.source_id not in locked_map:
+                locked_rows = {str(r["id"]): dict(r) for r in cur.fetchall()}
+                if old_source_superseded.source_id not in locked_rows:
                     raise NotFoundDomainError(
                         f"Regulatory source '{old_source_superseded.source_id}' was not found."
                     )
-                if new_source_reviewed.source_id not in locked_map:
+                if new_source_reviewed.source_id not in locked_rows:
                     raise NotFoundDomainError(
                         f"Successor source '{new_source_reviewed.source_id}' was not found."
                     )
 
-                old_prior_status = locked_map[old_source_superseded.source_id]
-                new_prior_status = locked_map[new_source_reviewed.source_id]
+                old_locked = locked_rows[old_source_superseded.source_id]
+                new_locked = locked_rows[new_source_reviewed.source_id]
+                self._validate_immutable_source_fields(old_locked, old_source_superseded)
+                self._validate_immutable_source_fields(
+                    new_locked, new_source_active or new_source_reviewed
+                )
+                old_prior_status = str(old_locked["review_status"])
+                new_prior_status = str(new_locked["review_status"])
                 if new_prior_status not in {
                     SourceReviewStatus.DRAFT.value,
                     SourceReviewStatus.REVIEWED.value,
@@ -979,6 +1019,8 @@ class PostgresKnowledgeRepository:
                         "SELECT public.flag_ruleset_source_impact(%s)",
                         (new_source_reviewed.source_id,),
                     )
+                if self._pre_commit_test_hook is not None:
+                    self._pre_commit_test_hook()
                 return self._row_to_source(old_row), self._row_to_source(final_new_row)
 
     def query_hybrid_sql(

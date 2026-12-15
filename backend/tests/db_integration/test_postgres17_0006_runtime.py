@@ -510,11 +510,12 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
     )
     s1_vec = [0.0] * 1536
     s1_vec[0] = 1.0
+    s1_clause_ref = f"SYN-CL-ISO-{uuid.uuid4().hex[:6].upper()}"
     s1_chunk = SourceClauseChunk(
         source_id=s1_draft.source_id,
         source_code=s1_draft.source_code,
         source_version=s1_draft.version_label,
-        clause_ref="SYN-CL-02",
+        clause_ref=s1_clause_ref,
         section_title="Turnover Limit",
         page_number=1,
         clause_text=cl_text,
@@ -645,7 +646,7 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
             clause_id=s1_chunk.clause_id,
             source_code=s1_act.source_code,
             source_version=s1_act.version_label,
-            clause_ref="SYN-CL-02",
+            clause_ref=s1_clause_ref,
         )
     )
     agg_a.case_revision += 1
@@ -805,20 +806,69 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
         source=s2_rev, principal=admin, organizer_journey_confirmed=False
     )
 
-    # Interrupted supersession (cyclic trigger error on step 2 after s2 updated) rolls back cleanly
-    with pytest.raises(psycopg.Error, match="Cyclic"):
+    # 1. Direct unauthorized SQL checksum_sha256 UPDATE blocked by DB trigger
+    rt_imm = open_tls_connection(settings, use_app_runtime=True)
+    try:
+        with pytest.raises(psycopg.Error, match="immutable"):
+            with least_privilege_rls_transaction(
+                rt_imm, user_id=admin.user_id, app_role=admin.role.value
+            ) as cur:
+                cur.execute(
+                    "UPDATE public.regulatory_sources SET checksum_sha256 = %s WHERE id = %s",
+                    ("f" * 64, s1_act.source_id),
+                )
+    finally:
+        rt_imm.close()
+
+    # 2. Repository boundary rejects altered immutable source fields before UPDATE
+    with pytest.raises(DomainValidationError, match="Immutable"):
         know_repo.complete_source_supersession(
             new_source_reviewed=s2_rev,
             new_source_active=s2_act,
             old_source_superseded=s1_act.model_copy(
                 update={
                     "review_status": SourceReviewStatus.SUPERSEDED,
-                    "superseded_source_id": s2_rev.source_id,
+                    "checksum_sha256": "f" * 64,
                 }
             ),
             flag_rules=True,
             principal=admin,
         )
+
+    # 3. Deterministic post-activation failure inside supersession rolls back ALL 5 effects:
+    #    successor activation, prior source state, ruleset flag, pack status, and audit logs
+    adm_cnt_conn = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        with adm_cnt_conn.cursor() as cur:
+            cur.execute("SELECT count(*) AS cnt FROM public.audit_logs")
+            audit_before = int((cur.fetchone() or {})["cnt"])
+            cur.execute(
+                "SELECT source_change_review_required, impacted_by_source_id "
+                "FROM public.rulesets WHERE journey_code = 'SYNTHETIC-MSME-REG-2026' LIMIT 1"
+            )
+            rs_before = dict(cur.fetchone() or {})
+            assert bool(rs_before["source_change_review_required"]) is False
+        adm_cnt_conn.rollback()
+    finally:
+        adm_cnt_conn.close()
+
+    def _fail_pre_commit() -> None:
+        raise RuntimeError("Simulated deterministic post-activation crash")
+
+    know_repo._pre_commit_test_hook = _fail_pre_commit
+    try:
+        with pytest.raises(RuntimeError, match="post-activation crash"):
+            know_repo.complete_source_supersession(
+                new_source_reviewed=s2_rev,
+                new_source_active=s2_act,
+                old_source_superseded=s1_act.model_copy(
+                    update={"review_status": SourceReviewStatus.SUPERSEDED}
+                ),
+                flag_rules=True,
+                principal=admin,
+            )
+    finally:
+        know_repo._pre_commit_test_hook = None
 
     assert know_repo.get_source(s1_act.source_id, principal=admin).review_status == (
         SourceReviewStatus.ACTIVE
@@ -828,18 +878,6 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
     )
     rt_check = open_tls_connection(settings, use_app_runtime=True)
     try:
-        # Simulated mid-transaction crash inside flag_ruleset_source_impact also rolls back cleanly
-        try:
-            with least_privilege_rls_transaction(
-                rt_check, user_id=admin.user_id, app_role=admin.role.value
-            ) as cur:
-                cur.execute(
-                    "SELECT public.flag_ruleset_source_impact(%s)",
-                    (s2_rev.source_id,),
-                )
-                raise RuntimeError("Simulated mid-flag crash")
-        except RuntimeError:
-            pass
         with least_privilege_rls_transaction(
             rt_check, user_id=app_a.user_id, app_role=app_a.role.value
         ) as cur:
@@ -850,6 +888,21 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
             assert (cur.fetchone() or {})["status"] == "current"
     finally:
         rt_check.close()
+    adm_verify_conn = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        with adm_verify_conn.cursor() as cur:
+            cur.execute("SELECT count(*) AS cnt FROM public.audit_logs")
+            assert int((cur.fetchone() or {})["cnt"]) == audit_before
+            cur.execute(
+                "SELECT source_change_review_required, impacted_by_source_id "
+                "FROM public.rulesets WHERE journey_code = 'SYNTHETIC-MSME-REG-2026' LIMIT 1"
+            )
+            rs_after_rb = dict(cur.fetchone() or {})
+            assert bool(rs_after_rb["source_change_review_required"]) is False
+            assert rs_after_rb["impacted_by_source_id"] is None
+        adm_verify_conn.rollback()
+    finally:
+        adm_verify_conn.close()
 
     old_sup, new_sup_act = know_repo.complete_source_supersession(
         new_source_reviewed=s2_rev,
