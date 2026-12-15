@@ -14,7 +14,7 @@ from app.core.exceptions import (
     RevisionConflictError,
     UnauthorizedActionError,
 )
-from app.core.security import AuthPrincipal
+from app.core.security import AuthPrincipal, UserRole
 from app.db import (
     least_privilege_rls_transaction,
     pooled_tls_connection,
@@ -768,10 +768,10 @@ class PostgresCaseRepository:
                 )
                 existing_edge_ids.add(e_uuid)
 
-        # 9. Escalation cases
-        for esc in aggregate.escalations:
-            cur.execute(
-                """
+        # 9. Escalation cases (applicants insert new rows only; reviewers/admins may update)
+        if aggregate.escalations:
+            if principal.role in {UserRole.REVIEWER, UserRole.ADMIN}:
+                esc_sql = """
                 INSERT INTO public.escalation_cases (
                     id, case_id, trigger_reason, summary, unresolved_items_json,
                     status, assigned_reviewer_id, created_at, updated_at
@@ -785,17 +785,31 @@ class PostgresCaseRepository:
                     status = EXCLUDED.status,
                     assigned_reviewer_id = EXCLUDED.assigned_reviewer_id,
                     updated_at = timezone('utc', now())
-                """,
-                (
-                    _to_uuid(esc.escalation_id),
-                    case_uuid,
-                    esc.trigger_reason.value,
-                    esc.summary,
-                    Jsonb(esc.unresolved_items),
-                    esc.status,
-                    _optional_uuid(esc.assigned_reviewer_id),
-                ),
-            )
+                """
+            else:
+                esc_sql = """
+                INSERT INTO public.escalation_cases (
+                    id, case_id, trigger_reason, summary, unresolved_items_json,
+                    status, assigned_reviewer_id, created_at, updated_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, timezone('utc', now()), timezone('utc', now())
+                )
+                ON CONFLICT (id) DO NOTHING
+                """
+            for esc in aggregate.escalations:
+                cur.execute(
+                    esc_sql,
+                    (
+                        _to_uuid(esc.escalation_id),
+                        case_uuid,
+                        esc.trigger_reason.value,
+                        esc.summary,
+                        Jsonb(esc.unresolved_items),
+                        esc.status,
+                        _optional_uuid(esc.assigned_reviewer_id),
+                    ),
+                )
 
         # 10. Pending/resolved voice candidate facts
         for cand in aggregate.pending_candidates:
