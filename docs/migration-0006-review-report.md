@@ -1,8 +1,9 @@
 # RegReady AI — Sanitized Connectivity & Migration `0006` Preflight Review Report
 
-> **Review Date**: `2026-12-14`  
+> **Review Date**: `2026-12-16`  
 > **Target Environment**: `SYNTHETIC-MSME-REG-2026` (`ORGANIZER_JOURNEY_CONFIRMED = false`, Supabase project `regready-ai`, Mumbai `ap-south-1`, `PostgreSQL 17.12`)  
 > **Execution Status**: **STOPPED AT APPROVAL GATE (`0006` NOT APPLIED REMOTELY)**
+> **Verified Against Code Commit**: `2136f54148db133631a01f08965dafd8c919e34c` (CI Run `#13` / [`49722253644`](https://github.com/akashbha/RegReady-AI/actions/runs/49722253644))
 
 ---
 
@@ -15,9 +16,9 @@ All probes executed read-only with zero credential or URI exposure, without disa
 | **DNS (Session Pooler)** | `aws-0-ap-south-1.pooler.supabase.com` | `CNAME` ELB -> `A`: `3.111.105.85`, `65.0.195.55`; previously also observed NAT64 `AAAA`: `64:ff9b::36f:6955` | **Healthy** |
 | **TCP `5432` (Session Pooler)** | `aws-0-ap-south-1.pooler.supabase.com:5432` | `TcpTestSucceeded = True`, `RemotePort = 5432` | **Reachable** |
 | **TCP `443` (HTTPS REST/Auth)** | `nugaungevgeieimbczds.supabase.co:443` | `TcpTestSucceeded = True`, `RemotePort = 443` | **Healthy** |
-| **PostgreSQL TLS `verify-full` Probe** | `aws-0-ap-south-1.pooler.supabase.com:5432` (`certifi` WebPKI bundle) | Rejected with `SSL error: certificate verify failed` because Supabase pooler chains to Supabase's dedicated Root CA (`prod-ca-2021.crt`, not public WebPKI) and `SUPABASE_PG_SSLROOTCERT` / `%APPDATA%\postgresql\root.crt` are absent locally | **Encrypted (`sslmode=require`); `verify-full` pending CA file** |
-| **Migration Preflight (`--dry-run`)** | `backend/scripts/db_migrate.py --dry-run` (`DATABASE_URL`, session pooler `5432`) | Connected cleanly to `PostgreSQL 17.12` (`ssl_in_use = True`); `existing_public_table_count = 24`; `0001`–`0005` `already_applied` matching exact SHA-256; `0006` `pending` | **Ready for Approval** |
-| **Disposable Local PostgreSQL Check** | `docker info`, `Get-Command postgres,initdb,pg_ctl,psql` | Local Docker Desktop Linux engine pipe unavailable and no local `postgres`/`psql` binaries installed | **Unavailable Locally (Static + Mocked + Remote Dry-Run Only)** |
+| **PostgreSQL TLS `verify-full` Probe** | `aws-0-ap-south-1.pooler.supabase.com:5432` vs CI `pg17-verify` container | Remote Supabase connects encrypted via `sslmode=require` (fails `verify-full` with public `certifi` absent `prod-ca-2021.crt`); **`sslmode=verify-full` passed** in CI PostgreSQL 17 (`SUPABASE_PG_SSLROOTCERT`) | **Remote `require`; CI `verify-full` Verified** |
+| **Migration Preflight (`--dry-run`)** | `backend/scripts/db_migrate.py --dry-run` (`DATABASE_URL`, session pooler `5432`) | Connected cleanly to `PostgreSQL 17.12` (`ssl_in_use = True`, `effective_sslmode = require`); `existing_public_table_count = 24`; `0001`–`0005` `already_applied` matching exact SHA-256; `0006` (`208ab095...9d`) `pending` | **Ready for Final Approval** |
+| **Disposable PostgreSQL 17 + `pgvector` Suite** | GitHub Actions `postgres-17-migration-verify` ([`49722253644`](https://github.com/akashbha/RegReady-AI/actions/runs/49722253644)) | Local Docker Engine unavailable on Windows host; isolated CI `pgvector/pgvector:pg17` TLS container ran **Fresh (`0001`–`0006`)** + **Upgrade (`0001`–`0005` -> `SYN-UPGRADE-PRE0006` seed -> `0006`)** + **`3/3` runtime tests (`3.99s`)** | **Verified in Isolated PG17 CI** |
 
 ### Safe TLS `verify-full` Configuration Steps
 To upgrade `DATABASE_URL` and `APP_DATABASE_URL` from `sslmode=require` to `sslmode=verify-full`:
@@ -28,8 +29,8 @@ To upgrade `DATABASE_URL` and `APP_DATABASE_URL` from `sslmode=require` to `sslm
 
 ## 2. Migration `0006` Security Corrections & Compatibility Audit
 
-- **File**: [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql) (`748` lines, `32,913` bytes)
-- **Recalculated SHA-256 Digest**: `46e0b1289bd97174c7fc3a1d058cf640b82b4f2d6001e13b89c23f9ce3b2955c`
+- **File**: [0006_phase4_knowledge_and_docintel.sql](file:///d:/EY-Hackathon/supabase/migrations/0006_phase4_knowledge_and_docintel.sql) (`869` lines, `37,960` bytes)
+- **Recalculated SHA-256 Digest**: `208ab095af6e86edf9409623dbf027b4509acb530c6188932009a45f99a7ce9d`
 - **Previously Applied Migrations `0001`–`0005`**: Verified unmodified and checksum-matched in live `public.schema_migrations`:
   - `0001_initial_schema.sql`: `06b802d59d43fa73910145288ca0771d8c789c2858e6c25b3e2f1918c95eae75` (`21,497` bytes)
   - `0002_rls_and_storage.sql`: `037f8bd744c6e492291451587df0a774993b9f379434bf356722f57e0fec11f3` (`11,868` bytes)
@@ -56,16 +57,24 @@ To upgrade `DATABASE_URL` and `APP_DATABASE_URL` from `sslmode=require` to `sslm
 6. **Caller-Bound `PostgresKnowledgeRepository` Reads**:
    - Required `principal: AuthPrincipal` across `KnowledgeRepository` (`list_sources`, `get_source`, `list_clauses`, `query_hybrid_sql`) and executed all `PostgresKnowledgeRepository` reads strictly inside `least_privilege_rls_transaction()` (`RESET ROLE; DISCARD ALL;`), removing all unauthenticated/role-only reads.
 
+- **Runtime Compatibility, DocIntel Parity & Historical Citation Updates (`0006` Gate)**:
+  7. **SourceVault Explicit `INSERT` / `UPDATE` + `FOR UPDATE` Locking + Actor Provenance**: Replaced `ON CONFLICT DO UPDATE` source lifecycle writes in [knowledge_repo.py](file:///d:/EY-Hackathon/backend/app/repositories/knowledge_repo.py) with explicit `create_draft_source()` (`INSERT`) and `transition_source_status()` / `complete_source_supersession()` (`SELECT ... FOR UPDATE` + explicit `UPDATE ... WHERE id=%s AND review_status=%s`, supporting two-person `draft -> reviewed -> active` separation and rejecting mutated immutable fields at the repository boundary). Set `SET search_path = public, auth` and caller `auth.uid()`/`current_user_role()` enforcement on `reviewed_by` & `activated_by` inside `enforce_regulatory_source_governance()`.
+  8. **DocIntel Schema & Repository Parity**: Placed `extracted_text`, `ocr_backend_used`, `quality_warnings_json`, `discrepancies_json`, `prompt_injection_flagged`, `source_facts_json`, `page_numbers_json`, `bounding_boxes_json`, and `confidence_notes` on `public.document_extractions` (matching `PostgresCaseRepository` persistence/hydration), kept file/scan geometry (`page_count`, `image_width`, `image_height`, `is_scanned`) on `public.documents`, locked `discrepancies_json` against reviewer tampering (`preserve_document_extraction_provenance()`), and enforced `doc:<evidence_id>` -> `storage_document_id` -> `business_fact_versions.source_document_id` ownership resolution without silently nulling cross-case references.
+  9. **Exact Structured Historical Citations & Atomic Invalidation**: Added append-only `public.readiness_pack_source_citations` (with `uq_readiness_packs_id_case` + `fk_readiness_pack_citations_pack_case`), removed `payload_json::text LIKE` and unversioned `sc.clause_ref` string matching from `public.has_historical_source_access(uuid)` (requiring exact relational `source_id` / clause UUID links), extended `public.flag_ruleset_source_impact(uuid)` to atomically invalidate `current`/`draft` `readiness_packs` and emit per-pack `audit_logs` inside the same database transaction, and added fail-closed pack invalidation checks during `PostgresCaseRepository._hydrate_case()`.
+
 ### Verification Status & Limitations
-- **Executed Locally / Remotely (Read-Only)**:
-  - `cd backend; .\.venv\Scripts\ruff check app tests scripts`: `0` issues.
-  - `cd backend; .\.venv\Scripts\pytest tests --ignore=tests/live -v`: **`101 passed`** (mocked providers + in-memory/mocked repo assertions, including `test_sql_migrations.py` & `test_migration_0006_security.py`).
-  - `cd frontend; npm run typecheck; npm run build`: **`0` TypeScript errors**, built cleanly.
-  - `cd frontend; npx playwright test`: **`20 passed`** (`Desktop Chrome` + `Pixel 7` mobile).
-  - `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run`: **Passed** against remote `PostgreSQL 17.12` on port `5432` (`0006` detected `pending`, `0001`–`0005` untouched).
-- **Limitation Requiring Disclosure**:
-  - Live SQL execution against an isolated disposable local PostgreSQL container/instance was **not possible** in this workspace because Docker Desktop's engine pipe and local `postgres`/`psql` binaries are not active/installed; SQL triggers, constraints, and RLS clauses in `0006` have been verified by static structural assertions, PostgreSQL 17 grammar inspection, Python unit/repository security tests, and remote `--dry-run` catalog preflight, and will undergo live PostgreSQL role execution tests once `--apply` is approved.
+- **Executed Locally & on GitHub Actions PostgreSQL 17 CI (`49722253644`, commit `2136f54148db133631a01f08965dafd8c919e34c`)**:
+  - `cd backend; .\.venv\Scripts\ruff check app tests scripts`: **Passed (`0` issues)**.
+  - `cd backend; .\.venv\Scripts\pytest tests --ignore=tests/live --ignore=tests/db_integration -q`: **`104 passed in 4.99s`** (`backend-verify` job also **passed**).
+  - `cd frontend; npm run typecheck; npm run build`: **Passed** (`0` TS errors, `dist/` built cleanly; `frontend-verify` job also **passed**).
+  - `cd frontend; npx playwright test`: **`20 passed in 41.1s`** (`Desktop Chrome` + `Pixel 7` mobile; also **passed** in `frontend-verify`).
+  - `docker compose config -q`: **Exit code `0`**.
+  - `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run`: **Passed** against remote `PostgreSQL 17.12` on port `5432` (`0006` detected `pending` at SHA-256 `208ab095af6e86edf9409623dbf027b4509acb530c6188932009a45f99a7ce9d`; `0001`–`0005` untouched).
+  - Isolated CI PostgreSQL 17 + `pgvector` container (`postgres-17-migration-verify`, `pgvector/pgvector:pg17` TLS `verify-full`): Applied fresh `0001`–`0006`, upgraded `0001`–`0005 -> seeded SYN-UPGRADE-PRE0006 -> 0006`, and executed `pytest tests/db_integration/test_postgres17_0006_runtime.py`: **`3 passed in 3.99s`** (TLS `verify-full`, pooled `DISCARD ALL`, triggers, SourceVault lifecycle & full 5-effect post-activation rollback, composite FKs, RLS isolation, DocIntel persistence, atomic pack invalidation, exact historical citations, hybrid SQL, and cold `uvicorn` process survival).
+- **Remaining Limitations**:
+  - Remote `SUPABASE_PG_SSLROOTCERT` (`prod-ca-2021.crt`) is not provisioned locally on Windows, so remote Supabase connections use `sslmode=require` encryption (`sslmode=verify-full` verified only against the CI container).
+  - `0006` has **not** yet been executed remotely (`--apply` awaits explicit approval), and live remote HTTPS provider/storage tests were not re-run in this offline + PG17 CI cycle.
 
 ---
 
-**Ready for Final User Approval**: Run `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` **only upon explicit user approval** of SHA-256 `46e0b1289bd97174c7fc3a1d058cf640b82b4f2d6001e13b89c23f9ce3b2955c`.
+**Ready for Final User Approval**: Run `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` **only upon explicit user approval** of SHA-256 `208ab095af6e86edf9409623dbf027b4509acb530c6188932009a45f99a7ce9d`.
