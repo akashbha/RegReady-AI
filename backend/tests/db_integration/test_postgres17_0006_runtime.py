@@ -805,15 +805,15 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
         source=s2_rev, principal=admin, organizer_journey_confirmed=False
     )
 
-    # Interrupted supersession (immutable hash error on step 2 after s2 updated) rolls back cleanly
-    with pytest.raises(psycopg.Error, match="immutable"):
+    # Interrupted supersession (cyclic trigger error on step 2 after s2 updated) rolls back cleanly
+    with pytest.raises(psycopg.Error, match="Cyclic"):
         know_repo.complete_source_supersession(
             new_source_reviewed=s2_rev,
             new_source_active=s2_act,
             old_source_superseded=s1_act.model_copy(
                 update={
                     "review_status": SourceReviewStatus.SUPERSEDED,
-                    "checksum_sha256": "f" * 64,
+                    "superseded_source_id": s2_rev.source_id,
                 }
             ),
             flag_rules=True,
