@@ -120,8 +120,8 @@ class DeterministicCaseService:
     def _validate_evidence_reference(
         aggregate: BusinessCaseAggregate,
         update: FactUpdateInput,
-    ) -> None:
-        """Ensure documentary evidence references resolve to real registered records."""
+    ) -> str | None:
+        """Validate doc:<evidence_id> contract & resolve verified storage_document_id."""
         if update.source_type == "document" or update.source_evidence_ref.startswith("doc:"):
             if not update.source_evidence_ref.startswith("doc:"):
                 raise DomainValidationError(
@@ -129,11 +129,38 @@ class DeterministicCaseService:
                     code="invalid_evidence_reference",
                 )
             ref_id = update.source_evidence_ref.removeprefix("doc:")
-            if not any(ev.evidence_id == ref_id for ev in aggregate.evidence_items):
+            matched_ev = next(
+                (ev for ev in aggregate.evidence_items if ev.evidence_id == ref_id),
+                None,
+            )
+            if matched_ev is None:
                 raise DomainValidationError(
                     f"Referenced evidence record '{update.source_evidence_ref}' does not exist.",
                     code="missing_evidence_reference",
                 )
+            if matched_ev.case_id != aggregate.case_id:
+                raise DomainValidationError(
+                    f"Evidence record '{matched_ev.evidence_id}' belongs to a different case.",
+                    code="cross_case_evidence_reference",
+                )
+            if matched_ev.storage_document_id is not None:
+                matched_doc = next(
+                    (
+                        d
+                        for d in aggregate.documents
+                        if d.document_id == matched_ev.storage_document_id
+                    ),
+                    None,
+                )
+                if matched_doc is None or matched_doc.case_id != aggregate.case_id:
+                    raise DomainValidationError(
+                        f"Evidence record '{matched_ev.evidence_id}' references document "
+                        f"'{matched_ev.storage_document_id}' which is missing or belongs to "
+                        "another case.",
+                        code="cross_case_or_missing_document_reference",
+                    )
+                return matched_doc.document_id
+        return None
 
     @staticmethod
     def _invalidate_active_packs(
@@ -379,7 +406,7 @@ class DeterministicCaseService:
         if aggregate.case_revision != expected_revision:
             raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
-        self._validate_evidence_reference(aggregate, update)
+        resolved_doc_id = self._validate_evidence_reference(aggregate, update)
 
         # Prompt-injection screening on string fact values / correction notes
         text_to_check = f"{update.value!s} {update.correction_reason or ''}"
@@ -414,6 +441,7 @@ class DeterministicCaseService:
             schema=schema,
             update=update,
             record_as_conflict_if_different=record_as_conflict_if_different,
+            resolved_source_document_id=resolved_doc_id,
         )
         if replayed:
             return aggregate
@@ -474,6 +502,7 @@ class DeterministicCaseService:
         status: str = "verified",
         idempotency_key: str | None = None,
         evidence_id: str | None = None,
+        storage_document_id: str | None = None,
     ) -> BusinessCaseAggregate:
         aggregate = self._repo.get_case(case_id, principal=principal)
         self._enforce_case_access(aggregate, principal, write=True)
@@ -486,6 +515,7 @@ class DeterministicCaseService:
                 "evidence_type": evidence_type.strip(),
                 "title": title.strip(),
                 "status": status,
+                "storage_document_id": storage_document_id,
             },
         )
         if replayed:
@@ -493,15 +523,28 @@ class DeterministicCaseService:
         if aggregate.case_revision != expected_revision:
             raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
-        ev_kwargs: dict[str, str] = {
-            "case_id": case_id,
-            "evidence_type": evidence_type.strip(),
-            "title": title.strip(),
-            "status": status,
-        }
-        if evidence_id:
-            ev_kwargs["evidence_id"] = evidence_id
-        record = EvidenceSubmissionRecord(**ev_kwargs)
+        validated_doc_id: str | None = None
+        if storage_document_id is not None:
+            matched_doc = next(
+                (d for d in aggregate.documents if d.document_id == storage_document_id),
+                None,
+            )
+            if matched_doc is None or matched_doc.case_id != case_id:
+                raise DomainValidationError(
+                    f"Referenced document '{storage_document_id}' does not belong to "
+                    f"case '{case_id}'.",
+                    code="cross_case_or_missing_document_reference",
+                )
+            validated_doc_id = matched_doc.document_id
+
+        record = EvidenceSubmissionRecord(
+            case_id=case_id,
+            evidence_type=evidence_type.strip(),
+            title=title.strip(),
+            status=status,
+            storage_document_id=validated_doc_id,
+            **({"evidence_id": evidence_id} if evidence_id else {}),
+        )
         aggregate.evidence_items.append(record)
         aggregate.case_revision += 1
         if idempotency_key and scoped_key and payload_hash:

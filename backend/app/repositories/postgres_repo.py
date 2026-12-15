@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from app.core.config import Settings
 from app.core.exceptions import (
+    DomainValidationError,
     NotFoundDomainError,
     RevisionConflictError,
     UnauthorizedActionError,
@@ -268,13 +269,24 @@ class PostgresCaseRepository:
                 )
             existing_doc_ids.add(doc_uuid)
 
-        # 2b. Evidence submissions (linking storage_document_id when backed by uploaded document)
+        # 2b. Evidence submissions (validate ownership & resolve storage_document_id cleanly)
         for ev in aggregate.evidence_items:
+            if ev.case_id != aggregate.case_id:
+                raise DomainValidationError(
+                    f"Evidence record '{ev.evidence_id}' belongs to a different case.",
+                    code="cross_case_evidence_reference",
+                )
             raw_storage_id = ev.storage_document_id
             if raw_storage_id is None:
                 cand_doc_uuid = _to_uuid(ev.evidence_id)
                 if cand_doc_uuid in existing_doc_ids:
                     raw_storage_id = cand_doc_uuid
+            if raw_storage_id is not None and _to_uuid(raw_storage_id) not in existing_doc_ids:
+                raise DomainValidationError(
+                    f"Evidence '{ev.evidence_id}' references document '{raw_storage_id}' "
+                    "which does not exist on this case.",
+                    code="cross_case_or_missing_document_reference",
+                )
             storage_doc_fk = _optional_uuid(raw_storage_id)
             cur.execute(
                 """
@@ -379,6 +391,13 @@ class PostgresCaseRepository:
         )
         existing_version_ids = {str(r["id"]) for r in cur.fetchall()}
 
+        evidence_doc_map: dict[str, str] = {}
+        for ev in aggregate.evidence_items:
+            if ev.storage_document_id is not None:
+                evidence_doc_map[ev.evidence_id] = ev.storage_document_id
+            elif _to_uuid(ev.evidence_id) in existing_doc_ids:
+                evidence_doc_map[ev.evidence_id] = _to_uuid(ev.evidence_id)
+
         for fact in aggregate.facts.values():
             fact_uuid = _to_uuid(fact.fact_id)
             cur.execute(
@@ -418,13 +437,26 @@ class PostgresCaseRepository:
                     if cand_tid in existing_turn_ids:
                         turn_fk = cand_tid
                 doc_fk = None
-                if ver.source_document_id:
+                if ver.source_document_id is not None:
                     cand_did = _to_uuid(ver.source_document_id)
-                    if cand_did in existing_doc_ids:
-                        doc_fk = cand_did
+                    if cand_did not in existing_doc_ids:
+                        raise DomainValidationError(
+                            f"Fact version '{ver.fact_key}' references document "
+                            f"'{ver.source_document_id}' which does not belong to this case.",
+                            code="cross_case_or_missing_document_reference",
+                        )
+                    doc_fk = cand_did
                 elif ver.source_evidence_ref.startswith("doc:"):
-                    cand_did = _to_uuid(ver.source_evidence_ref.split("doc:", 1)[1])
-                    if cand_did in existing_doc_ids:
+                    ref_ev_id = ver.source_evidence_ref.removeprefix("doc:")
+                    mapped_doc_id = evidence_doc_map.get(ref_ev_id)
+                    if mapped_doc_id is not None:
+                        cand_did = _to_uuid(mapped_doc_id)
+                        if cand_did not in existing_doc_ids:
+                            raise DomainValidationError(
+                                f"Evidence '{ref_ev_id}' resolves to document '{mapped_doc_id}' "
+                                "outside this case.",
+                                code="cross_case_or_missing_document_reference",
+                            )
                         doc_fk = cand_did
 
                 cur.execute(

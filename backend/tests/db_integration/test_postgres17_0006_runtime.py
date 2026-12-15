@@ -590,7 +590,36 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
         agg_a, expected_revision=agg_a.case_revision - 1, principal=app_a
     )
 
-    # Confirm document-derived fact version persists source_document_id cleanly
+    # Raw doc:<document_id> without registered evidence_id is rejected
+    with pytest.raises(DomainValidationError, match="does not exist"):
+        case_svc.update_fact(
+            case_id=agg_a.case_id,
+            principal=app_a,
+            expected_revision=agg_a.case_revision,
+            update=FactUpdateInput(
+                fact_key="annual_turnover_inr",
+                value="4200000.00",
+                source_evidence_ref=f"doc:{doc_a.document_id}",
+                source_type="document",
+                confirmation_status=ConfirmationStatus.CONFIRMED,
+                verification_status=FactVerificationStatus.EVIDENCE_SUPPORTED,
+            ),
+        )
+
+    # Cross-case storage_document_id cannot be linked during evidence registration
+    with pytest.raises(DomainValidationError, match="does not belong"):
+        case_svc.register_evidence(
+            case_id=agg_b.case_id,
+            principal=app_b,
+            expected_revision=agg_b.case_revision,
+            evidence_type="synthetic_turnover_ledger",
+            title="Forged cross-case doc",
+            evidence_id="ev-forged-b",
+            storage_document_id=doc_a.document_id,
+        )
+
+    # Established doc:<evidence_id> resolves storage_document_id into source_document_id
+    ev_a_id = agg_a.evidence_items[0].evidence_id
     agg_a = case_svc.update_fact(
         case_id=agg_a.case_id,
         principal=app_a,
@@ -598,7 +627,7 @@ async def test_docintel_composite_fk_rls_citations_atomic_invalidation_and_resta
         update=FactUpdateInput(
             fact_key="annual_turnover_inr",
             value="4200000.00",
-            source_evidence_ref=f"doc:{doc_a.document_id}",
+            source_evidence_ref=f"doc:{ev_a_id}",
             source_type="document",
             confirmation_status=ConfirmationStatus.CONFIRMED,
             verification_status=FactVerificationStatus.EVIDENCE_SUPPORTED,

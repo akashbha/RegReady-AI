@@ -304,3 +304,144 @@ def test_unauthenticated_case_requests_fail_closed(client: TestClient) -> None:
         ).status_code
         == 503
     )
+
+
+def test_doc_evidence_contract_resolution_and_cross_case_rejection() -> None:
+    import uuid
+
+    from app.core.exceptions import DomainValidationError
+    from app.core.security import AuthPrincipal, UserRole
+    from app.modules.business_context import (
+        ConfirmationStatus,
+        FactUpdateInput,
+        FactVerificationStatus,
+    )
+    from app.repositories import CaseDocumentRecord, InMemoryDevCaseRepository
+    from app.services import DeterministicCaseService
+
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        synthetic_fixtures_enabled=True,
+        organizer_journey_confirmed=False,
+        allow_synthetic_rules=True,
+        dev_repository_mode="memory",
+    )
+    repo = InMemoryDevCaseRepository()
+    svc = DeterministicCaseService(repo=repo, settings=settings)
+    p_a = AuthPrincipal(user_id=str(uuid.uuid4()), role=UserRole.MSME_APPLICANT)
+    p_b = AuthPrincipal(user_id=str(uuid.uuid4()), role=UserRole.MSME_APPLICANT)
+
+    case_a = svc.create_case(principal=p_a, business_name="Case A Co")
+    case_b = svc.create_case(principal=p_b, business_name="Case B Co")
+    doc_a = CaseDocumentRecord(
+        document_id=str(uuid.uuid4()),
+        case_id=case_a.case_id,
+        uploaded_by=p_a.user_id,
+        document_type="synthetic_turnover_ledger",
+        original_filename="a.pdf",
+        mime_type="application/pdf",
+        file_size_bytes=512,
+        storage_bucket="msme-documents",
+        storage_object_path=f"{p_a.user_id}/{case_a.case_id}/a.pdf",
+        sha256_hash="a" * 64,
+        intake_status="extracted",
+    )
+    doc_b = CaseDocumentRecord(
+        document_id=str(uuid.uuid4()),
+        case_id=case_b.case_id,
+        uploaded_by=p_b.user_id,
+        document_type="synthetic_turnover_ledger",
+        original_filename="b.pdf",
+        mime_type="application/pdf",
+        file_size_bytes=512,
+        storage_bucket="msme-documents",
+        storage_object_path=f"{p_b.user_id}/{case_b.case_id}/b.pdf",
+        sha256_hash="b" * 64,
+        intake_status="extracted",
+    )
+    case_a.documents.append(doc_a)
+    case_a.case_revision += 1
+    case_a = repo.save_case_with_revision_check(
+        case_a, expected_revision=case_a.case_revision - 1, principal=p_a
+    )
+    case_b.documents.append(doc_b)
+    case_b.case_revision += 1
+    repo.save_case_with_revision_check(
+        case_b, expected_revision=case_b.case_revision - 1, principal=p_b
+    )
+
+    # Cross-case or nonexistent storage_document_id cannot be registered
+    with pytest.raises(DomainValidationError) as exc_cross:
+        svc.register_evidence(
+            case_id=case_a.case_id,
+            principal=p_a,
+            expected_revision=case_a.case_revision,
+            evidence_type="synthetic_turnover_ledger",
+            title="Cross-case attempt",
+            evidence_id="ev-cross-1",
+            storage_document_id=doc_b.document_id,
+        )
+    assert exc_cross.value.code == "cross_case_or_missing_document_reference"
+
+    # Register valid Case A evidence linking doc_a under custom logical evidence_id
+    case_a = svc.register_evidence(
+        case_id=case_a.case_id,
+        principal=p_a,
+        expected_revision=case_a.case_revision,
+        evidence_type="synthetic_turnover_ledger",
+        title="Case A Ledger",
+        evidence_id="ev-turnover-1",
+        storage_document_id=doc_a.document_id,
+    )
+
+    # Raw doc:<document_id> bypassing evidence_id contract is rejected
+    with pytest.raises(DomainValidationError) as exc_raw:
+        svc.update_fact(
+            case_id=case_a.case_id,
+            principal=p_a,
+            expected_revision=case_a.case_revision,
+            update=FactUpdateInput(
+                fact_key="annual_turnover_inr",
+                value="4200000.00",
+                source_evidence_ref=f"doc:{doc_a.document_id}",
+                source_type="document",
+                verification_status=FactVerificationStatus.EVIDENCE_SUPPORTED,
+            ),
+        )
+    assert exc_raw.value.code == "missing_evidence_reference"
+
+    # Authority boundary: user confirmation cannot masquerade as evidence_supported
+    with pytest.raises(DomainValidationError):
+        svc.update_fact(
+            case_id=case_a.case_id,
+            principal=p_a,
+            expected_revision=case_a.case_revision,
+            update=FactUpdateInput(
+                fact_key="annual_turnover_inr",
+                value="4200000.00",
+                source_evidence_ref="turn:1",
+                source_type="user_edit",
+                confirmation_status=ConfirmationStatus.CONFIRMED,
+                verification_status=FactVerificationStatus.EVIDENCE_SUPPORTED,
+            ),
+        )
+
+    # Valid doc:<evidence_id> resolves storage_document_id into source_document_id cleanly
+    case_a = svc.update_fact(
+        case_id=case_a.case_id,
+        principal=p_a,
+        expected_revision=case_a.case_revision,
+        update=FactUpdateInput(
+            fact_key="annual_turnover_inr",
+            value="4200000.00",
+            source_evidence_ref="doc:ev-turnover-1",
+            source_type="document",
+            confirmation_status=ConfirmationStatus.CONFIRMED,
+            verification_status=FactVerificationStatus.EVIDENCE_SUPPORTED,
+        ),
+    )
+    ver = case_a.facts["annual_turnover_inr"].current_version()
+    assert ver is not None
+    assert ver.source_evidence_ref == "doc:ev-turnover-1"
+    assert ver.source_document_id == doc_a.document_id

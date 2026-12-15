@@ -919,11 +919,18 @@ class KnowledgeDocService:
         if aggregate.case_revision != req.expected_revision:
             raise RevisionConflictError(req.expected_revision, aggregate.case_revision)
 
-        doc = next((d for d in aggregate.documents if d.document_id == ext.document_id), None)
+        doc = next(
+            (
+                d
+                for d in aggregate.documents
+                if d.document_id == ext.document_id and d.case_id == case_id
+            ),
+            None,
+        )
         manifest = self._case_service._active_manifest()
         target_lang = req.language_code or aggregate.preferred_language
 
-        # Ensure documentary EvidenceSubmissionRecord uses doc.document_id so 'doc:<id>' resolves
+        # Ensure documentary EvidenceSubmissionRecord uses owned document ID cleanly
         existing_ev = next(
             (ev for ev in aggregate.evidence_items if ev.evidence_id == ext.document_id),
             None,
@@ -933,7 +940,21 @@ class KnowledgeDocService:
             if req.action == "accept_document_facts"
             else ("conflicting" if req.action == "flag_conflict" else "rejected")
         )
+        if req.action in {"accept_document_facts", "flag_conflict"} and doc is None:
+            raise DomainValidationError(
+                f"Extraction document '{ext.document_id}' does not belong to case '{case_id}'.",
+                code="cross_case_or_missing_document_reference",
+            )
         if existing_ev is not None:
+            if (
+                existing_ev.storage_document_id is not None
+                and doc is not None
+                and existing_ev.storage_document_id != doc.document_id
+            ):
+                raise DomainValidationError(
+                    f"Evidence record '{existing_ev.evidence_id}' links to mismatched document.",
+                    code="cross_case_or_missing_document_reference",
+                )
             existing_ev.status = ev_status
             if not existing_ev.storage_document_id and doc is not None:
                 existing_ev.storage_document_id = doc.document_id
@@ -945,7 +966,7 @@ class KnowledgeDocService:
                     evidence_type=ext.document_type,
                     title=doc.original_filename if doc else ext.document_type,
                     status=ev_status,
-                    storage_document_id=doc.document_id if doc else ext.document_id,
+                    storage_document_id=doc.document_id if doc else None,
                 )
             )
 
@@ -987,6 +1008,7 @@ class KnowledgeDocService:
                     record_as_conflict_if_different=(
                         is_conflict_field and not req.override_conflicting_fields
                     ),
+                    resolved_source_document_id=doc.document_id if doc else None,
                 )
                 aggregate.facts[schema.fact_key] = updated_rec
                 changed_any_fact = True
@@ -1016,6 +1038,7 @@ class KnowledgeDocService:
                         correction_reason=req.resolution_notes or d.description,
                     ),
                     record_as_conflict_if_different=True,
+                    resolved_source_document_id=doc.document_id if doc else None,
                 )
                 aggregate.facts[schema.fact_key] = updated_rec
                 changed_any_fact = True
