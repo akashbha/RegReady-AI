@@ -187,7 +187,7 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     rt_conn = open_tls_connection(settings, use_app_runtime=True)
     try:
         with least_privilege_rls_transaction(
-            rt_conn, user_id=app_b.user_id, role=app_b.role.value
+            rt_conn, user_id=app_b.user_id, app_role=app_b.role.value
         ) as cur:
             cur.execute(
                 "SELECT count(*) AS cnt FROM public.workflow_checkpoints WHERE case_id = %s",
@@ -238,7 +238,7 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     try:
         with pytest.raises(psycopg.Error):
             with least_privilege_rls_transaction(
-                rt_conn2, user_id=app_a.user_id, role=app_a.role.value
+                rt_conn2, user_id=app_a.user_id, app_role=app_a.role.value
             ) as cur:
                 cur.execute(
                     "UPDATE public.readiness_packs SET artifact_sha256 = %s WHERE id = %s",
