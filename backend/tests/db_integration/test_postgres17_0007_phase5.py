@@ -284,14 +284,14 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
         )
 
     assert len(cur_case.packs) >= 1
-    assert cur_case.packs[-1].status.value == "invalidated"
+    assert cur_case.packs[-1].status == "invalidated"
     cur_case = svc.evaluate_case(
         case_id=cur_case.case_id,
         principal=app_a,
         expected_revision=cur_case.case_revision,
     )
     latest_pack = cur_case.packs[-1]
-    assert latest_pack.status.value == "current"
+    assert latest_pack.status == "current"
     storage = _InMemoryPrivateStorage()
     agg_pdf, pack_pdf, meta = svc.generate_readiness_pdf(
         case_id=cur_case.case_id,
