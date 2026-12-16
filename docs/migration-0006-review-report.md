@@ -70,10 +70,9 @@ To upgrade `DATABASE_URL` and `APP_DATABASE_URL` from `sslmode=require` to `sslm
   - `cd frontend; npx playwright test`: **`20 passed in 41.1s`** (`Desktop Chrome` + `Pixel 7` mobile; also **passed** in `frontend-verify`).
   - `docker compose config -q`: **Exit code `0`**.
   - `cd backend; .\.venv\Scripts\python scripts\db_migrate.py --apply` & post-apply `--dry-run`: **Applied cleanly & verified** against remote `PostgreSQL 17.12` on port `5432` (`0001`–`0006` all `already_applied`; `25` public tables with `rowsecurity = true`, `63` public RLS policies, `0` public `storage.objects` policies, `regready_app_runtime` `NOBYPASSRLS`).
-  - `cd backend; .\.venv\Scripts\pytest tests/live -v -s`: **`10 passed, 2 failed` in `132.95s`** (`4/4` `test_live_providers.py`, `2/2` `test_live_rag_and_docintel.py`, `2/2` `test_stage_a_storage_live.py`, `2/4` `test_stage_a_supabase_persistence.py` passed; `2` `ES256` JWT decode tests failed `401` due to `-5h30m` Windows host UTC clock skew causing `PyJWT` `ImmatureSignatureError` on `iat`).
+  - `cd backend; .\.venv\Scripts\pytest tests/live -v -s`: **`12 passed` in `254.39s`** (`4/4` `test_live_providers.py`, `2/2` `test_live_rag_and_docintel.py`, `2/2` `test_stage_a_storage_live.py`, and `4/4` `test_stage_a_supabase_persistence.py` including `ES256` JWT validation and real FastAPI restart survival).
 - **Remaining Limitations**:
   - Remote `SUPABASE_PG_SSLROOTCERT` (`prod-ca-2021.crt`) is not provisioned locally on Windows, so remote Supabase connections use `sslmode=require` encryption (`sslmode=verify-full` verified against the CI PG17 TLS container).
-  - Windows host UTC clock offset (`-5h30m` vs Supabase Auth UTC) prevented the two local `ES256` live-token HTTP tests from validating `iat` locally (both `ES256` & restart survival remain verified in PG17 CI `#13`).
 
 ---
 
