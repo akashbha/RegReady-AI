@@ -40,7 +40,7 @@
 | **Docker Compose Validation** | `cd d:\EY-Hackathon; docker compose config -q` | **Passed (`exit 0`)** |
 | **Live Remote Suite (`0006` + Sarvam + Gemini)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests/live -v` | **`12 passed` in `158.80s` (`0:02:38`)** |
 | **Remote Read-Only Migration Dry-Run** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run` | **`0001`–`0006` `already_applied` (untouched), `0007` `pending` (`SHA-256: c9415c13c6e78d664d1f3c442e736802e32cff9380e113827cc9845dfbece32c`)** |
-| **Isolated PostgreSQL 17 + `pgvector` CI (`0007`)** | `.github/workflows/ci.yml` (`postgres-17-migration-verify`, `test_postgres17_0007_phase5.py`) | Configured to run on push to `origin/main` (tests fresh `0001..0007`, upgrade `0001..0005 -> seed -> 0006 -> 0007`, `workflow_checkpoints` RLS & restart survival, and `artifact_sha256` immutability trigger). |
+| **Isolated PostgreSQL 17 + `pgvector` CI (`0007`)** | GitHub Actions `#19` [`49856608617`](https://github.com/akashbha/RegReady-AI/actions/runs/49856608617) (`8c9b22b1`) | **All 3 CI Jobs Passed (`backend-verify`, `frontend-verify`, `postgres-17-migration-verify`)**: Fresh `0001..0007` and Upgrade `0001..0005 -> seed -> 0006 -> 0007` under `sslmode=verify-full`; PG17 runtime integration tests **`4 passed in 3.88s`** (incl. `workflow_checkpoints` RLS & restart survival and `artifact_sha256` overwrite trigger rejection). |
 
 ---
 
