@@ -511,20 +511,22 @@ async def download_case_readiness_pdf(
     principal: PrincipalDep,
     service: CaseServiceDep,
     storage: StorageDep,
+    historical: bool = False,
 ) -> Response:
-    """Authenticated backend download proxy for watermarked readiness PDF artifacts."""
-    pack, data = service.download_readiness_pdf(
+    """Authorized download proxy; refuses invalidated packs unless historical=true."""
+    pack, data, filename = service.download_readiness_pdf(
         case_id=case_id,
         pack_id=pack_id,
         principal=principal,
         storage=storage,
+        allow_historical=historical,
     )
-    filename = pack.artifact.filename if pack.artifact else f"regready-{pack.pack_id[:8]}.pdf"
     return Response(
         content=data.content,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-RegReady-Pack-Status": pack.status,
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },

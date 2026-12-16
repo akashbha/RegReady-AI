@@ -24,9 +24,26 @@ from app.adapters.providers import get_llm_adapter, get_speech_adapter, get_stor
 from app.adapters.speech_adapter import SarvamSpeechAdapter
 from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl, StoredObjectData
 from app.core.config import Settings, get_settings
+from app.core.exceptions import UnauthorizedActionError
+from app.core.security import AuthPrincipal, UserRole
 from app.main import create_app
-from app.modules.synthetic_journey import SYNTHETIC_DEMO_SCENARIOS
-from app.repositories import reset_dev_memory_repository
+from app.modules.knowledge_engine import (
+    PermittedUseClass,
+    RegulatorySourceRecord,
+    SourceEnvironmentClass,
+    SourceReviewStatus,
+    build_synthetic_regulatory_pdf_bytes,
+    chunk_regulatory_document,
+    compute_sha256_hex,
+    parse_pdf_document,
+)
+from app.modules.synthetic_journey import SYNTHETIC_DEMO_SCENARIOS, build_synthetic_rule_manifest
+from app.repositories import CaseRepository, reset_dev_memory_repository
+from app.repositories.knowledge_repo import (
+    get_knowledge_repository,
+    reset_dev_memory_knowledge_repository,
+    seed_synthetic_knowledge_if_empty,
+)
 
 
 def _wav_bytes(duration_seconds: float = 0.6) -> bytes:
@@ -183,6 +200,9 @@ def _create_phase5_app(
         return httpx.Response(404)
 
     def llm_handler(request: httpx.Request) -> httpx.Response:
+        if "batchEmbedContents" in request.url.path:
+            unit = [1.0 / math.sqrt(1536)] * 1536
+            return httpx.Response(200, json={"embeddings": [{"values": unit}]})
         if state.llm_fail_next:
             state.llm_fail_next = False
             return httpx.Response(503, text="Gemini 503 temporary overload")
@@ -209,6 +229,7 @@ def phase5_env() -> Generator[
     tuple[TestClient, str, _ScenarioState, _MemoryStorage, Settings], None, None
 ]:
     reset_dev_memory_repository()
+    reset_dev_memory_knowledge_repository()
     signing_key = secrets.token_urlsafe(32)
     settings = _make_settings(signing_key)
     state = _ScenarioState()
@@ -216,6 +237,7 @@ def phase5_env() -> Generator[
     with _create_phase5_app(settings, state, storage) as tc:
         yield tc, signing_key, state, storage, settings
     reset_dev_memory_repository()
+    reset_dev_memory_knowledge_repository()
 
 
 def test_langgraph_voice_interrupt_resume_reload_and_idempotency(
@@ -312,6 +334,7 @@ def test_langgraph_voice_interrupt_resume_reload_and_idempotency(
             "expected_revision": str(rev),
             "language_code": "en-IN",
             "idempotency_key": "wf-turn-1",
+            "synthesize_reply": "true",
         },
         headers=hdrs,
     )
@@ -672,8 +695,46 @@ def test_real_pdf_generation_watermarks_multilingual_variants_and_invalidation(
     )
     assert chg.status_code == 200
     packs_after = chg.json()["packs"]
-    assert packs_after[0]["status"] == "invalidated"
+    inv_pack = next(p for p in packs_after if p["pack_id"] == pack_ready["pack_id"])
+    inv_pack_id = inv_pack["pack_id"]
+    assert inv_pack["status"] == "invalidated"
     assert packs_after[-1]["status"] == "current"
+
+    # Historical PDF safety: download / regenerate / signed URL on invalidated pack MUST fail
+    inv_dl = tc.get(
+        f"/api/v1/cases/{cid}/readiness/{inv_pack_id}/pdf/download",
+        headers=hdr_a,
+    )
+    assert inv_dl.status_code == 422
+    assert (
+        tc.post(
+            f"/api/v1/cases/{cid}/readiness/{inv_pack_id}/pdf",
+            json={"language_code": "en-IN"},
+            headers=hdr_a,
+        ).status_code
+        == 422
+    )
+    assert (
+        tc.post(
+            f"/api/v1/cases/{cid}/readiness/{inv_pack_id}/pdf/download-url",
+            json={"expires_in_seconds": 30},
+            headers=hdr_a,
+        ).status_code
+        == 422
+    )
+
+    # Explicit ?historical=true returns freshly stamped historical/invalidated rendition cleanly
+    hist_dl = tc.get(
+        f"/api/v1/cases/{cid}/readiness/{inv_pack_id}/pdf/download?historical=true",
+        headers=hdr_a,
+    )
+    assert hist_dl.status_code == 200
+    assert hist_dl.headers["x-regready-pack-status"] == "invalidated"
+    hist_doc = fitz.open(stream=hist_dl.content, filetype="pdf")
+    hist_text = "".join(p.get_text("text") for p in hist_doc)
+    hist_doc.close()
+    assert "HISTORICAL / INVALIDATED" in hist_text
+    assert "SYNTHETIC PROTOTYPE" in hist_text
 
     # Generate PDF for new current pack in Hindi & verify clean rendering
     gen_hi = tc.post(
@@ -745,3 +806,199 @@ def test_all_ten_synthetic_scenarios_produce_valid_evidence_graph_and_packs(
             assert edge["from_id"] in node_ids or edge["from_id"]
             assert edge["to_id"] in node_ids or edge["to_id"]
         assert len(payload["packs"]) >= 1
+
+
+def test_voice_turn_audio_sha256_idempotency_conflict_409(
+    phase5_env: tuple[TestClient, str, _ScenarioState, _MemoryStorage, Settings],
+) -> None:
+    tc, key, state, _, _ = phase5_env
+    hdrs = {"Authorization": f"Bearer {_make_token(key, 'audio-sha-user')}"}
+    created = tc.post(
+        "/api/v1/cases",
+        json={"business_name": "Kochi Coir Works", "preferred_language": "en-IN"},
+        headers=hdrs,
+    ).json()
+    cid = created["case_id"]
+    rev = created["case_revision"]
+
+    wav_a = _wav_bytes(0.6)
+    wav_b = _wav_bytes(0.8)  # Distinct bytes with same filename & key -> 409
+    assert hashlib.sha256(wav_a).hexdigest() != hashlib.sha256(wav_b).hexdigest()
+
+    state.stt_transcripts.append("We operate in manufacturing.")
+    state.llm_responses.append(
+        _gemini_payload(
+            candidates=[
+                {
+                    "field_id": "enterprise_sector",
+                    "raw_extracted_value": "manufacturing",
+                    "normalized_value_hint": "manufacturing",
+                    "value_type": "enum",
+                    "currency": None,
+                    "units": None,
+                    "transcript_evidence_span": "manufacturing",
+                    "is_correction": False,
+                    "correction_target": None,
+                    "is_negation": False,
+                    "is_approximate_or_ambiguous": False,
+                    "clarification_reason": None,
+                }
+            ]
+        )
+    )
+    first = tc.post(
+        f"/api/v1/cases/{cid}/workflow/turn",
+        files={"audio": ("same_name.wav", wav_a, "audio/wav")},
+        data={"expected_revision": str(rev), "language_code": "en-IN", "idempotency_key": "aud-1"},
+        headers=hdrs,
+    )
+    assert first.status_code == 200
+
+    # Identical audio replay succeeds without duplicate side effects
+    replay = tc.post(
+        f"/api/v1/cases/{cid}/workflow/turn",
+        files={"audio": ("same_name.wav", wav_a, "audio/wav")},
+        data={"expected_revision": str(rev), "language_code": "en-IN", "idempotency_key": "aud-1"},
+        headers=hdrs,
+    )
+    assert replay.status_code == 200
+    assert replay.json()["intent"] == "replayed_turn"
+
+    # Different audio bytes reusing same key & filename MUST return 409 Conflict
+    diff_audio = tc.post(
+        f"/api/v1/cases/{cid}/workflow/turn",
+        files={"audio": ("same_name.wav", wav_b, "audio/wav")},
+        data={"expected_revision": str(rev), "language_code": "en-IN", "idempotency_key": "aud-1"},
+        headers=hdrs,
+    )
+    assert diff_audio.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_source_grounded_orchestration_citation_guard_and_missing_source_abstention(
+    phase5_env: tuple[TestClient, str, _ScenarioState, _MemoryStorage, Settings],
+) -> None:
+    tc, key, _, _, settings = phase5_env
+    uid = "rag-orch-user-1"
+    hdrs = {"Authorization": f"Bearer {_make_token(key, uid)}"}
+
+    # Build a complete case ready in deterministic rules EXCEPT SourceVault has NO sources yet
+    case_data = tc.post(
+        "/api/v1/synthetic/scenarios/SCN-01-NORMAL-PATHWAY/instantiate",
+        json={"apply_follow_up": True},
+        headers=hdrs,
+    ).json()
+    cid = case_data["case_id"]
+    rev = case_data["case_revision"]
+    assert case_data["packs"][-1]["readiness_outcome"] == "ready_for_mock_preparation"
+
+    # Part A: Running LangGraph turn with EMPTY SourceVault -> abstains & blocks mock readiness!
+    missing_src_turn = tc.post(
+        f"/api/v1/cases/{cid}/workflow/text-turn",
+        json={
+            "expected_revision": rev,
+            "text": "Check readiness sources.",
+            "language_code": "en-IN",
+        },
+        headers=hdrs,
+    )
+    assert missing_src_turn.status_code == 200
+    pack_ungrounded = missing_src_turn.json()["case"]["packs"][-1]
+    assert pack_ungrounded["cited_sources"] == []
+    assert pack_ungrounded["is_complete_mock_package"] is False
+    assert pack_ungrounded["readiness_outcome"] == "needs_clarification"
+
+    # Part B: Seed active SYNTHETIC-MSME-REG-2026 PDF + inject an UNAPPROVED DRAFT source
+    k_repo = get_knowledge_repository(settings)
+    manifest = build_synthetic_rule_manifest()
+    await seed_synthetic_knowledge_if_empty(k_repo, manifest=manifest)  # type: ignore[arg-type]
+
+    draft_src = RegulatorySourceRecord(
+        source_code="UNAPPROVED-DRAFT-99",
+        title="Unapproved Draft Clause Fixture",
+        issuing_authority="Unreviewed",
+        document_type="synthetic_fixture",
+        version_label="9.9.9-draft",
+        checksum_sha256=compute_sha256_hex(b"unapproved-draft"),
+        permitted_use=PermittedUseClass.SYNTHETIC_DEV,
+        review_status=SourceReviewStatus.DRAFT,
+        journey_code="SYNTHETIC-MSME-REG-2026",
+        environment_classification=SourceEnvironmentClass.SYNTHETIC_DEV,
+        is_synthetic=True,
+        created_by=uid,
+    )
+    parsed = await parse_pdf_document(build_synthetic_regulatory_pdf_bytes())
+    draft_chunks = chunk_regulatory_document(pages=parsed.pages, source=draft_src)
+    k_repo.save_source(
+        draft_src,
+        chunks=draft_chunks,
+        principal=AuthPrincipal(
+            user_id="00000000-0000-4000-8000-000000000001",
+            role=UserRole.ADMIN,
+        ),
+    )
+
+    grounded_turn = tc.post(
+        f"/api/v1/cases/{cid}/workflow/text-turn",
+        json={
+            "expected_revision": missing_src_turn.json()["case"]["case_revision"],
+            "text": "Verify clause SYN-CL-01 and SYN-CL-02 citations.",
+            "language_code": "en-IN",
+        },
+        headers=hdrs,
+    )
+    assert grounded_turn.status_code == 200
+    pack_grounded = grounded_turn.json()["case"]["packs"][-1]
+    assert len(pack_grounded["cited_sources"]) >= 1
+    assert all(c["source_version"] == "1.0.0-synthetic" for c in pack_grounded["cited_sources"])
+    assert not any(
+        c["source_code"] == "UNAPPROVED-DRAFT-99" for c in pack_grounded["cited_sources"]
+    )
+    assert pack_grounded["readiness_outcome"] == "ready_for_mock_preparation"
+    assert pack_grounded["is_complete_mock_package"] is True
+
+
+def test_cross_case_and_wrong_bucket_artifact_path_rejected_on_download_and_signed_url(
+    phase5_env: tuple[TestClient, str, _ScenarioState, _MemoryStorage, Settings],
+) -> None:
+    from app.repositories import get_case_repository
+    from app.services import DeterministicCaseService
+
+    tc, key, _, storage, settings = phase5_env
+    uid = "11111111-1111-4111-8111-111111111111"
+    hdrs = {"Authorization": f"Bearer {_make_token(key, uid)}"}
+    case_data = tc.post(
+        "/api/v1/synthetic/scenarios/SCN-01-NORMAL-PATHWAY/instantiate",
+        json={"apply_follow_up": True},
+        headers=hdrs,
+    ).json()
+    cid = case_data["case_id"]
+    pid = case_data["packs"][-1]["pack_id"]
+    assert tc.post(f"/api/v1/cases/{cid}/readiness/{pid}/pdf", headers=hdrs).status_code == 200
+
+    # Simulate tampered cross-case storage path on stored pack artifact
+    repo: CaseRepository = get_case_repository(settings)
+    pr = AuthPrincipal(user_id=uid, role=UserRole.MSME_APPLICANT)
+    agg = repo.get_case(cid, principal=pr)
+    assert agg.packs[-1].artifact is not None
+    agg.packs[-1].artifact.storage_object_path = (
+        f"33333333-3333-4333-8333-333333333333/{cid}/{pid}/evil.pdf"
+    )
+    repo.save_case_with_revision_check(agg, expected_revision=agg.case_revision, principal=pr)
+
+    svc = DeterministicCaseService(repo=repo, settings=settings)
+    with pytest.raises(UnauthorizedActionError):
+        svc.download_readiness_pdf(case_id=cid, pack_id=pid, principal=pr, storage=storage)
+    with pytest.raises(UnauthorizedActionError):
+        svc.issue_readiness_pdf_signed_url(case_id=cid, pack_id=pid, principal=pr, storage=storage)
+
+    # Also reject wrong bucket on artifact
+    agg2 = repo.get_case(cid, principal=pr)
+    assert agg2.packs[-1].artifact is not None
+    agg2.packs[-1].artifact.storage_object_path = f"{uid}/{cid}/{pid}/ok.pdf"
+    agg2.packs[-1].artifact.storage_bucket = "public-wrong-bucket"
+    repo.save_case_with_revision_check(agg2, expected_revision=agg2.case_revision, principal=pr)
+    with pytest.raises(UnauthorizedActionError):
+        svc.download_readiness_pdf(case_id=cid, pack_id=pid, principal=pr, storage=storage)
+    with pytest.raises(UnauthorizedActionError):
+        svc.issue_readiness_pdf_signed_url(case_id=cid, pack_id=pid, principal=pr, storage=storage)

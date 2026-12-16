@@ -129,12 +129,17 @@ def test_phase5_migration_0007_adds_checkpoints_pdf_artifacts_and_triggers() -> 
         "TO regready_app_runtime" in p5_sql
     )
     assert "trg_workflow_checkpoints_updated_at" in p5_sql
+    assert "chk_workflow_checkpoints_thread_matches_case" in p5_sql
+    assert "enforce_workflow_checkpoint_integrity()" in p5_sql
+    assert "trg_workflow_checkpoints_integrity" in p5_sql
     assert "ADD COLUMN IF NOT EXISTS artifact_storage_bucket text" in p5_sql
     assert "ADD COLUMN IF NOT EXISTS artifact_sha256 text" in p5_sql
     assert "chk_readiness_packs_artifact_sha256" in p5_sql
     assert "chk_readiness_packs_artifact_bucket" in p5_sql
     assert "chk_readiness_packs_artifact_completeness" in p5_sql
+    assert "artifact_language IS NULL" in p5_sql
     assert "protect_readiness_pack_artifact_invalidation()" in p5_sql
+    assert "NEW.artifact_storage_path IS DISTINCT FROM OLD.artifact_storage_path" in p5_sql
     assert "trg_readiness_packs_protect_artifacts" in p5_sql
     # Never weaken audit or historical immutability
     assert "DELETE FROM" not in p5_sql

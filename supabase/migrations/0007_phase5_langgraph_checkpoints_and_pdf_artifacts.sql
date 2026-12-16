@@ -37,8 +37,45 @@ CREATE TABLE IF NOT EXISTS public.workflow_checkpoints (
     writes_json jsonb NOT NULL DEFAULT '[]'::jsonb,
     created_at timestamptz NOT NULL DEFAULT timezone('utc', now()),
     updated_at timestamptz NOT NULL DEFAULT timezone('utc', now()),
-    UNIQUE (thread_id, checkpoint_ns, checkpoint_id)
+    UNIQUE (thread_id, checkpoint_ns, checkpoint_id),
+    CONSTRAINT chk_workflow_checkpoints_thread_matches_case CHECK (thread_id = case_id::text)
 );
+
+CREATE OR REPLACE FUNCTION public.enforce_workflow_checkpoint_integrity()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.business_cases bc
+        WHERE bc.id = NEW.case_id
+          AND bc.owner_user_id = NEW.owner_user_id
+    ) THEN
+        RAISE EXCEPTION 'Workflow checkpoint owner_user_id must match business_cases.owner_user_id';
+    END IF;
+
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.thread_id IS DISTINCT FROM OLD.thread_id
+           OR NEW.checkpoint_ns IS DISTINCT FROM OLD.checkpoint_ns
+           OR NEW.checkpoint_id IS DISTINCT FROM OLD.checkpoint_id
+           OR NEW.case_id IS DISTINCT FROM OLD.case_id
+           OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id THEN
+            RAISE EXCEPTION 'Workflow checkpoint identity fields cannot be reassigned';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_workflow_checkpoints_integrity ON public.workflow_checkpoints;
+CREATE TRIGGER trg_workflow_checkpoints_integrity
+BEFORE INSERT OR UPDATE ON public.workflow_checkpoints
+FOR EACH ROW EXECUTE FUNCTION public.enforce_workflow_checkpoint_integrity();
+
+REVOKE ALL ON FUNCTION public.enforce_workflow_checkpoint_integrity() FROM PUBLIC;
 
 CREATE INDEX IF NOT EXISTS idx_workflow_checkpoints_case_latest
     ON public.workflow_checkpoints (case_id, created_at DESC);
@@ -120,20 +157,32 @@ ALTER TABLE public.readiness_packs
     DROP CONSTRAINT IF EXISTS chk_readiness_packs_artifact_completeness,
     ADD CONSTRAINT chk_readiness_packs_artifact_completeness CHECK (
         (
-            artifact_storage_path IS NULL
+            artifact_storage_bucket IS NULL
+            AND artifact_storage_path IS NULL
+            AND artifact_filename IS NULL
+            AND artifact_mime_type IS NULL
             AND artifact_sha256 IS NULL
             AND artifact_size_bytes IS NULL
+            AND artifact_generated_at IS NULL
+            AND artifact_case_revision IS NULL
+            AND artifact_language IS NULL
         )
         OR (
             artifact_storage_bucket = 'readiness-artifacts'
             AND artifact_storage_path IS NOT NULL
-            AND btrim(artifact_storage_path) <> ''
+            AND artifact_storage_path ~ '^[^/]+/[^/]+/[^/]+/[^/]+\.pdf$'
             AND artifact_filename IS NOT NULL
+            AND btrim(artifact_filename) <> ''
             AND artifact_mime_type = 'application/pdf'
             AND artifact_sha256 IS NOT NULL
+            AND artifact_sha256 ~ '^[a-f0-9]{64}$'
             AND artifact_size_bytes IS NOT NULL
+            AND artifact_size_bytes > 0
             AND artifact_generated_at IS NOT NULL
             AND artifact_case_revision IS NOT NULL
+            AND artifact_case_revision >= 0
+            AND artifact_language IS NOT NULL
+            AND btrim(artifact_language) <> ''
         )
     );
 
@@ -147,9 +196,27 @@ BEGIN
         IF OLD.status = 'invalidated' AND NEW.status <> 'invalidated' THEN
             RAISE EXCEPTION 'Invalidated readiness packs cannot be restored as current';
         END IF;
-        IF OLD.artifact_sha256 IS NOT NULL
-           AND NEW.artifact_sha256 IS DISTINCT FROM OLD.artifact_sha256 THEN
-            RAISE EXCEPTION 'Existing readiness PDF artifact SHA-256 cannot be overwritten; generate a new pack version';
+        IF OLD.status = 'invalidated'
+           AND OLD.artifact_sha256 IS NULL
+           AND NEW.artifact_sha256 IS NOT NULL THEN
+            RAISE EXCEPTION 'Cannot attach a new current PDF artifact to an invalidated readiness pack';
+        END IF;
+        IF OLD.artifact_sha256 IS NOT NULL THEN
+            IF NEW.case_id IS DISTINCT FROM OLD.case_id
+               OR NEW.pack_type IS DISTINCT FROM OLD.pack_type
+               OR NEW.version_no IS DISTINCT FROM OLD.version_no
+               OR NEW.case_revision IS DISTINCT FROM OLD.case_revision
+               OR NEW.artifact_storage_bucket IS DISTINCT FROM OLD.artifact_storage_bucket
+               OR NEW.artifact_storage_path IS DISTINCT FROM OLD.artifact_storage_path
+               OR NEW.artifact_filename IS DISTINCT FROM OLD.artifact_filename
+               OR NEW.artifact_mime_type IS DISTINCT FROM OLD.artifact_mime_type
+               OR NEW.artifact_sha256 IS DISTINCT FROM OLD.artifact_sha256
+               OR NEW.artifact_size_bytes IS DISTINCT FROM OLD.artifact_size_bytes
+               OR NEW.artifact_generated_at IS DISTINCT FROM OLD.artifact_generated_at
+               OR NEW.artifact_case_revision IS DISTINCT FROM OLD.artifact_case_revision
+               OR NEW.artifact_language IS DISTINCT FROM OLD.artifact_language THEN
+                RAISE EXCEPTION 'Existing readiness PDF artifact SHA-256 and identity metadata cannot be overwritten; generate a new pack version';
+            END IF;
         END IF;
     END IF;
     RETURN NEW;

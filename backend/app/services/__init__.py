@@ -999,6 +999,27 @@ class DeterministicCaseService:
             )
         return aggregate, pack
 
+    def _validate_readiness_artifact_location(
+        self,
+        aggregate: BusinessCaseAggregate,
+        pack: StructuredDecisionPack,
+    ) -> ReadinessPdfArtifactMeta:
+        if pack.artifact is None:
+            raise NotFoundDomainError(
+                f"No PDF artifact has been generated yet for readiness pack '{pack.pack_id}'."
+            )
+        if pack.artifact.storage_bucket != self._settings.supabase_storage_packs_bucket:
+            raise UnauthorizedActionError("Readiness artifact bucket violates storage isolation.")
+        expected_prefix = (
+            f"{_canonical_uuid_segment(aggregate.owner_user_id)}/"
+            f"{_canonical_uuid_segment(aggregate.case_id)}/"
+            f"{_canonical_uuid_segment(pack.pack_id)}/"
+        )
+        raw_path = pack.artifact.storage_object_path
+        if ".." in raw_path or not raw_path.startswith(expected_prefix):
+            raise UnauthorizedActionError("Readiness artifact path violates case isolation.")
+        return pack.artifact
+
     def generate_readiness_pdf(
         self,
         *,
@@ -1015,16 +1036,26 @@ class DeterministicCaseService:
             principal=principal,
             write=True,
         )
+        if pack.status == "invalidated":
+            raise DomainValidationError(
+                "Cannot generate a current readiness PDF for an invalidated decision pack.",
+                code="invalidated_pack_pdf_forbidden",
+            )
         # Keep existing immutable artifact idempotently if already generated
         if pack.artifact is not None:
+            art = self._validate_readiness_artifact_location(aggregate, pack)
             stored = storage.download_object(
-                bucket=pack.artifact.storage_bucket,
-                object_path=pack.artifact.storage_object_path,
+                bucket=art.storage_bucket,
+                object_path=art.storage_object_path,
             )
-            if hashlib.sha256(stored.content).hexdigest() == pack.artifact.sha256_hash:
-                return aggregate, pack, pack.artifact
+            if hashlib.sha256(stored.content).hexdigest() != art.sha256_hash:
+                raise DomainValidationError(
+                    "Stored PDF artifact checksum failed integrity verification.",
+                    code="artifact_checksum_mismatch",
+                )
+            return aggregate, pack, art
 
-        if pack.status == "current" and pack.case_revision != aggregate.case_revision:
+        if pack.case_revision != aggregate.case_revision:
             raise RevisionConflictError(pack.case_revision, aggregate.case_revision)
 
         target_lang = language_code or aggregate.preferred_language
@@ -1106,35 +1137,47 @@ class DeterministicCaseService:
         pack_id: str,
         principal: AuthPrincipal,
         storage: PrivateDocumentStorage,
-    ) -> tuple[StructuredDecisionPack, StoredObjectData]:
-        """Authorized private artifact download verifying hash integrity at transfer time."""
+        allow_historical: bool = False,
+    ) -> tuple[StructuredDecisionPack, StoredObjectData, str]:
+        """Authorized download verifying integrity; blocks stale packs unless historical."""
         aggregate, pack = self._require_authorized_pack(
             case_id=case_id,
             pack_id=pack_id,
             principal=principal,
             write=False,
         )
-        if pack.artifact is None:
-            raise NotFoundDomainError(
-                f"No PDF artifact has been generated yet for readiness pack '{pack_id}'."
-            )
-        expected_prefix = (
-            f"{_canonical_uuid_segment(aggregate.owner_user_id)}/"
-            f"{_canonical_uuid_segment(aggregate.case_id)}/"
-            f"{_canonical_uuid_segment(pack.pack_id)}/"
-        )
-        if not pack.artifact.storage_object_path.startswith(expected_prefix):
-            raise UnauthorizedActionError("Readiness artifact path violates case isolation.")
+        art = self._validate_readiness_artifact_location(aggregate, pack)
         data = storage.download_object(
-            bucket=pack.artifact.storage_bucket,
-            object_path=pack.artifact.storage_object_path,
+            bucket=art.storage_bucket,
+            object_path=art.storage_object_path,
         )
-        if hashlib.sha256(data.content).hexdigest() != pack.artifact.sha256_hash:
+        if hashlib.sha256(data.content).hexdigest() != art.sha256_hash:
             raise DomainValidationError(
                 "Stored PDF artifact checksum failed integrity verification.",
                 code="artifact_checksum_mismatch",
             )
-        return pack, data
+        if pack.status == "invalidated":
+            if not allow_historical:
+                raise DomainValidationError(
+                    "Stored readiness PDF belongs to an invalidated pack and cannot be "
+                    "served as current. Request historical=true or use the current pack.",
+                    code="invalidated_artifact_download_refused",
+                )
+            historical_rendered = ReadinessPdfRenderer.render(
+                pack=pack,
+                case_code=aggregate.case_code,
+                business_name=aggregate.business_name,
+                language_code=art.language_code,
+            )
+            return (
+                pack,
+                StoredObjectData(
+                    content=historical_rendered.pdf_bytes,
+                    content_type="application/pdf",
+                ),
+                historical_rendered.filename,
+            )
+        return pack, data, art.filename
 
     def issue_readiness_pdf_signed_url(
         self,
@@ -1145,20 +1188,22 @@ class DeterministicCaseService:
         storage: PrivateDocumentStorage,
         expires_in_seconds: int = 30,
     ) -> SignedDownloadUrl:
-        """Issue short-lived signed download URL for readiness PDF after ACL check."""
+        """Issue short-lived signed URL for current validated readiness PDFs strictly."""
         aggregate, pack = self._require_authorized_pack(
             case_id=case_id,
             pack_id=pack_id,
             principal=principal,
             write=False,
         )
-        if pack.artifact is None:
-            raise NotFoundDomainError(
-                f"No PDF artifact has been generated yet for readiness pack '{pack_id}'."
+        art = self._validate_readiness_artifact_location(aggregate, pack)
+        if pack.status == "invalidated":
+            raise DomainValidationError(
+                "Cannot issue a direct signed download URL for an invalidated readiness PDF.",
+                code="invalidated_artifact_signed_url_forbidden",
             )
         return storage.create_signed_download_url(
-            bucket=pack.artifact.storage_bucket,
-            object_path=pack.artifact.storage_object_path,
+            bucket=art.storage_bucket,
+            object_path=art.storage_object_path,
             expires_in_seconds=expires_in_seconds,
         )
 

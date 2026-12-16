@@ -163,7 +163,7 @@ interface AppStateContextValue {
     packId: string,
     languageCode?: string,
   ) => Promise<GenerateReadinessPdfResponse | null>;
-  downloadReadinessPdf: (packId: string) => Promise<boolean>;
+  downloadReadinessPdf: (packId: string, historical?: boolean) => Promise<boolean>;
 }
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
@@ -948,7 +948,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const downloadReadinessPdf = async (packId: string): Promise<boolean> => {
+  const downloadReadinessPdf = async (
+    packId: string,
+    historical = false,
+  ): Promise<boolean> => {
     if (!authToken || !activeCase) return false;
     setCaseLoading(true);
     setCaseError(null);
@@ -957,6 +960,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         authToken,
         activeCase.case_id,
         packId,
+        historical,
       );
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");

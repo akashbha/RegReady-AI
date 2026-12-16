@@ -125,18 +125,20 @@ export function ReadinessReportPage() {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={caseLoading}
-                    data-testid="generate-pdf-btn"
-                    onClick={() => void generateReadinessPdf(currentPack.pack_id)}
-                  >
-                    <FileCheck2 className="h-4 w-4" />
-                    <span>
-                      {currentPack.artifact ? "PDF Ready (Verify)" : "Generate Readiness PDF"}
-                    </span>
-                  </Button>
+                  {currentPack.status === "current" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={caseLoading}
+                      data-testid="generate-pdf-btn"
+                      onClick={() => void generateReadinessPdf(currentPack.pack_id)}
+                    >
+                      <FileCheck2 className="h-4 w-4" />
+                      <span>
+                        {currentPack.artifact ? "PDF Ready (Verify)" : "Generate Readiness PDF"}
+                      </span>
+                    </Button>
+                  )}
                   {currentPack.artifact && (
                     <Button
                       type="button"
@@ -144,10 +146,19 @@ export function ReadinessReportPage() {
                       variant="outline"
                       disabled={caseLoading}
                       data-testid="download-pdf-btn"
-                      onClick={() => void downloadReadinessPdf(currentPack.pack_id)}
+                      onClick={() =>
+                        void downloadReadinessPdf(
+                          currentPack.pack_id,
+                          currentPack.status === "invalidated",
+                        )
+                      }
                     >
                       <Download className="h-4 w-4" />
-                      <span>Download PDF</span>
+                      <span>
+                        {currentPack.status === "invalidated"
+                          ? "Download Historical PDF"
+                          : "Download PDF"}
+                      </span>
                     </Button>
                   )}
                 </div>
@@ -293,12 +304,16 @@ export function ReadinessReportPage() {
                           size="sm"
                           variant="outline"
                           disabled={caseLoading}
-                          onClick={() => void downloadReadinessPdf(p.pack_id)}
+                          onClick={() =>
+                            void downloadReadinessPdf(p.pack_id, p.status === "invalidated")
+                          }
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>{p.status === "invalidated" ? "Download Historical PDF" : "Download PDF"}</span>
+                          <span>
+                            {p.status === "invalidated" ? "Download Historical PDF" : "Download PDF"}
+                          </span>
                         </Button>
-                      ) : (
+                      ) : p.status === "current" ? (
                         <Button
                           type="button"
                           size="sm"
@@ -308,7 +323,7 @@ export function ReadinessReportPage() {
                         >
                           Generate PDF
                         </Button>
-                      )}
+                      ) : null}
                       <Badge variant={p.status === "current" ? "satisfied" : "danger"}>
                         {p.status}
                       </Badge>

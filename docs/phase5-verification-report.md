@@ -3,7 +3,7 @@
 > **Date**: `2026-12-16`  
 > **Project**: `RegReady AI` — EY Techathon 7.0 ("AI for Every Business")  
 > **Active Environment**: `SYNTHETIC-MSME-REG-2026` (`ORGANIZER_JOURNEY_CONFIRMED = false`, zero real regulations invented)  
-> **Migration Status**: **STAGED & PENDING REMOTE APPROVAL** — [0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql](file:///d:/EY-Hackathon/supabase/migrations/0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql) (`164` lines, `7,123` bytes, SHA-256 `c9415c13c6e78d664d1f3c442e736802e32cff9380e113827cc9845dfbece32c`) has **NOT** been applied to the remote Supabase project (`0001`–`0006` remain `already_applied` via read-only `--dry-run`). Phase 6 has not started.
+> **Migration Status**: **STAGED & PENDING REMOTE APPROVAL** — [0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql](file:///d:/EY-Hackathon/supabase/migrations/0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql) (`10,298` bytes, SHA-256 `a507ecacbef8c4df622b745e8357faef9794fb758c47895571bb2bc0ddc4ce90`) has **NOT** been applied to the remote Supabase project (`0001`–`0006` remain `already_applied` via read-only `--dry-run`). Phase 6 has not started.
 
 ---
 
@@ -33,13 +33,13 @@
 | Check | Exact Command / Target | Observed Result |
 |---|---|---|
 | **Backend Lint (`ruff`)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\ruff check app tests scripts` | **Passed (`All checks passed!`)** |
-| **Offline Backend Suite (`pytest`)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests --ignore=tests/live --ignore=tests/db_integration -v` | **`110 passed` in `17.17s`** (Zero failures; `test_phase5_langgraph_and_pdf.py` + `0007` migration checks added cleanly) |
+| **Offline Backend Suite (`pytest`)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests --ignore=tests/live --ignore=tests/db_integration -v` | **`113 passed` in `9.81s`** (Zero failures; includes audio SHA-256 idempotency `409`, genuine Hybrid/Keyword retrieval + `CitationGuard` + missing-source abstention, invalidated PDF refusal/`?historical=true`, cross-case/wrong-bucket rejection, and hardened `0007` checks) |
 | **PDF Visual & Text Verification** | Rendered `SCN-01` (`en-IN`), `SCN-02` (`hi-IN`), `SCN-08` (`kn-IN`) PDFs via PyMuPDF `get_pixmap(dpi=120)` + PNG inspection | **Verified**: Each rendered multi-page (`2` pages, `992x1404` px) with `SYNTHETIC PROTOTYPE` watermark extracted cleanly on every page and visual PNG pages inspected |
 | **Frontend Typecheck & Vite Build** | `cd d:\EY-Hackathon\frontend; npm run typecheck; npm run build` | **Passed (`0` TypeScript errors; `dist/` built in `5.52s`)** |
 | **Desktop & Mobile Playwright E2E** | `cd d:\EY-Hackathon\frontend; npx playwright test` | **`24 passed` in `1.5m`** (`12` specs x `desktop-chromium` & `Pixel 7` mobile: `phase1`–`phase5`, including interactive EvidenceGraph node inspection, accessible list toggle, PathDelta filter, real `.pdf` binary `%PDF-` download + reload survival, invalidated historical pack banner, Escalation PDF, and unconfigured-LLM recoverable checkpoint state) |
 | **Docker Compose Validation** | `cd d:\EY-Hackathon; docker compose config -q` | **Passed (`exit 0`)** |
 | **Live Remote Suite (`0006` + Sarvam + Gemini)** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\pytest tests/live -v` | **`12 passed` in `158.80s` (`0:02:38`)** |
-| **Remote Read-Only Migration Dry-Run** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run` | **`0001`–`0006` `already_applied` (untouched), `0007` `pending` (`SHA-256: c9415c13c6e78d664d1f3c442e736802e32cff9380e113827cc9845dfbece32c`)** |
+| **Remote Read-Only Migration Dry-Run** | `cd d:\EY-Hackathon\backend; .\.venv\Scripts\python scripts\db_migrate.py --dry-run` | **`0001`–`0006` `already_applied` (untouched), `0007` `pending` (`SHA-256: a507ecacbef8c4df622b745e8357faef9794fb758c47895571bb2bc0ddc4ce90`)** |
 | **Isolated PostgreSQL 17 + `pgvector` CI (`0007`)** | GitHub Actions `#19` [`49856608617`](https://github.com/akashbha/RegReady-AI/actions/runs/49856608617) (`8c9b22b1`) | **All 3 CI Jobs Passed (`backend-verify`, `frontend-verify`, `postgres-17-migration-verify`)**: Fresh `0001..0007` and Upgrade `0001..0005 -> seed -> 0006 -> 0007` under `sslmode=verify-full`; PG17 runtime integration tests **`4 passed in 3.88s`** (incl. `workflow_checkpoints` RLS & restart survival and `artifact_sha256` overwrite trigger rejection). |
 
 ---

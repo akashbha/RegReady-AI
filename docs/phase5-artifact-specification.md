@@ -37,9 +37,10 @@ Implemented in [pdf_renderer.py](file:///d:/EY-Hackathon/backend/app/modules/rea
 
 ## 3. Private Storage, Integrity & Invalidation Guarantees
 
-- **Path Isolation**: Server-controlled object key `{owner_uuid}/{case_uuid}/{pack_uuid}/{sanitized_filename}.pdf` uploaded via `x-upsert=false` (`PrivateDocumentStorage`), with compensating `delete_object()` if DB persistence fails.
+- **Path Isolation & Historical PDF Safety**: Server-controlled object key `{owner_uuid}/{case_uuid}/{pack_uuid}/{sanitized_filename}.pdf` uploaded via `x-upsert=false` (`PrivateDocumentStorage`), with compensating `delete_object()` if DB persistence fails. Both `download_readiness_pdf` and `issue_readiness_pdf_signed_url` validate bucket (`readiness-artifacts`) and strict owner/case/pack prefix before issuing URLs or bytes.
+- **Invalidated Pack Handling**: `generate_readiness_pdf` and `issue_readiness_pdf_signed_url` refuse invalidated packs (`422`); `GET /cases/{id}/readiness/{pack_id}/pdf/download` refuses invalidated packs unless `?historical=true` is explicitly requested, in which case it verifies the immutable stored object's SHA-256 and returns an explicitly stamped `HISTORICAL / INVALIDATED` watermarked rendition (`X-RegReady-Pack-Status: invalidated`).
 - **Endpoints**:
   - `POST /api/v1/cases/{case_id}/readiness/{pack_id}/pdf`
-  - `GET /api/v1/cases/{case_id}/readiness/{pack_id}/pdf/download` (verifies case ownership / assigned reviewer + path prefix + SHA-256 checksum on every download)
-  - `POST /api/v1/cases/{case_id}/readiness/{pack_id}/pdf/download-url` (`5–60s` bounded signed URL)
-- **Migration `0007` Protections**: `chk_readiness_packs_artifact_sha256`, `chk_readiness_packs_artifact_bucket`, `chk_readiness_packs_artifact_completeness`, and `protect_readiness_pack_artifact_invalidation()` trigger block restoring invalidated packs or overwriting an already-stored `artifact_sha256`.
+  - `GET /api/v1/cases/{case_id}/readiness/{pack_id}/pdf/download?historical=false|true` (verifies case ownership / assigned reviewer + bucket/prefix + SHA-256 checksum on every download)
+  - `POST /api/v1/cases/{case_id}/readiness/{pack_id}/pdf/download-url` (`5–60s` bounded signed URL for current packs only)
+- **Migration `0007` Protections**: Strict all-NULL-or-all-complete `chk_readiness_packs_artifact_completeness` plus `protect_readiness_pack_artifact_invalidation()` trigger blocking restoration of invalidated packs, blocking attachment of artifacts directly onto invalidated packs, and protecting all artifact/pack identity columns once set.

@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from app.adapters.llm_adapter import ConfigurableLLMAdapter
 from app.adapters.speech_adapter import SarvamSpeechAdapter
 from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl, StoredObjectData
-from app.db import least_privilege_rls_transaction, open_tls_connection
+from app.db import close_connection_pools, least_privilege_rls_transaction, open_tls_connection
 from app.modules.business_context import FactUpdateInput
 from app.orchestration.langgraph_workflow import RegReadyWorkflowGraph
 from app.repositories.postgres_repo import PostgresCaseRepository
@@ -115,7 +115,13 @@ def _mock_llm(settings) -> ConfigurableLLMAdapter:
     }
     return ConfigurableLLMAdapter(
         llm_settings,
-        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=resp_json)),
+        transport=httpx.MockTransport(
+            lambda req: (
+                httpx.Response(200, json={"embeddings": [{"values": [0.025] * 1536}]})
+                if "batchEmbedContents" in req.url.path
+                else httpx.Response(200, json=resp_json)
+            )
+        ),
         retry_base_delay=0.0,
     )
 
@@ -170,7 +176,8 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     assert step1.checkpoint is not None
     assert step1.checkpoint.workflow_status == "awaiting_confirmation"
 
-    # 2. Simulate process restart by instantiating a brand-new RegReadyWorkflowGraph
+    # 2. Simulate genuine process restart: close DB pools, reinstantiate workflow, inspect & RESUME
+    close_connection_pools()
     wf_restarted = RegReadyWorkflowGraph(
         repo=PostgresCaseRepository(settings),
         settings=settings,
@@ -183,7 +190,19 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     assert state_after.checkpoint.stale is False
     assert len(state_after.pending_candidates) >= 1
 
-    # 3. Verify Applicant B is blocked from reading Applicant A's checkpoint via RLS
+    # Execute actual Command(resume=...) on restarted instance from PG workflow_checkpoints
+    cand_id = state_after.pending_candidates[0].candidate_id
+    resumed = await wf_restarted.resume_workflow(
+        case_id=case.case_id,
+        principal=app_a,
+        expected_revision=state_after.case_revision,
+        items=[{"candidate_id": cand_id, "action": "confirm"}],
+    )
+    assert resumed.interrupted is False
+    assert "enterprise_sector" in resumed.confirmed_fact_keys
+    assert "enterprise_sector" in resumed.case.facts
+
+    # 3. Verify Applicant B is blocked & DB constraints enforce thread/owner/immutability
     rt_conn = open_tls_connection(settings, use_app_runtime=True)
     try:
         with least_privilege_rls_transaction(
@@ -196,6 +215,48 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
             assert int((cur.fetchone() or {})["cnt"]) == 0
     finally:
         rt_conn.close()
+
+    admin_cp = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        # Reject thread_id != case_id::text
+        with pytest.raises(psycopg.Error):
+            with admin_cp.transaction():
+                with admin_cp.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO public.workflow_checkpoints (
+                            thread_id, checkpoint_ns, checkpoint_id, case_id, owner_user_id,
+                            workflow_status, case_revision, ruleset_version, checkpoint_json
+                        )
+                        VALUES (%s, '', %s, %s, %s, 'running', 0, '1.0.0', '{}'::jsonb)
+                        """,
+                        ("wrong-thread", str(uuid.uuid4()), case.case_id, app_a.user_id),
+                    )
+        # Reject owner_user_id mismatch with business_cases
+        with pytest.raises(psycopg.Error):
+            with admin_cp.transaction():
+                with admin_cp.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO public.workflow_checkpoints (
+                            thread_id, checkpoint_ns, checkpoint_id, case_id, owner_user_id,
+                            workflow_status, case_revision, ruleset_version, checkpoint_json
+                        )
+                        VALUES (%s, '', %s, %s, %s, 'running', 0, '1.0.0', '{}'::jsonb)
+                        """,
+                        (case.case_id, str(uuid.uuid4()), case.case_id, app_b.user_id),
+                    )
+        # Reject reassigning checkpoint owner/case on UPDATE
+        with pytest.raises(psycopg.Error):
+            with admin_cp.transaction():
+                with admin_cp.cursor() as cur:
+                    cur.execute(
+                        "UPDATE public.workflow_checkpoints SET owner_user_id = %s "
+                        "WHERE case_id = %s",
+                        (app_b.user_id, case.case_id),
+                    )
+    finally:
+        admin_cp.close()
 
     # 4. Complete facts, generate readiness PDF & verify persistence + immutability
     cur_case = svc.get_case(case_id=case.case_id, principal=app_a)
@@ -242,7 +303,7 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     assert rehydrated_pack.artifact is not None
     assert rehydrated_pack.artifact.sha256_hash == meta.sha256_hash
 
-    # Verify DB trigger blocks mutating artifact_sha256 once stored
+    # Verify DB trigger blocks mutating SHA-256, path, or partial NULL metadata loopholes
     admin_check = open_tls_connection(settings, use_app_runtime=False)
     try:
         with pytest.raises(psycopg.Error) as exc_info:
@@ -253,10 +314,59 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
                         ("0" * 64, pack_pdf.pack_id),
                     )
         assert "cannot be overwritten" in str(exc_info.value)
+
+        with pytest.raises(psycopg.Error):
+            with admin_check.transaction():
+                with admin_check.cursor() as cur:
+                    cur.execute(
+                        "UPDATE public.readiness_packs SET artifact_storage_path = %s "
+                        "WHERE id = %s",
+                        (
+                            f"{app_a.user_id}/{cur_case.case_id}/{pack_pdf.pack_id}/tampered.pdf",
+                            pack_pdf.pack_id,
+                        ),
+                    )
+
+        with pytest.raises(psycopg.Error):
+            with admin_check.transaction():
+                with admin_check.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO public.readiness_packs (
+                            id, case_id, pack_type, version_no, status, watermark_text,
+                            payload_json, case_revision, readiness_outcome, artifact_filename
+                        )
+                        VALUES (
+                            %s, %s, 'readiness_report', 99, 'current', 'SYNTHETIC PROTOTYPE - TEST',
+                            '{}'::jsonb, 0, 'needs_clarification', 'partial-null-loophole.pdf'
+                        )
+                        """,
+                        (str(uuid.uuid4()), cur_case.case_id),
+                    )
     finally:
         admin_check.close()
 
-    # Check old checkpoint is automatically detected as stale after external fact mutations
+    # Check an external mutation makes any previously paused checkpoint stale & unresumable
+    step_pause = await wf_restarted.run_turn(
+        case_id=case.case_id,
+        principal=app_a,
+        expected_revision=rehydrated.case_revision,
+        channel="text",
+        language_code="en-IN",
+        text_input="Sector is manufacturing.",
+    )
+    assert step_pause.interrupted is True
+    _ = svc_restarted.update_fact(
+        case_id=cur_case.case_id,
+        principal=app_a,
+        expected_revision=step_pause.case.case_revision,
+        update=FactUpdateInput(
+            fact_key="employee_count",
+            value=20,
+            source_evidence_ref=f"turn:{uuid.uuid4()}",
+            source_type="user_text",
+        ),
+    )
     stale_state = wf_restarted.get_workflow_state(case_id=case.case_id, principal=app_a)
     assert stale_state.checkpoint is not None
     assert stale_state.checkpoint.stale is True

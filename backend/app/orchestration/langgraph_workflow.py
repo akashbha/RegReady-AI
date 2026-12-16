@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import time
 import uuid
+from datetime import date
 from typing import Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -27,9 +29,21 @@ from app.modules.business_context import (
     BusinessContextManager,
     FactUpdateInput,
 )
-from app.modules.knowledge_engine import SourceEnvironmentClass
-from app.modules.knowledge_engine.retrieval import RetrievalQueryFilter
-from app.modules.readiness_pack import ReadinessOutcome, StructuredSourceCitation
+from app.modules.knowledge_engine import (
+    CitationClaim,
+    CitationGuard,
+    ConfigurableEmbeddingAdapter,
+    LocalHybridRetriever,
+    RetrievalMode,
+    RetrievalQueryFilter,
+    SourceEnvironmentClass,
+    StatementClassification,
+)
+from app.modules.readiness_pack import (
+    PackType,
+    ReadinessOutcome,
+    StructuredSourceCitation,
+)
 from app.modules.vaani_engine import SpeechEvidenceRecord
 from app.modules.vaani_engine.audio import ephemeral_audio_file, validate_audio_upload
 from app.modules.vaani_engine.confirmation import (
@@ -59,7 +73,7 @@ from app.repositories import (
     CaseRepository,
     VoiceProcessingMetric,
 )
-from app.repositories.knowledge_repo import KnowledgeRepository
+from app.repositories.knowledge_repo import KnowledgeRepository, PostgresKnowledgeRepository
 from app.services import DeterministicCaseService
 
 logger = logging.getLogger(__name__)
@@ -101,6 +115,9 @@ class RegReadyGraphState(TypedDict, total=False):
     idempotency_key: str | None
     text_input: str
     audio_present: bool
+    audio_sha256: str | None
+    stt_mode: str | None
+    synthesize_reply: bool
     raw_transcript: str
     intent: str
     pending_candidate_ids: list[str]
@@ -111,6 +128,11 @@ class RegReadyGraphState(TypedDict, total=False):
     last_version_id: str | None
     trigger_reason: str
     retrieved_citation_count: int
+    retrieved_citations: list[dict[str, Any]]
+    retrieval_abstained: bool
+    retrieval_abstention_reason: str | None
+    citation_suppressed: bool
+    source_conflict_warnings: list[str]
     next_step: str
     workflow_status: str
     response_text: str
@@ -256,6 +278,27 @@ class RegReadyWorkflowGraph:
             }
         }
 
+    @staticmethod
+    def _build_turn_idempotency_payload(
+        *,
+        channel: str,
+        language_code: str,
+        text_input: str | None,
+        audio_sha256: str | None,
+        stt_mode: str | None = None,
+        synthesize_reply: bool = False,
+        verbalize_with_llm: bool = False,
+    ) -> dict[str, Any]:
+        return {
+            "channel": channel,
+            "language_code": language_code,
+            "text_input": (text_input or "").strip(),
+            "audio_sha256": audio_sha256,
+            "stt_mode": stt_mode,
+            "synthesize_reply": synthesize_reply,
+            "verbalize_with_llm": verbalize_with_llm,
+        }
+
     # ------------------------------------------------------------------
     # Graph Nodes
     # ------------------------------------------------------------------
@@ -271,12 +314,15 @@ class RegReadyWorkflowGraph:
             aggregate,
             scope="workflow_turn",
             idempotency_key=state.get("idempotency_key"),
-            payload={
-                "channel": state.get("channel"),
-                "language_code": state.get("language_code"),
-                "text_input": state.get("text_input") or "",
-                "audio_present": bool(state.get("audio_present")),
-            },
+            payload=self._build_turn_idempotency_payload(
+                channel=str(state.get("channel") or "text"),
+                language_code=str(state.get("language_code") or "en-IN"),
+                text_input=state.get("text_input"),
+                audio_sha256=state.get("audio_sha256"),
+                stt_mode=state.get("stt_mode"),
+                synthesize_reply=bool(state.get("synthesize_reply", False)),
+                verbalize_with_llm=bool(state.get("verbalize_with_llm", False)),
+            ),
         )
         if replayed:
             _TRANSIENT_AUDIO.pop(str(state["turn_id"]))
@@ -518,12 +564,15 @@ class RegReadyWorkflowGraph:
                 aggregate,
                 scope="workflow_turn",
                 idempotency_key=state.get("idempotency_key"),
-                payload={
-                    "channel": channel,
-                    "language_code": lang,
-                    "text_input": state.get("text_input") or "",
-                    "audio_present": bool(state.get("audio_present")),
-                },
+                payload=self._build_turn_idempotency_payload(
+                    channel=channel,
+                    language_code=lang,
+                    text_input=state.get("text_input"),
+                    audio_sha256=state.get("audio_sha256"),
+                    stt_mode=state.get("stt_mode"),
+                    synthesize_reply=bool(state.get("synthesize_reply", False)),
+                    verbalize_with_llm=bool(state.get("verbalize_with_llm", False)),
+                ),
             )
             if scoped_key and payload_hash:
                 aggregate.idempotency_keys_seen.append(str(state["idempotency_key"]))
@@ -739,27 +788,188 @@ class RegReadyWorkflowGraph:
         if state.get("replayed_turn") or state.get("recoverable_error"):
             return {}
         if state.get("trigger_reason") in {"security_screen_refusal", "official_approval_refused"}:
-            return {"retrieved_citation_count": 0}
+            return {
+                "retrieved_citation_count": 0,
+                "retrieved_citations": [],
+                "retrieval_abstained": False,
+                "retrieval_abstention_reason": None,
+                "citation_suppressed": False,
+                "source_conflict_warnings": [],
+            }
         if self._knowledge_repo is None:
-            return {"retrieved_citation_count": 0}
+            return {
+                "retrieved_citation_count": 0,
+                "retrieved_citations": [],
+                "retrieval_abstained": False,
+                "retrieval_abstention_reason": None,
+                "citation_suppressed": False,
+                "source_conflict_warnings": [],
+            }
 
         principal = self._principal_from_state(state)
+        aggregate = self._repo.get_case(state["case_id"], principal=principal)
+        manifest = self._case_service._active_manifest()
+        env = (
+            SourceEnvironmentClass.SYNTHETIC_DEV
+            if aggregate.is_synthetic
+            else SourceEnvironmentClass.OFFICIAL
+        )
+        flt = RetrievalQueryFilter(
+            journey_code=aggregate.journey_id,
+            environment_classification=env,
+            reference_date=date.today(),
+            top_k=15,
+        )
+
+        # Build query cleanly from active clause references, pathway, and transcript
+        clause_tokens = sorted(
+            {r.clause_reference for r in manifest.rules if r.clause_reference}
+        )
+        raw_text = str(state.get("raw_transcript") or "").strip()
+        pathway_hint = aggregate.evaluated_pathway or ""
+        query_text = " ".join(
+            p for p in [aggregate.journey_id, pathway_hint, raw_text, *clause_tokens] if p
+        ).strip()
+
+        query_vec: list[float] | None = None
+        mode = RetrievalMode.KEYWORD_ONLY
+        if self._llm._settings.is_llm_configured:
+            try:
+                embedder = ConfigurableEmbeddingAdapter(self._settings, self._llm)
+                emb_res = await embedder.embed_texts(
+                    texts=[query_text], task_type="RETRIEVAL_QUERY"
+                )
+                query_vec = emb_res.vector_for_text(query_text)
+                mode = RetrievalMode.HYBRID
+            except (ProviderUnconfiguredError, ExternalProviderError, Exception) as exc:
+                logger.warning("Embedding lookup skipped in workflow retrieval: %s", exc)
+                query_vec = None
+                mode = RetrievalMode.KEYWORD_ONLY
+
         try:
-            env = SourceEnvironmentClass.SYNTHETIC_DEV
-            active_sources = self._knowledge_repo.list_sources(
-                environment=env,
-                principal=principal,
+            if (
+                isinstance(self._knowledge_repo, PostgresKnowledgeRepository)
+                and mode == RetrievalMode.HYBRID
+            ):
+                try:
+                    retrieval = self._knowledge_repo.query_hybrid_sql(
+                        query=query_text,
+                        query_embedding=query_vec,
+                        flt=flt,
+                        principal=principal,
+                    )
+                except Exception:
+                    sources = self._knowledge_repo.list_sources(
+                        environment=env, principal=principal
+                    )
+                    chunks = self._knowledge_repo.list_clauses(principal=principal)
+                    retrieval = LocalHybridRetriever.retrieve(
+                        query=query_text,
+                        sources=sources,
+                        chunks=chunks,
+                        query_embedding=query_vec,
+                        flt=flt,
+                        mode=mode,
+                    )
+            else:
+                sources = self._knowledge_repo.list_sources(environment=env, principal=principal)
+                chunks = self._knowledge_repo.list_clauses(principal=principal)
+                retrieval = LocalHybridRetriever.retrieve(
+                    query=query_text,
+                    sources=sources,
+                    chunks=chunks,
+                    query_embedding=query_vec,
+                    flt=flt,
+                    mode=mode,
+                )
+        except Exception as exc:
+            logger.warning("Knowledge retrieval failed safely (abstained): %s", exc)
+            return {
+                "retrieved_citation_count": 0,
+                "retrieved_citations": [],
+                "retrieval_abstained": True,
+                "retrieval_abstention_reason": f"Knowledge retrieval failed: {exc}",
+                "citation_suppressed": True,
+                "source_conflict_warnings": [],
+            }
+
+        if retrieval.abstained or not retrieval.results:
+            return {
+                "retrieved_citation_count": 0,
+                "retrieved_citations": [],
+                "retrieval_abstained": True,
+                "retrieval_abstention_reason": (
+                    retrieval.abstention_reason
+                    or "No active approved source passages matched the case journey."
+                ),
+                "citation_suppressed": False,
+                "source_conflict_warnings": [],
+            }
+
+        # Validate every retrieved chunk through CitationGuard before attaching citations
+        proposed_claims: list[CitationClaim] = []
+        proposed_parts: list[str] = []
+        for item in retrieval.results:
+            excerpt = item.chunk.clause_text[:200].strip()
+            if len(excerpt) < 4:
+                continue
+            proposed_parts.append(
+                f"{item.source.source_code} ({item.source.version_label}) "
+                f"[{item.chunk.clause_ref}] Page {item.chunk.page_number}: {excerpt}"
             )
-            active = [s for s in active_sources if s.review_status.value == "active"]
-            if not active:
-                return {"retrieved_citation_count": 0}
-            _ = RetrievalQueryFilter(
-                journey_code=active[0].journey_code,
-                environment_classification=env,
+            proposed_claims.append(
+                CitationClaim(
+                    claim_text=f"Clause {item.chunk.clause_ref}: {excerpt}",
+                    classification=StatementClassification.EXACT_QUOTE,
+                    source_id=item.source.source_id,
+                    source_version=item.source.version_label,
+                    page_number=item.chunk.page_number,
+                    clause_ref=item.chunk.clause_ref,
+                    supporting_span=excerpt,
+                )
             )
-            return {"retrieved_citation_count": len(active)}
-        except Exception:
-            return {"retrieved_citation_count": 0}
+
+        guard = CitationGuard.validate(
+            proposed_explanation=" | ".join(proposed_parts),
+            proposed_citations=proposed_claims,
+            retrieved=retrieval.results,
+            expected_env=env,
+        )
+        item_by_key = {
+            (it.source.source_id, it.source.version_label, it.chunk.clause_ref): it
+            for it in retrieval.results
+        }
+        verified_rows: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, str, str]] = set()
+        for valid in guard.valid_citations:
+            key = (valid.source_id, valid.source_version, valid.clause_ref)
+            if key in seen_keys:
+                continue
+            matched = item_by_key.get(key)
+            if matched is None:
+                continue
+            seen_keys.add(key)
+            verified_rows.append(
+                {
+                    "source_id": matched.source.source_id,
+                    "clause_id": matched.chunk.clause_id,
+                    "source_code": matched.source.source_code,
+                    "source_version": matched.source.version_label,
+                    "clause_ref": matched.chunk.clause_ref,
+                    "page_number": matched.chunk.page_number,
+                }
+            )
+
+        return {
+            "retrieved_citation_count": len(verified_rows),
+            "retrieved_citations": verified_rows,
+            "retrieval_abstained": False,
+            "retrieval_abstention_reason": None,
+            "citation_suppressed": bool(guard.suppressed),
+            "source_conflict_warnings": [
+                w.description for w in guard.source_conflicts
+            ],
+        }
 
     async def _node_evaluate_deterministic_rules(
         self, state: RegReadyGraphState
@@ -783,38 +993,86 @@ class RegReadyWorkflowGraph:
             trigger_version_id=state.get("last_version_id"),
         )
 
-        # Attach structured citations from active sources matching ledger clauses cleanly
+        # Attach ONLY CitationGuard-validated retrieved citations (zero unversioned guessing)
+        verified_rows = list(state.get("retrieved_citations") or [])
+        conflict_warnings = list(state.get("source_conflict_warnings") or [])
         if self._knowledge_repo is not None and aggregate.packs:
             latest_pack = aggregate.packs[-1]
-            try:
-                clauses = self._knowledge_repo.list_clauses(principal=principal)
-                sources = {
-                    s.source_id: s
-                    for s in self._knowledge_repo.list_sources(
-                        environment=SourceEnvironmentClass.SYNTHETIC_DEV,
-                        principal=principal,
+            needed_refs = {
+                item.clause_reference
+                for item in latest_pack.requirement_ledger
+                if item.applicability.value != "inapplicable" and item.clause_reference
+            }
+            matched_refs: set[str] = set()
+            seen_cite_keys: set[tuple[str, str, str]] = {
+                (c.source_id, c.source_version, c.clause_ref)
+                for c in latest_pack.cited_sources
+            }
+            for row in verified_rows:
+                cref = str(row["clause_ref"])
+                if not needed_refs or cref in needed_refs:
+                    matched_refs.add(cref)
+                    ckey = (
+                        str(row["source_id"]),
+                        str(row["source_version"]),
+                        cref,
                     )
-                    if s.review_status.value == "active"
-                }
-                needed_refs = {
-                    item.clause_reference
-                    for item in latest_pack.requirement_ledger
-                    if item.clause_reference
-                }
-                for cl in clauses:
-                    src = sources.get(cl.source_id)
-                    if src is not None and cl.clause_ref in needed_refs:
+                    if ckey not in seen_cite_keys:
+                        seen_cite_keys.add(ckey)
                         latest_pack.cited_sources.append(
                             StructuredSourceCitation(
-                                source_id=src.source_id,
-                                clause_id=cl.clause_id,
-                                source_code=src.source_code,
-                                source_version=src.version_label,
-                                clause_ref=cl.clause_ref,
+                                source_id=str(row["source_id"]),
+                                clause_id=row.get("clause_id"),
+                                source_code=str(row["source_code"]),
+                                source_version=str(row["source_version"]),
+                                clause_ref=cref,
                             )
                         )
-            except Exception as exc:
-                logger.warning("Knowledge citation enrichment skipped: %s", exc)
+
+            missing_clause_refs = sorted(needed_refs - matched_refs)
+            if conflict_warnings:
+                for w in conflict_warnings:
+                    msg = f"Source conflict warning: {w}"
+                    if msg not in latest_pack.conditional_or_unmet_reasons:
+                        latest_pack.conditional_or_unmet_reasons.append(msg)
+                if latest_pack.readiness_outcome == ReadinessOutcome.READY_FOR_MOCK_PREPARATION:
+                    latest_pack.readiness_outcome = ReadinessOutcome.HUMAN_CLARIFICATION_REQUIRED
+                    latest_pack.pack_type = PackType.ESCALATION_DOSSIER
+                    latest_pack.is_complete_mock_package = False
+                    latest_pack.pack_version_label = (
+                        f"v{latest_pack.version_no}-{PackType.ESCALATION_DOSSIER.value}"
+                    )
+                    latest_pack.recommended_next_action = (
+                        "Active source passages contain conflicting thresholds; escalate "
+                        "interpretation before preparing mock artifacts."
+                    )
+                    aggregate.status = "escalated"
+
+            retrieval_abstained = bool(state.get("retrieval_abstained"))
+            citation_suppressed = bool(state.get("citation_suppressed"))
+            if retrieval_abstained or citation_suppressed or missing_clause_refs:
+                gap_reason = (
+                    state.get("retrieval_abstention_reason")
+                    or (
+                        "Missing approved active SourceVault citations for clause(s): "
+                        f"{', '.join(missing_clause_refs)}"
+                    )
+                )
+                if gap_reason not in latest_pack.conditional_or_unmet_reasons:
+                    latest_pack.conditional_or_unmet_reasons.append(gap_reason)
+                if latest_pack.readiness_outcome == ReadinessOutcome.READY_FOR_MOCK_PREPARATION:
+                    latest_pack.readiness_outcome = ReadinessOutcome.NEEDS_CLARIFICATION
+                    latest_pack.pack_type = PackType.READINESS_REPORT
+                    latest_pack.is_complete_mock_package = False
+                    latest_pack.pack_version_label = (
+                        f"v{latest_pack.version_no}-{PackType.READINESS_REPORT.value}"
+                    )
+                    latest_pack.recommended_next_action = (
+                        "Supporting approved source clauses are missing or abstained in "
+                        "SourceVault; keep case unresolved for mock preparation until "
+                        "permitted authoritative sources are ingested and active."
+                    )
+                    aggregate.status = "needs_clarification"
 
         rule_ms = round((time.perf_counter_ns() - t_rule) / 1_000_000.0, 3)
         saved = self._repo.save_case_with_revision_check(
@@ -956,17 +1214,23 @@ class RegReadyWorkflowGraph:
         aggregate = self._repo.get_case(case_id, principal=principal)
         self._case_service._enforce_case_access(aggregate, principal, write=True)
         manifest = self._case_service._active_manifest()
+        audio_sha256 = (
+            hashlib.sha256(audio_bytes).hexdigest() if audio_bytes is not None else None
+        )
 
         replayed, _, _ = self._case_service._check_idempotency(
             aggregate,
             scope="workflow_turn",
             idempotency_key=idempotency_key,
-            payload={
-                "channel": channel,
-                "language_code": language_code,
-                "text_input": (text_input or "").strip(),
-                "audio_present": audio_bytes is not None,
-            },
+            payload=self._build_turn_idempotency_payload(
+                channel=channel,
+                language_code=language_code,
+                text_input=text_input,
+                audio_sha256=audio_sha256,
+                stt_mode=stt_mode,
+                synthesize_reply=synthesize_reply,
+                verbalize_with_llm=verbalize_with_llm,
+            ),
         )
         if replayed:
             cp_cur = self._checkpointer.inspect_latest_summary(
@@ -1037,6 +1301,8 @@ class RegReadyWorkflowGraph:
             "idempotency_key": idempotency_key,
             "text_input": (text_input or "").strip(),
             "audio_present": audio_bytes is not None,
+            "audio_sha256": audio_sha256,
+            "synthesize_reply": synthesize_reply,
             "verbalize_with_llm": verbalize_with_llm,
         }
         try:

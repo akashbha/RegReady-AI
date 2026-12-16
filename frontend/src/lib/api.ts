@@ -1397,9 +1397,11 @@ export const regreadyApi = {
     token: string,
     caseId: string,
     packId: string,
+    historical = false,
   ): Promise<{ blob: Blob; filename: string }> => {
+    const query = historical ? "?historical=true" : "";
     const response = await fetch(
-      `${API_BASE}/api/v1/cases/${caseId}/readiness/${packId}/pdf/download`,
+      `${API_BASE}/api/v1/cases/${caseId}/readiness/${packId}/pdf/download${query}`,
       {
         method: "GET",
         headers: {
