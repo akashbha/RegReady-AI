@@ -209,7 +209,7 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
         ("uses_automated_machinery", False),
     ]
     for fk, fval in facts_to_set:
-        cur_case, _ = svc.apply_fact_update(
+        cur_case = svc.update_fact(
             case_id=cur_case.case_id,
             principal=app_a,
             expected_revision=cur_case.case_revision,
@@ -233,19 +233,28 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     assert meta.sha256_hash
     assert len(agg_pdf.packs[-1].artifact.sha256_hash) == 64  # type: ignore[union-attr]
 
+    # Verify PDF artifact metadata survives fresh repository hydration
+    svc_restarted = DeterministicCaseService(
+        repo=PostgresCaseRepository(settings), settings=settings
+    )
+    rehydrated = svc_restarted.get_case(case_id=cur_case.case_id, principal=app_a)
+    rehydrated_pack = next(p for p in rehydrated.packs if p.pack_id == pack_pdf.pack_id)
+    assert rehydrated_pack.artifact is not None
+    assert rehydrated_pack.artifact.sha256_hash == meta.sha256_hash
+
     # Verify DB trigger blocks mutating artifact_sha256 once stored
-    rt_conn2 = open_tls_connection(settings, use_app_runtime=True)
+    admin_check = open_tls_connection(settings, use_app_runtime=False)
     try:
-        with pytest.raises(psycopg.Error):
-            with least_privilege_rls_transaction(
-                rt_conn2, user_id=app_a.user_id, app_role=app_a.role.value
-            ) as cur:
-                cur.execute(
-                    "UPDATE public.readiness_packs SET artifact_sha256 = %s WHERE id = %s",
-                    ("0" * 64, pack_pdf.pack_id),
-                )
+        with pytest.raises(psycopg.Error) as exc_info:
+            with admin_check.transaction():
+                with admin_check.cursor() as cur:
+                    cur.execute(
+                        "UPDATE public.readiness_packs SET artifact_sha256 = %s WHERE id = %s",
+                        ("0" * 64, pack_pdf.pack_id),
+                    )
+        assert "cannot be overwritten" in str(exc_info.value)
     finally:
-        rt_conn2.close()
+        admin_check.close()
 
     # Check old checkpoint is automatically detected as stale after external fact mutations
     stale_state = wf_restarted.get_workflow_state(case_id=case.case_id, principal=app_a)
