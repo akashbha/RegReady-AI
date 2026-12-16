@@ -1,10 +1,12 @@
+import { Download, FileText } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAppState } from "@/context/AppStateContext";
 
 export function EscalationPage() {
-  const { activeCase } = useAppState();
+  const { activeCase, caseLoading, generateReadinessPdf, downloadReadinessPdf } = useAppState();
 
   if (!activeCase) {
     return (
@@ -15,15 +17,52 @@ export function EscalationPage() {
     );
   }
 
+  const currentPack =
+    [...activeCase.packs].reverse().find((p) => p.status === "current") ||
+    activeCase.packs[activeCase.packs.length - 1] ||
+    null;
+
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>AuthorityBridge escalation packets ({activeCase.escalations.length})</CardTitle>
-          <CardDescription>
-            Deterministic escalations triggered when regulatory ambiguity or unresolved conflicts
-            cannot be settled by additional applicant questions.
-          </CardDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>
+                AuthorityBridge escalation packets ({activeCase.escalations.length})
+              </CardTitle>
+              <CardDescription>
+                Deterministic escalations triggered when regulatory ambiguity or unresolved
+                conflicts cannot be settled by additional applicant questions.
+              </CardDescription>
+            </div>
+            {currentPack && activeCase.escalations.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {currentPack.artifact ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={caseLoading}
+                    onClick={() => void downloadReadinessPdf(currentPack.pack_id)}
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>Download Escalation PDF</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={caseLoading}
+                    onClick={() => void generateReadinessPdf(currentPack.pack_id)}
+                  >
+                    <FileText className="h-4 w-4" />
+                    <span>Generate Escalation Summary PDF</span>
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           {activeCase.escalations.length === 0 ? (

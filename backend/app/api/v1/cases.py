@@ -21,7 +21,7 @@ from app.modules.business_context import (
 from app.modules.evidence_graph import EvidenceGraphSnapshot
 from app.modules.minimum_question import QuestionPlanResult
 from app.modules.path_delta import EvidenceSubmissionRecord, PathDeltaSummary
-from app.modules.readiness_pack import StructuredDecisionPack
+from app.modules.readiness_pack import ReadinessPdfArtifactMeta, StructuredDecisionPack
 from app.modules.regulatory_ledger import LedgerRequirementState
 from app.modules.synthetic_journey import (
     SYNTHETIC_DEMO_SCENARIOS,
@@ -465,6 +465,91 @@ async def proxy_download_case_document(
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },
+    )
+
+
+class GenerateReadinessPdfRequest(BaseModel):
+    language_code: str | None = Field(
+        default=None,
+        pattern="^(en-IN|hi-IN|kn-IN)$",
+    )
+
+
+class GenerateReadinessPdfResponse(BaseModel):
+    case: BusinessCaseAggregate
+    pack: StructuredDecisionPack
+    artifact: ReadinessPdfArtifactMeta
+
+
+@router.post(
+    "/cases/{case_id}/readiness/{pack_id}/pdf",
+    response_model=GenerateReadinessPdfResponse,
+)
+async def generate_case_readiness_pdf(
+    case_id: str,
+    pack_id: str,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+    storage: StorageDep,
+    payload: GenerateReadinessPdfRequest | None = None,
+) -> GenerateReadinessPdfResponse:
+    """Generate/return deterministic watermarked readiness/mock/escalation PDF."""
+    agg, pack, meta = service.generate_readiness_pdf(
+        case_id=case_id,
+        pack_id=pack_id,
+        principal=principal,
+        storage=storage,
+        language_code=payload.language_code if payload else None,
+    )
+    return GenerateReadinessPdfResponse(case=agg, pack=pack, artifact=meta)
+
+
+@router.get("/cases/{case_id}/readiness/{pack_id}/pdf/download")
+async def download_case_readiness_pdf(
+    case_id: str,
+    pack_id: str,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+    storage: StorageDep,
+) -> Response:
+    """Authenticated backend download proxy for watermarked readiness PDF artifacts."""
+    pack, data = service.download_readiness_pdf(
+        case_id=case_id,
+        pack_id=pack_id,
+        principal=principal,
+        storage=storage,
+    )
+    filename = pack.artifact.filename if pack.artifact else f"regready-{pack.pack_id[:8]}.pdf"
+    return Response(
+        content=data.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post(
+    "/cases/{case_id}/readiness/{pack_id}/pdf/download-url",
+    response_model=SignedDownloadUrl,
+)
+async def issue_case_readiness_pdf_download_url(
+    case_id: str,
+    pack_id: str,
+    payload: SignedDownloadRequest,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+    storage: StorageDep,
+) -> SignedDownloadUrl:
+    """Issue a short-lived signed download URL strictly after ownership/assigned check."""
+    return service.issue_readiness_pdf_signed_url(
+        case_id=case_id,
+        pack_id=pack_id,
+        principal=principal,
+        storage=storage,
+        expires_in_seconds=payload.expires_in_seconds,
     )
 
 

@@ -6,7 +6,7 @@
 
 | ID | Requirement | Enforcing Component / Policy | Verification Method | Phase |
 |----|-------------|------------------------------|---------------------|-------|
-| NNR-01 | Do not build a generic government chatbot | Bounded LangGraph state machine (`orchestration/`) + explicit workflow routes; no unconstrained open chat endpoint | API schema & workflow transition tests | Ph 1, Ph 5 |
+| NNR-01 | Do not build a generic government chatbot | Bounded LangGraph `StateGraph` (`orchestration/langgraph_workflow.py`) + `/workflow/*` interrupt/resume endpoints; no unconstrained open chat endpoint | LangGraph & workflow transition tests | Ph 5 Verified |
 | NNR-02 | Do not invent regulatory requirements, sources, thresholds, or business profiles | `regulatory_sources.is_synthetic` / `rulesets.is_synthetic` flags; `SourceVaultManager` & `CitationGuard` strict citation span/page/version validation | SQL schema constraints, CitationGuard & SourceVault unit tests | Ph 0, Ph 2, Ph 4 Implemented |
 | NNR-03 | Explicitly label synthetic fixtures until organizer journey is confirmed | `docs/source-manifest.md`, `SYNTHETIC_DEV_FIXTURE` metadata in rulesets/cases, UI synthetic-mode banner | UI smoke test + fixture schema assertions | Ph 1, Ph 2 |
 | NNR-04 | Never perform real government submissions | No external portal connectors; `readiness_packs.watermark_text` enforced server-side | Unit tests + Readiness Pack export inspection | Ph 1, Ph 5 |
@@ -29,7 +29,7 @@
 | MOD-06 | EvidenceGraph | `backend/app/modules/evidence_graph/` | `evidence_edges` | Ph 2 Implemented |
 | MOD-07 | Regulatory State Ledger | `backend/app/modules/regulatory_ledger/` | `regulatory_state_ledger` | Ph 2 Implemented |
 | MOD-08 | AuthorityBridge | `backend/app/modules/authority_bridge/` | `escalation_cases` | Ph 2 triggers, Ph 6 queue |
-| MOD-09 | Readiness Pack | `backend/app/modules/readiness_pack/` | `readiness_packs` | Ph 2 decision pack, Ph 5 PDF |
+| MOD-09 | Readiness Pack | `backend/app/modules/readiness_pack/` (`pdf_renderer.py`) | `readiness_packs` (`readiness-artifacts` bucket) | Ph 5 Verified (Extended pack + PyMuPDF multi-page watermarked PDF + ACL download) |
 | MOD-10 | Evaluation Harness | `backend/app/modules/evaluation_harness/` | `evaluation_runs`, `evaluation_case_results` | Ph 7 |
 
 ## 3. Required Workflows & Demonstration Scenarios
@@ -58,11 +58,11 @@
 | UI-01 | Language Selection | `/language` | All | Interactive EN/HI/KN sync + `PATCH /language` | Ph 3 Implemented |
 | UI-02 | Voice Workspace | `/workspace` | Applicant | Live MediaRecorder mic, visualizer, consent, candidates, playback | Ph 3 Implemented |
 | UI-03 | Business Facts | `/facts` | Applicant, Reviewer | Shell + schema layout | Ph 3, Ph 5 |
-| UI-04 | Regulatory Pathway | `/pathway` | Applicant, Reviewer | Shell + applicability/fulfilment matrix legend | Ph 2, Ph 5 |
+| UI-04 | Regulatory Pathway | `/pathway` | Applicant, Reviewer | Dual-axis ledger + interactive `EvidenceGraphViewer` (SVG DAG + accessible list + PathDelta filter) | Ph 5 Implemented |
 | UI-05 | Document Checklist | `/checklist` | Applicant | Shell + checklist layout | Ph 5 |
 | UI-06 | Document Intake | `/documents` | Applicant | Binary PDF/JPEG/PNG private upload, DocIntel provenance, discrepancy voice/UI resolution -> PathDelta | Ph 4 Stage C Implemented |
 | UI-07 | Pathway Change Comparison | `/delta` | Applicant, Reviewer | Shell + diff structure | Ph 5 |
-| UI-08 | Readiness Report | `/readiness` | Applicant, Reviewer | Shell + watermark notice | Ph 5 |
+| UI-08 | Readiness Report | `/readiness` | Applicant, Reviewer | Complete vs incomplete pack status, private PDF generate/download, SHA-256 + invalidated historical markers | Ph 5 Implemented |
 | UI-09 | Mock Escalation | `/escalation` | Applicant, Reviewer | Shell + escalation view | Ph 6 |
 | UI-10 | Reviewer Workspace | `/reviewer` | Reviewer, Admin | Shell + role-restricted badge | Ph 6 |
 | UI-11 | Source Administration | `/sources` | Reviewer, Admin | SourceVault ingest/review/activate/supersede & Hybrid RAG + CitationGuard tester | Ph 4 Stage C Implemented |

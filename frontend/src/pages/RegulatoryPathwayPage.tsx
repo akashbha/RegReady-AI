@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { EvidenceGraphViewer } from "@/components/EvidenceGraphViewer";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAppState } from "@/context/AppStateContext";
 
 export function RegulatoryPathwayPage() {
-  const { activeCase, evaluateActiveCase, caseLoading } = useAppState();
+  const { activeCase, evaluateActiveCase, caseLoading, caseError } = useAppState();
 
   if (!activeCase) {
     return (
@@ -164,31 +165,18 @@ export function RegulatoryPathwayPage() {
         </CardContent>
       </Card>
 
-      {/* EvidenceGraph summary */}
-      {activeCase.latest_evidence_graph && (
-        <Card>
-          <CardHeader>
-            <CardTitle>EvidenceGraph provenance snapshot</CardTitle>
-            <CardDescription>
-              Machine-readable graph links connecting fact versions, uploaded documents, source
-              clauses, rule executions, and ledger decisions.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="text-xs text-ink-muted space-y-2">
-            <p>
-              Graph size:{" "}
-              <span className="font-mono text-ink">
-                {activeCase.latest_evidence_graph.nodes.length} nodes
-              </span>{" "}
-              and{" "}
-              <span className="font-mono text-ink">
-                {activeCase.latest_evidence_graph.edges.length} directed edges
-              </span>{" "}
-              at revision {activeCase.latest_evidence_graph.case_revision}.
-            </p>
-          </CardContent>
-        </Card>
-      )}
+      {/* Interactive EvidenceGraph Visualization */}
+      <EvidenceGraphViewer
+        graph={activeCase.latest_evidence_graph}
+        ledgerItems={ledger}
+        latestDelta={
+          activeCase.delta_history.length > 0
+            ? activeCase.delta_history[activeCase.delta_history.length - 1]
+            : null
+        }
+        loading={caseLoading}
+        error={caseError?.message ?? null}
+      />
     </div>
   );
 }

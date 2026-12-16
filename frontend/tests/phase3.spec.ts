@@ -152,7 +152,7 @@ test.describe("Phase 3 Voice Workspace, Consent, Fallbacks & Confirmation E2E", 
 
     let turnCounter = 0;
 
-    await page.route("**/api/v1/cases/*/voice/text-turn", async (route) => {
+    await page.route("**/api/v1/cases/*/{voice,workflow}/text-turn", async (route) => {
       turnCounter += 1;
       const url = route.request().url();
       const caseId = url.split("/cases/")[1].split("/")[0];

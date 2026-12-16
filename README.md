@@ -10,9 +10,13 @@
 - **Speech & LLM**: Replaceable provider adapters for Sarvam STT/TTS and configurable LLM structured extraction.
 - **Verification**: Pytest (`backend/tests/`), TypeScript + Vite build, and Playwright E2E (`frontend/tests/`).
 
-## Documentation (Phase 0–4 Stage C)
+## Documentation (Phase 0–5)
 
 - [System Architecture](docs/architecture.md)
+- [Phase 5 Bounded LangGraph Workflow Specification](docs/phase5-workflow-specification.md)
+- [Phase 5 Readiness PDF Artifact Specification](docs/phase5-artifact-specification.md)
+- [Phase 5 Test Plan](docs/phase5-test-plan.md)
+- [Phase 5 Verification Report](docs/phase5-verification-report.md)
 - [Migration `0006` Review & Verification Report](docs/migration-0006-review-report.md)
 - [Knowledge Engine & Hybrid RAG Specification](docs/knowledge-engine-specification.md)
 - [SourceVault Governance Specification](docs/source-governance-specification.md)

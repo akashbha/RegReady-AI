@@ -100,8 +100,46 @@ class StructuredSourceCitation(BaseModel):
     clause_ref: str
 
 
+class ReadinessPdfArtifactMeta(BaseModel):
+    """Private Storage metadata and SHA-256 provenance for a rendered PDF pack."""
+
+    storage_bucket: str = "readiness-artifacts"
+    storage_object_path: str
+    filename: str
+    mime_type: str = "application/pdf"
+    sha256_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    size_bytes: int = Field(gt=0)
+    generated_at: datetime
+    case_revision: int = Field(ge=0)
+    language_code: str = "en-IN"
+
+
+def _canonical_uuid_segment(value: str) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"regready:{value}"))
+
+
+def build_readiness_pdf_object_path(
+    *,
+    owner_user_id: str,
+    case_id: str,
+    pack_id: str,
+    filename: str,
+) -> str:
+    """Construct canonical private bucket object key for readiness PDF artifacts."""
+    owner_seg = _canonical_uuid_segment(owner_user_id)
+    case_seg = _canonical_uuid_segment(case_id)
+    pack_seg = _canonical_uuid_segment(pack_id)
+    clean_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename.strip() or "readiness-pack.pdf")
+    if not clean_name.lower().endswith(".pdf"):
+        clean_name = f"{clean_name}.pdf"
+    return f"{owner_seg}/{case_seg}/{pack_seg}/{clean_name}"
+
+
 class StructuredDecisionPack(BaseModel):
-    """Complete deterministic Readiness Decision Pack (Phase 2 structured JSON output)."""
+    """Complete deterministic Readiness Decision Pack (Phase 2/5 structured JSON output)."""
 
     pack_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     case_id: str
@@ -110,12 +148,24 @@ class StructuredDecisionPack(BaseModel):
     pack_type: PackType
     status: str = Field(default="current", pattern="^(current|invalidated)$")
     readiness_outcome: ReadinessOutcome
+    business_name: str | None = None
+    journey_id: str = "SYNTHETIC-MSME-REG-2026"
+    journey_version: str = "1.0.0-synthetic"
+    ruleset_id: str | None = None
+    ruleset_version: str | None = None
+    pack_version_label: str = "v1-readiness"
+    is_complete_mock_package: bool = False
     evaluated_pathway: str | None = None
     confirmed_facts: list[ConfirmedFactSummary] = Field(default_factory=list)
     requirement_ledger: list[LedgerRequirementState] = Field(default_factory=list)
     missing_information: list[str] = Field(default_factory=list)
     missing_evidence: list[str] = Field(default_factory=list)
     unmet_requirements: list[str] = Field(default_factory=list)
+    conditional_or_unmet_reasons: list[str] = Field(default_factory=list)
+    document_contradiction_summary: list[str] = Field(default_factory=list)
+    delta_summary: str | None = None
+    escalation_reasons: list[str] = Field(default_factory=list)
+    permissible_next_actions: list[str] = Field(default_factory=list)
     conflicting_items: list[str] = Field(default_factory=list)
     source_references: list[str] = Field(default_factory=list)
     cited_sources: list[StructuredSourceCitation] = Field(default_factory=list)
@@ -127,6 +177,7 @@ class StructuredDecisionPack(BaseModel):
         "Development-only synthetic readiness guidance. Never submits to government portals "
         "and never grants official approval, eligibility guarantee, or compliance certification."
     )
+    artifact: ReadinessPdfArtifactMeta | None = None
     invalidated_reason: str | None = None
     invalidated_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -263,6 +314,14 @@ class ReadinessDecisionEngine:
         audit_references: list[str],
         is_synthetic: bool = True,
         watermark_text: str = SYNTHETIC_WATERMARK_TEXT,
+        business_name: str | None = None,
+        journey_id: str = "SYNTHETIC-MSME-REG-2026",
+        journey_version: str = "1.0.0-synthetic",
+        ruleset_id: str | None = None,
+        ruleset_version: str | None = None,
+        document_contradiction_summary: list[str] | None = None,
+        delta_summary: str | None = None,
+        escalation_reasons: list[str] | None = None,
     ) -> StructuredDecisionPack:
         """Build a fully traceable, watermarked StructuredDecisionPack."""
         outcome, next_action = cls.determine_outcome(
@@ -326,6 +385,36 @@ class ReadinessDecisionEngine:
             for item in ledger_items
             if item.fulfilment_status == RequirementFulfilment.UNMET
         ]
+        conditional_or_unmet_reasons = [
+            f"{item.requirement_code} ({item.applicability.value}/{item.fulfilment_status.value}): "
+            f"{item.rationale}"
+            for item in ledger_items
+            if item.applicability
+            in {RequirementApplicability.CONDITIONAL, RequirementApplicability.UNRESOLVED}
+            or item.fulfilment_status
+            in {RequirementFulfilment.UNMET, RequirementFulfilment.CONFLICTING}
+        ]
+        permissible_actions = [next_action]
+        if missing_information:
+            permissible_actions.append(
+                f"Provide & confirm missing facts via Voice or Business Facts: "
+                f"{', '.join(missing_information)}."
+            )
+        if missing_evidence:
+            permissible_actions.append(
+                f"Upload and verify supporting documents in Document Intake: "
+                f"{', '.join(missing_evidence)}."
+            )
+        if document_contradiction_summary or conflicting_items:
+            permissible_actions.append(
+                "Resolve document-vs-speech contradictions via DocIntel resolution before mock "
+                "preparation."
+            )
+        if escalation_reasons:
+            permissible_actions.append(
+                "Await authorized human reviewer clarification in Escalation / Reviewer Workspace."
+            )
+
         source_references = sorted(
             {
                 f"{item.source_reference} ({item.clause_reference})"
@@ -335,6 +424,7 @@ class ReadinessDecisionEngine:
         )
 
         assert_no_prohibited_claims(next_action)
+        is_complete_mock = pack_type == PackType.MOCK_APPLICATION
 
         return StructuredDecisionPack(
             case_id=case_id,
@@ -343,12 +433,24 @@ class ReadinessDecisionEngine:
             pack_type=pack_type,
             status="current",
             readiness_outcome=outcome,
+            business_name=business_name,
+            journey_id=journey_id,
+            journey_version=journey_version,
+            ruleset_id=ruleset_id,
+            ruleset_version=ruleset_version,
+            pack_version_label=f"v{version_no}-{pack_type.value}",
+            is_complete_mock_package=is_complete_mock,
             evaluated_pathway=evaluated_pathway,
             confirmed_facts=confirmed_facts,
             requirement_ledger=ledger_items,
             missing_information=missing_information,
             missing_evidence=missing_evidence,
             unmet_requirements=unmet_requirements,
+            conditional_or_unmet_reasons=conditional_or_unmet_reasons,
+            document_contradiction_summary=list(document_contradiction_summary or []),
+            delta_summary=delta_summary,
+            escalation_reasons=list(escalation_reasons or []),
+            permissible_next_actions=permissible_actions,
             conflicting_items=sorted(set(conflicting_items)),
             source_references=source_references,
             recommended_next_action=next_action,

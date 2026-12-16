@@ -37,7 +37,11 @@ from app.modules.path_delta import (
     EvidenceSubmissionRecord,
     PathDeltaSummary,
 )
-from app.modules.readiness_pack import StructuredDecisionPack, StructuredSourceCitation
+from app.modules.readiness_pack import (
+    ReadinessPdfArtifactMeta,
+    StructuredDecisionPack,
+    StructuredSourceCitation,
+)
 from app.modules.vaani_engine import SpeechEvidenceRecord
 from app.modules.vaani_engine.extraction import (
     CandidateExtractionStatus,
@@ -625,38 +629,134 @@ class PostgresCaseRepository:
                 )
 
         # 6. Readiness Packs & structured SourceVault citation links
+        cur.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'readiness_packs'
+                  AND column_name = 'artifact_sha256'
+            ) AS has_phase5_artifacts
+            """
+        )
+        has_phase5_artifacts = bool((cur.fetchone() or {}).get("has_phase5_artifacts"))
+
         for pack in aggregate.packs:
             pack_uuid = _to_uuid(pack.pack_id)
-            cur.execute(
-                """
-                INSERT INTO public.readiness_packs (
-                    id, case_id, pack_type, version_no, status, watermark_text,
-                    payload_json, invalidated_reason, case_revision, readiness_outcome,
-                    created_at, invalidated_at
+            art = pack.artifact
+            if has_phase5_artifacts:
+                cur.execute(
+                    """
+                    INSERT INTO public.readiness_packs (
+                        id, case_id, pack_type, version_no, status, watermark_text,
+                        payload_json, invalidated_reason, case_revision, readiness_outcome,
+                        created_at, invalidated_at,
+                        artifact_storage_bucket, artifact_storage_path, artifact_filename,
+                        artifact_mime_type, artifact_sha256, artifact_size_bytes,
+                        artifact_generated_at, artifact_case_revision, artifact_language
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        invalidated_reason = EXCLUDED.invalidated_reason,
+                        invalidated_at = EXCLUDED.invalidated_at,
+                        payload_json = EXCLUDED.payload_json,
+                        readiness_outcome = EXCLUDED.readiness_outcome,
+                        artifact_storage_bucket = COALESCE(
+                            public.readiness_packs.artifact_storage_bucket,
+                            EXCLUDED.artifact_storage_bucket
+                        ),
+                        artifact_storage_path = COALESCE(
+                            public.readiness_packs.artifact_storage_path,
+                            EXCLUDED.artifact_storage_path
+                        ),
+                        artifact_filename = COALESCE(
+                            public.readiness_packs.artifact_filename,
+                            EXCLUDED.artifact_filename
+                        ),
+                        artifact_mime_type = COALESCE(
+                            public.readiness_packs.artifact_mime_type,
+                            EXCLUDED.artifact_mime_type
+                        ),
+                        artifact_sha256 = COALESCE(
+                            public.readiness_packs.artifact_sha256,
+                            EXCLUDED.artifact_sha256
+                        ),
+                        artifact_size_bytes = COALESCE(
+                            public.readiness_packs.artifact_size_bytes,
+                            EXCLUDED.artifact_size_bytes
+                        ),
+                        artifact_generated_at = COALESCE(
+                            public.readiness_packs.artifact_generated_at,
+                            EXCLUDED.artifact_generated_at
+                        ),
+                        artifact_case_revision = COALESCE(
+                            public.readiness_packs.artifact_case_revision,
+                            EXCLUDED.artifact_case_revision
+                        ),
+                        artifact_language = COALESCE(
+                            public.readiness_packs.artifact_language,
+                            EXCLUDED.artifact_language
+                        )
+                    """,
+                    (
+                        pack_uuid,
+                        case_uuid,
+                        pack.pack_type.value,
+                        pack.version_no,
+                        pack.status,
+                        pack.synthetic_watermark,
+                        Jsonb(pack.model_dump(mode="json")),
+                        pack.invalidated_reason,
+                        pack.case_revision,
+                        pack.readiness_outcome.value,
+                        pack.created_at,
+                        pack.invalidated_at,
+                        art.storage_bucket if art else None,
+                        art.storage_object_path if art else None,
+                        art.filename if art else None,
+                        art.mime_type if art else None,
+                        art.sha256_hash if art else None,
+                        art.size_bytes if art else None,
+                        art.generated_at if art else None,
+                        art.case_revision if art else None,
+                        art.language_code if art else None,
+                    ),
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (id) DO UPDATE SET
-                    status = EXCLUDED.status,
-                    invalidated_reason = EXCLUDED.invalidated_reason,
-                    invalidated_at = EXCLUDED.invalidated_at,
-                    payload_json = EXCLUDED.payload_json,
-                    readiness_outcome = EXCLUDED.readiness_outcome
-                """,
-                (
-                    pack_uuid,
-                    case_uuid,
-                    pack.pack_type.value,
-                    pack.version_no,
-                    pack.status,
-                    pack.synthetic_watermark,
-                    Jsonb(pack.model_dump(mode="json")),
-                    pack.invalidated_reason,
-                    pack.case_revision,
-                    pack.readiness_outcome.value,
-                    pack.created_at,
-                    pack.invalidated_at,
-                ),
-            )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO public.readiness_packs (
+                        id, case_id, pack_type, version_no, status, watermark_text,
+                        payload_json, invalidated_reason, case_revision, readiness_outcome,
+                        created_at, invalidated_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        invalidated_reason = EXCLUDED.invalidated_reason,
+                        invalidated_at = EXCLUDED.invalidated_at,
+                        payload_json = EXCLUDED.payload_json,
+                        readiness_outcome = EXCLUDED.readiness_outcome
+                    """,
+                    (
+                        pack_uuid,
+                        case_uuid,
+                        pack.pack_type.value,
+                        pack.version_no,
+                        pack.status,
+                        pack.synthetic_watermark,
+                        Jsonb(pack.model_dump(mode="json")),
+                        pack.invalidated_reason,
+                        pack.case_revision,
+                        pack.readiness_outcome.value,
+                        pack.created_at,
+                        pack.invalidated_at,
+                    ),
+                )
             if has_stage_c_schema:
                 for cite in pack.cited_sources:
                     cur.execute(
@@ -1313,17 +1413,35 @@ class PostgresCaseRepository:
                 )
                 inv_at = inv_at or datetime.now(UTC)
             pack_cites = citations_by_pack.get(pid) or pack_obj.cited_sources
+            hydrated_artifact = pack_obj.artifact
+            if pr.get("artifact_sha256") and pr.get("artifact_storage_path"):
+                hydrated_artifact = ReadinessPdfArtifactMeta(
+                    storage_bucket=str(pr.get("artifact_storage_bucket") or "readiness-artifacts"),
+                    storage_object_path=str(pr["artifact_storage_path"]),
+                    filename=str(pr.get("artifact_filename") or "readiness-pack.pdf"),
+                    mime_type=str(pr.get("artifact_mime_type") or "application/pdf"),
+                    sha256_hash=str(pr["artifact_sha256"]),
+                    size_bytes=int(pr.get("artifact_size_bytes") or 1),
+                    generated_at=pr.get("artifact_generated_at") or pr["created_at"],
+                    case_revision=int(
+                        pr.get("artifact_case_revision")
+                        if pr.get("artifact_case_revision") is not None
+                        else pack_obj.case_revision
+                    ),
+                    language_code=str(pr.get("artifact_language") or "en-IN"),
+                )
+            final_status = "invalidated" if pack_status == "invalidated" else pack_obj.status
             packs.append(
                 pack_obj.model_copy(
                     update={
-                        "status": (
-                            "invalidated"
-                            if pack_status == "invalidated"
-                            else pack_obj.status
+                        "status": final_status,
+                        "is_complete_mock_package": (
+                            pack_obj.is_complete_mock_package and final_status == "current"
                         ),
                         "invalidated_reason": inv_reason or pack_obj.invalidated_reason,
                         "invalidated_at": inv_at or pack_obj.invalidated_at,
                         "cited_sources": pack_cites,
+                        "artifact": hydrated_artifact,
                     }
                 )
             )

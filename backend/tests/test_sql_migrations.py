@@ -113,3 +113,29 @@ def test_phase4_migration_0006_adds_rag_docintel_rls_and_vector_constraints() ->
         "FROM PUBLIC, anon, authenticated;"
     ) in p4_sql
     assert "regready_app_runtime" in p4_sql
+
+
+def test_phase5_migration_0007_adds_checkpoints_pdf_artifacts_and_triggers() -> None:
+    p5_sql = (MIGRATIONS_DIR / "0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "CREATE TABLE IF NOT EXISTS public.workflow_checkpoints" in p5_sql
+    assert "ALTER TABLE public.workflow_checkpoints ENABLE ROW LEVEL SECURITY;" in p5_sql
+    assert "workflow_checkpoints_select" in p5_sql
+    assert "workflow_checkpoints_owner_insert" in p5_sql
+    assert "workflow_checkpoints_owner_update" in p5_sql
+    assert (
+        "GRANT SELECT, INSERT, UPDATE ON public.workflow_checkpoints "
+        "TO regready_app_runtime" in p5_sql
+    )
+    assert "trg_workflow_checkpoints_updated_at" in p5_sql
+    assert "ADD COLUMN IF NOT EXISTS artifact_storage_bucket text" in p5_sql
+    assert "ADD COLUMN IF NOT EXISTS artifact_sha256 text" in p5_sql
+    assert "chk_readiness_packs_artifact_sha256" in p5_sql
+    assert "chk_readiness_packs_artifact_bucket" in p5_sql
+    assert "chk_readiness_packs_artifact_completeness" in p5_sql
+    assert "protect_readiness_pack_artifact_invalidation()" in p5_sql
+    assert "trg_readiness_packs_protect_artifacts" in p5_sql
+    # Never weaken audit or historical immutability
+    assert "DELETE FROM" not in p5_sql
+    assert "DROP TABLE" not in p5_sql

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { AlertTriangle, Check, Edit3, Loader2, RefreshCw, Volume2, XCircle } from "lucide-react";
+import { AlertTriangle, Check, Edit3, GitBranch, Loader2, RefreshCw, Volume2, XCircle } from "lucide-react";
 import { AudioRecorderPanel } from "@/components/AudioRecorderPanel";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -19,11 +19,14 @@ export function VoiceWorkspacePage() {
     authToken,
     caseLoading,
     switchLanguage,
-    submitVoiceTurn,
-    submitTextTurn,
+    runWorkflowVoiceTurn,
+    runWorkflowTextTurn,
+    resumeWorkflow,
     confirmCandidates,
     speakText,
     probeLiveProviders,
+    workflowState,
+    lastWorkflowStep,
     lastVoiceTurn,
     lastConfirmationTurn,
     lastSpokenAudioUrl,
@@ -67,7 +70,7 @@ export function VoiceWorkspacePage() {
     abortControllerRef.current?.abort();
     const ctrl = new AbortController();
     abortControllerRef.current = ctrl;
-    await submitVoiceTurn({
+    await runWorkflowVoiceTurn({
       audioBlob: blob,
       filename,
       languageCode: sttLanguage,
@@ -79,7 +82,7 @@ export function VoiceWorkspacePage() {
 
   const handleSubmitText = async () => {
     if (!textInput.trim()) return;
-    const res = await submitTextTurn({
+    const res = await runWorkflowTextTurn({
       text: textInput.trim(),
       languageCode: selectedLanguage,
       synthesizeReply,
@@ -87,6 +90,29 @@ export function VoiceWorkspacePage() {
     if (res) {
       setTextInput("");
     }
+  };
+
+  const canResumeCheckpoint = Boolean(
+    workflowState?.has_checkpoint &&
+      workflowState.checkpoint &&
+      !workflowState.checkpoint.stale &&
+      workflowState.checkpoint.workflow_status === "awaiting_confirmation",
+  );
+
+  const handleConfirmAction = async (payload: {
+    items: Array<{
+      candidate_id: string;
+      action: "confirm" | "correct" | "reject";
+      corrected_value?: unknown;
+      correction_reason?: string | null;
+    }>;
+    presentedCandidateIds?: string[];
+    synthesizeReply: boolean;
+  }) => {
+    if (canResumeCheckpoint) {
+      return resumeWorkflow(payload);
+    }
+    return confirmCandidates(payload);
   };
 
   const handleRepeatAudio = async () => {
@@ -114,6 +140,15 @@ export function VoiceWorkspacePage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>VaaniEngine voice & multilingual intake</CardTitle>
             <div className="flex flex-wrap gap-1.5">
+              {workflowState?.has_checkpoint && workflowState.checkpoint && (
+                <Badge
+                  variant={workflowState.checkpoint.stale ? "danger" : "satisfied"}
+                  data-testid="lg-checkpoint-badge"
+                >
+                  <GitBranch className="mr-1 h-3 w-3" />
+                  LangGraph: {workflowState.checkpoint.workflow_status}
+                </Badge>
+              )}
               <Badge variant={statusBadgeVariant(speechSvc?.status)}>
                 Speech: {speechSvc?.status || "checking"}
               </Badge>
@@ -217,7 +252,13 @@ export function VoiceWorkspacePage() {
       </Card>
 
       {/* Spoken Response & Repeat Playback */}
-      {(lastSpokenText || lastVoiceTurn?.tts_status === "failed" || lastConfirmationTurn?.tts_status === "failed") && (
+      {(lastSpokenText ||
+        lastVoiceTurn?.tts_status === "failed" ||
+        lastConfirmationTurn?.tts_status === "failed" ||
+        lastWorkflowStep?.tts_status === "failed" ||
+        Boolean(lastWorkflowStep?.recoverable_error) ||
+        Boolean(workflowState?.checkpoint?.recoverable_error) ||
+        Boolean(workflowState?.checkpoint?.stale)) && (
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -235,13 +276,27 @@ export function VoiceWorkspacePage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {workflowState?.checkpoint?.stale && (
+              <Alert variant="warning" data-testid="stale-checkpoint-alert">
+                {workflowState.checkpoint.stale_reason ||
+                  "Checkpoint is stale after case updates. Submit a new voice or text turn to re-anchor workflow state."}
+              </Alert>
+            )}
+            {(lastWorkflowStep?.recoverable_error || workflowState?.checkpoint?.recoverable_error) && (
+              <Alert variant="warning" data-testid="workflow-recoverable-alert">
+                {lastWorkflowStep?.recoverable_error || workflowState?.checkpoint?.recoverable_error}
+              </Alert>
+            )}
             {lastSpokenText && <p className="text-sm text-ink">{lastSpokenText}</p>}
             {(lastVoiceTurn?.tts_status === "failed" ||
-              lastConfirmationTurn?.tts_status === "failed") && (
+              lastConfirmationTurn?.tts_status === "failed" ||
+              lastWorkflowStep?.tts_status === "failed") && (
               <Alert variant="warning">
                 Speech playback failed (
-                {lastVoiceTurn?.tts_error || lastConfirmationTurn?.tts_error}); text response and
-                any confirmed case updates were preserved safely.
+                {lastVoiceTurn?.tts_error ||
+                  lastConfirmationTurn?.tts_error ||
+                  lastWorkflowStep?.tts_error}
+                ); text response and any confirmed case updates were preserved safely.
               </Alert>
             )}
             {lastSpokenAudioUrl && (
@@ -305,7 +360,7 @@ export function VoiceWorkspacePage() {
                   size="sm"
                   disabled={caseLoading}
                   onClick={() =>
-                    void confirmCandidates({
+                    void handleConfirmAction({
                       items: confirmableGroup.map((c) => ({
                         candidate_id: c.candidate_id,
                         action: "confirm",
@@ -393,7 +448,7 @@ export function VoiceWorkspacePage() {
                             size="sm"
                             disabled={caseLoading || !correctedDraft.trim()}
                             onClick={async () => {
-                              const ok = await confirmCandidates({
+                              const ok = await handleConfirmAction({
                                 items: [
                                   {
                                     candidate_id: cand.candidate_id,
@@ -431,7 +486,7 @@ export function VoiceWorkspacePage() {
                             size="sm"
                             disabled={caseLoading}
                             onClick={() =>
-                              void confirmCandidates({
+                              void handleConfirmAction({
                                 items: [
                                   { candidate_id: cand.candidate_id, action: "confirm" },
                                 ],
@@ -464,7 +519,7 @@ export function VoiceWorkspacePage() {
                           variant="ghost"
                           disabled={caseLoading}
                           onClick={() =>
-                            void confirmCandidates({
+                            void handleConfirmAction({
                               items: [{ candidate_id: cand.candidate_id, action: "reject" }],
                               synthesizeReply: false,
                             })

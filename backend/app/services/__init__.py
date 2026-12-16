@@ -40,8 +40,12 @@ from app.modules.path_delta import EvidenceSubmissionRecord, PathDeltaEngine
 from app.modules.readiness_pack import (
     ReadinessDecisionEngine,
     ReadinessOutcome,
+    ReadinessPdfArtifactMeta,
     StructuredDecisionPack,
+    _canonical_uuid_segment,
+    build_readiness_pdf_object_path,
 )
+from app.modules.readiness_pack.pdf_renderer import ReadinessPdfRenderer
 from app.modules.synthetic_journey import (
     SYNTHETIC_JOURNEY_ID,
     build_evidence_records,
@@ -281,6 +285,25 @@ class DeterministicCaseService:
         )
         aggregate.audit_logs.append(audit_eval)
 
+        doc_contradiction_summary = [
+            f"{d.field_key}: speech/case={d.spoken_value} vs doc={d.document_value} "
+            f"({d.description})"
+            for ext in aggregate.document_extractions
+            for d in ext.discrepancies
+        ]
+        delta_text = None
+        if snapshot.delta is not None:
+            delta_text = (
+                f"Pathway {snapshot.delta.previous_pathway or 'NONE'} -> "
+                f"{snapshot.delta.new_pathway or 'NONE'} "
+                f"({len(snapshot.delta.changes)} requirement transitions; "
+                f"invalidated {len(snapshot.delta.invalidated_pack_ids)} prior pack(s))"
+            )
+        esc_reasons = [
+            f"{esc.trigger_reason.value} ({esc.status}): {esc.summary}"
+            for esc in aggregate.escalations
+        ]
+
         pack = ReadinessDecisionEngine.build_decision_pack(
             case_id=aggregate.case_id,
             case_revision=aggregate.case_revision,
@@ -293,6 +316,14 @@ class DeterministicCaseService:
             audit_references=[a.audit_id for a in aggregate.audit_logs[-5:]],
             is_synthetic=True,
             watermark_text=manifest.watermark_text,
+            business_name=aggregate.business_name,
+            journey_id=manifest.journey_id,
+            journey_version=manifest.journey_version,
+            ruleset_id=manifest.ruleset_id,
+            ruleset_version=manifest.ruleset_version,
+            document_contradiction_summary=doc_contradiction_summary,
+            delta_summary=delta_text,
+            escalation_reasons=esc_reasons,
         )
 
         if pack.readiness_outcome == ReadinessOutcome.HUMAN_CLARIFICATION_REQUIRED:
@@ -950,6 +981,186 @@ class DeterministicCaseService:
             principal=principal,
         )
         return doc, data
+
+    def _require_authorized_pack(
+        self,
+        *,
+        case_id: str,
+        pack_id: str,
+        principal: AuthPrincipal,
+        write: bool = False,
+    ) -> tuple[BusinessCaseAggregate, StructuredDecisionPack]:
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        self._enforce_case_access(aggregate, principal, write=write)
+        pack = next((p for p in aggregate.packs if p.pack_id == pack_id), None)
+        if pack is None or pack.case_id != aggregate.case_id:
+            raise NotFoundDomainError(
+                f"Readiness pack '{pack_id}' was not found on case '{case_id}'."
+            )
+        return aggregate, pack
+
+    def generate_readiness_pdf(
+        self,
+        *,
+        case_id: str,
+        pack_id: str,
+        principal: AuthPrincipal,
+        storage: PrivateDocumentStorage,
+        language_code: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, StructuredDecisionPack, ReadinessPdfArtifactMeta]:
+        """Render, store in private readiness-artifacts, & bind SHA-256 to pack revision."""
+        aggregate, pack = self._require_authorized_pack(
+            case_id=case_id,
+            pack_id=pack_id,
+            principal=principal,
+            write=True,
+        )
+        # Keep existing immutable artifact idempotently if already generated
+        if pack.artifact is not None:
+            stored = storage.download_object(
+                bucket=pack.artifact.storage_bucket,
+                object_path=pack.artifact.storage_object_path,
+            )
+            if hashlib.sha256(stored.content).hexdigest() == pack.artifact.sha256_hash:
+                return aggregate, pack, pack.artifact
+
+        if pack.status == "current" and pack.case_revision != aggregate.case_revision:
+            raise RevisionConflictError(pack.case_revision, aggregate.case_revision)
+
+        target_lang = language_code or aggregate.preferred_language
+        rendered = ReadinessPdfRenderer.render(
+            pack=pack,
+            case_code=aggregate.case_code,
+            business_name=aggregate.business_name,
+            language_code=target_lang,
+        )
+        object_path = build_readiness_pdf_object_path(
+            owner_user_id=aggregate.owner_user_id,
+            case_id=aggregate.case_id,
+            pack_id=pack.pack_id,
+            filename=rendered.filename,
+        )
+        bucket = self._settings.supabase_storage_packs_bucket
+        storage.upload_object(
+            bucket=bucket,
+            object_path=object_path,
+            content=rendered.pdf_bytes,
+            content_type="application/pdf",
+        )
+        now_utc = datetime.now(UTC)
+        pack.artifact = ReadinessPdfArtifactMeta(
+            storage_bucket=bucket,
+            storage_object_path=object_path,
+            filename=rendered.filename,
+            mime_type="application/pdf",
+            sha256_hash=rendered.sha256_hash,
+            size_bytes=rendered.size_bytes,
+            generated_at=now_utc,
+            case_revision=pack.case_revision,
+            language_code=target_lang,
+        )
+        prev_rev = aggregate.case_revision
+        aggregate.case_revision += 1
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=aggregate.case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="artifact_generated",
+                action=f"pdf_{pack.pack_type.value}",
+                case_revision=aggregate.case_revision,
+                detail={
+                    "pack_id": pack.pack_id,
+                    "pack_status": pack.status,
+                    "pack_case_revision": pack.case_revision,
+                    "artifact_sha256": rendered.sha256_hash,
+                },
+            )
+        )
+        try:
+            saved = self._repo.save_case_with_revision_check(
+                aggregate,
+                expected_revision=prev_rev,
+                principal=principal,
+            )
+        except Exception:
+            try:
+                storage.delete_object(bucket=bucket, object_path=object_path)
+            except Exception as cleanup_exc:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "Compensating storage cleanup failed for %s: %s",
+                    object_path,
+                    cleanup_exc,
+                )
+            raise
+        saved_pack = next(p for p in saved.packs if p.pack_id == pack.pack_id)
+        assert saved_pack.artifact is not None
+        return saved, saved_pack, saved_pack.artifact
+
+    def download_readiness_pdf(
+        self,
+        *,
+        case_id: str,
+        pack_id: str,
+        principal: AuthPrincipal,
+        storage: PrivateDocumentStorage,
+    ) -> tuple[StructuredDecisionPack, StoredObjectData]:
+        """Authorized private artifact download verifying hash integrity at transfer time."""
+        aggregate, pack = self._require_authorized_pack(
+            case_id=case_id,
+            pack_id=pack_id,
+            principal=principal,
+            write=False,
+        )
+        if pack.artifact is None:
+            raise NotFoundDomainError(
+                f"No PDF artifact has been generated yet for readiness pack '{pack_id}'."
+            )
+        expected_prefix = (
+            f"{_canonical_uuid_segment(aggregate.owner_user_id)}/"
+            f"{_canonical_uuid_segment(aggregate.case_id)}/"
+            f"{_canonical_uuid_segment(pack.pack_id)}/"
+        )
+        if not pack.artifact.storage_object_path.startswith(expected_prefix):
+            raise UnauthorizedActionError("Readiness artifact path violates case isolation.")
+        data = storage.download_object(
+            bucket=pack.artifact.storage_bucket,
+            object_path=pack.artifact.storage_object_path,
+        )
+        if hashlib.sha256(data.content).hexdigest() != pack.artifact.sha256_hash:
+            raise DomainValidationError(
+                "Stored PDF artifact checksum failed integrity verification.",
+                code="artifact_checksum_mismatch",
+            )
+        return pack, data
+
+    def issue_readiness_pdf_signed_url(
+        self,
+        *,
+        case_id: str,
+        pack_id: str,
+        principal: AuthPrincipal,
+        storage: PrivateDocumentStorage,
+        expires_in_seconds: int = 30,
+    ) -> SignedDownloadUrl:
+        """Issue short-lived signed download URL for readiness PDF after ACL check."""
+        aggregate, pack = self._require_authorized_pack(
+            case_id=case_id,
+            pack_id=pack_id,
+            principal=principal,
+            write=False,
+        )
+        if pack.artifact is None:
+            raise NotFoundDomainError(
+                f"No PDF artifact has been generated yet for readiness pack '{pack_id}'."
+            )
+        return storage.create_signed_download_url(
+            bucket=pack.artifact.storage_bucket,
+            object_path=pack.artifact.storage_object_path,
+            expires_in_seconds=expires_in_seconds,
+        )
 
     def refuse_official_submission(
         self,

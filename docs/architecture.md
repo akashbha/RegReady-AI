@@ -1,8 +1,8 @@
 # RegReady AI — System Architecture
 
 > **Project**: RegReady AI — EY Techathon 7.0 ("AI for Every Business")  
-> **Status**: Phase 3 Complete (Multilingual Voice via Sarvam `saaras:v4` / `bulbul:v4-flash` & Structured Extraction via Gemini `gemini-3.5-flash-lite` on `SYNTHETIC-MSME-REG-2026` Fixtures; Phase 4 RAG & SQL Live Persistence Queued)  
-> **Last Updated**: 2026-12-13
+> **Status**: Phase 5 Complete (Bounded LangGraph `StateGraph` + Persistent `workflow_checkpoints`, Multi-Page Watermarked PyMuPDF Artifacts, Interactive `EvidenceGraphViewer`; Migration `0007` Staged — Pending Remote Approval; `ORGANIZER_JOURNEY_CONFIRMED = false`)  
+> **Last Updated**: 2026-12-16
 
 ---
 

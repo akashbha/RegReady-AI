@@ -1,0 +1,253 @@
+"""Live PostgreSQL 17 integration tests for Phase 5 Migration 0007, LangGraph checkpoints & PDFs."""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+
+import httpx
+import psycopg
+import pytest
+from pydantic import SecretStr
+
+from app.adapters.llm_adapter import ConfigurableLLMAdapter
+from app.adapters.speech_adapter import SarvamSpeechAdapter
+from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl, StoredObjectData
+from app.db import least_privilege_rls_transaction, open_tls_connection
+from app.modules.business_context import FactUpdateInput
+from app.orchestration.langgraph_workflow import RegReadyWorkflowGraph
+from app.repositories.postgres_repo import PostgresCaseRepository
+from app.services import DeterministicCaseService
+from tests.db_integration.test_postgres17_0006_runtime import _pg_settings, _seed_auth_users
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("TEST_PG17_FRESH_URL"),
+    reason="Disposable PostgreSQL 17 integration URLs (TEST_PG17_FRESH_URL) not configured.",
+)
+
+
+class _InMemoryPrivateStorage(PrivateDocumentStorage):
+    """Test-only private storage stub verifying 0007 artifact persistence in PostgreSQL."""
+
+    def __init__(self) -> None:
+        self._objects: dict[tuple[str, str], StoredObjectData] = {}
+
+    def upload_object(
+        self,
+        *,
+        bucket: str,
+        object_path: str,
+        content: bytes,
+        content_type: str,
+    ) -> None:
+        key = (bucket, object_path)
+        if key in self._objects:
+            raise RuntimeError("Object already exists")
+        self._objects[key] = StoredObjectData(
+            content=content,
+            content_type=content_type,
+        )
+
+    def download_object(self, *, bucket: str, object_path: str) -> StoredObjectData:
+        return self._objects[(bucket, object_path)]
+
+    def create_signed_download_url(
+        self,
+        *,
+        bucket: str,
+        object_path: str,
+        expires_in_seconds: int = 30,
+    ) -> SignedDownloadUrl:
+        from datetime import UTC, datetime, timedelta
+
+        return SignedDownloadUrl(
+            signed_url=f"https://storage.local/{bucket}/{object_path}?exp={expires_in_seconds}",
+            expires_in_seconds=expires_in_seconds,
+            expires_at=datetime.now(UTC) + timedelta(seconds=expires_in_seconds),
+        )
+
+    def delete_object(self, *, bucket: str, object_path: str) -> None:
+        self._objects.pop((bucket, object_path), None)
+
+
+def _mock_llm(settings) -> ConfigurableLLMAdapter:
+    llm_settings = settings.model_copy(
+        update={
+            "llm_provider": "gemini",
+            "llm_model": "gemini-3.5-flash-lite",
+            "llm_api_key": SecretStr("AIza_pg17_mock_key"),
+            "llm_max_retries": 0,
+        }
+    )
+    body = {
+        "intent": "provide_facts",
+        "detected_language_hint": "en-IN",
+        "target_language_switch": None,
+        "candidates": [
+            {
+                "field_id": "enterprise_sector",
+                "raw_extracted_value": "manufacturing",
+                "normalized_value_hint": "manufacturing",
+                "value_type": "enum",
+                "currency": None,
+                "units": None,
+                "transcript_evidence_span": "manufacturing",
+                "is_correction": False,
+                "correction_target": None,
+                "is_negation": False,
+                "is_approximate_or_ambiguous": False,
+                "clarification_reason": None,
+            }
+        ],
+        "missing_information_hints": [],
+        "user_confirmation_target_ids": [],
+    }
+    resp_json = {
+        "responseId": "pg17-mock-llm",
+        "modelVersion": "gemini-3.5-flash-lite",
+        "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}],
+        "usageMetadata": {
+            "promptTokenCount": 100,
+            "candidatesTokenCount": 40,
+            "totalTokenCount": 140,
+        },
+    }
+    return ConfigurableLLMAdapter(
+        llm_settings,
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=resp_json)),
+        retry_base_delay=0.0,
+    )
+
+
+@pytest.mark.asyncio
+async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17() -> None:
+    settings = _pg_settings()
+    admin_conn = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        users = _seed_auth_users(admin_conn)
+        with admin_conn.cursor() as cur:
+            cur.execute(
+                "SELECT to_regclass('public.workflow_checkpoints') AS tbl, "
+                "EXISTS (SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'readiness_packs' "
+                "AND column_name = 'artifact_sha256') AS has_art"
+            )
+            row = dict(cur.fetchone() or {})
+            assert row["tbl"] is not None
+            assert row["has_art"] is True
+        admin_conn.rollback()
+    finally:
+        admin_conn.close()
+
+    app_a = users["applicant_a"]
+    app_b = users["applicant_b"]
+    repo = PostgresCaseRepository(settings)
+    svc = DeterministicCaseService(repo=repo, settings=settings)
+
+    case = svc.create_case(
+        principal=app_a,
+        business_name="PG17 Phase5 MSME",
+        preferred_language="en-IN",
+    )
+    wf = RegReadyWorkflowGraph(
+        repo=repo,
+        settings=settings,
+        speech_adapter=SarvamSpeechAdapter(settings),
+        llm_adapter=_mock_llm(settings),
+    )
+
+    # 1. Run text turn that extracts candidate fact and interrupts via LangGraph checkpoint
+    step1 = await wf.run_turn(
+        case_id=case.case_id,
+        principal=app_a,
+        expected_revision=case.case_revision,
+        channel="text",
+        language_code="en-IN",
+        text_input="Our enterprise sector is manufacturing.",
+    )
+    assert step1.interrupted is True
+    assert step1.checkpoint is not None
+    assert step1.checkpoint.workflow_status == "awaiting_confirmation"
+
+    # 2. Simulate process restart by instantiating a brand-new RegReadyWorkflowGraph
+    wf_restarted = RegReadyWorkflowGraph(
+        repo=PostgresCaseRepository(settings),
+        settings=settings,
+        speech_adapter=SarvamSpeechAdapter(settings),
+        llm_adapter=_mock_llm(settings),
+    )
+    state_after = wf_restarted.get_workflow_state(case_id=case.case_id, principal=app_a)
+    assert state_after.has_checkpoint is True
+    assert state_after.checkpoint is not None
+    assert state_after.checkpoint.stale is False
+    assert len(state_after.pending_candidates) >= 1
+
+    # 3. Verify Applicant B is blocked from reading Applicant A's checkpoint via RLS
+    rt_conn = open_tls_connection(settings, use_app_runtime=True)
+    try:
+        with least_privilege_rls_transaction(
+            rt_conn, user_id=app_b.user_id, role=app_b.role.value
+        ) as cur:
+            cur.execute(
+                "SELECT count(*) AS cnt FROM public.workflow_checkpoints WHERE case_id = %s",
+                (case.case_id,),
+            )
+            assert int((cur.fetchone() or {})["cnt"]) == 0
+    finally:
+        rt_conn.close()
+
+    # 4. Complete facts, generate readiness PDF & verify persistence + immutability
+    cur_case = svc.get_case(case_id=case.case_id, principal=app_a)
+    facts_to_set = [
+        ("enterprise_sector", "manufacturing"),
+        ("annual_turnover_inr", "4200000"),
+        ("employee_count", 18),
+        ("premises_ownership_type", "owned"),
+        ("in_prohibited_heritage_zone", False),
+        ("uses_hazardous_solvents", False),
+        ("uses_automated_machinery", False),
+    ]
+    for fk, fval in facts_to_set:
+        cur_case, _ = svc.apply_fact_update(
+            case_id=cur_case.case_id,
+            principal=app_a,
+            expected_revision=cur_case.case_revision,
+            update=FactUpdateInput(
+                fact_key=fk,
+                value=fval,
+                source_evidence_ref=f"turn:{uuid.uuid4()}",
+                source_type="user_text",
+            ),
+        )
+
+    assert len(cur_case.packs) >= 1
+    latest_pack = cur_case.packs[-1]
+    storage = _InMemoryPrivateStorage()
+    agg_pdf, pack_pdf, meta = svc.generate_readiness_pdf(
+        case_id=cur_case.case_id,
+        pack_id=latest_pack.pack_id,
+        principal=app_a,
+        storage=storage,
+    )
+    assert meta.sha256_hash
+    assert len(agg_pdf.packs[-1].artifact.sha256_hash) == 64  # type: ignore[union-attr]
+
+    # Verify DB trigger blocks mutating artifact_sha256 once stored
+    rt_conn2 = open_tls_connection(settings, use_app_runtime=True)
+    try:
+        with pytest.raises(psycopg.Error):
+            with least_privilege_rls_transaction(
+                rt_conn2, user_id=app_a.user_id, role=app_a.role.value
+            ) as cur:
+                cur.execute(
+                    "UPDATE public.readiness_packs SET artifact_sha256 = %s WHERE id = %s",
+                    ("0" * 64, pack_pdf.pack_id),
+                )
+    finally:
+        rt_conn2.close()
+
+    # Check old checkpoint is automatically detected as stale after external fact mutations
+    stale_state = wf_restarted.get_workflow_state(case_id=case.case_id, principal=app_a)
+    assert stale_state.checkpoint is not None
+    assert stale_state.checkpoint.stale is True

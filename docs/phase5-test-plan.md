@@ -1,0 +1,13 @@
+# RegReady AI — Phase 5 Test Plan
+
+---
+
+## 1. Automated Verification Matrix
+
+| Suite | Location | Scope Verified |
+|-------|----------|----------------|
+| **Migration & Static Schema Checks** | `backend/tests/test_sql_migrations.py`, `test_db_preflight.py` | Verifies `0001`–`0006` unmodified digests + `0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql` SHA-256 (`c9415c13c6e78d664d1f3c442e736802e32cff9380e113827cc9845dfbece32c`), RLS policies, `regready_app_runtime` grants, and artifact immutability triggers. |
+| **Offline LangGraph & PDF Suite** | `backend/tests/test_phase5_langgraph_and_pdf.py` | Real compiled `StateGraph` voice/text intake -> `interrupt()` -> `Command(resume=...)`, unconfirmed candidate isolation, simulated FastAPI restart checkpoint recovery, external mutation staleness detection & refusal, conflicting idempotency `409` + clean replay, Gemini `503` / Sarvam TTS `503` graceful recovery, cross-user checkpoint & PDF `403/404` isolation, multi-page PyMuPDF text extraction + visual pixmap checks across `en-IN`/`hi-IN`/`kn-IN` and all 3 pack variants, PathDelta pack invalidation, security boundary refusals (`/submit`, prompt injection), and all 10 synthetic scenarios + non-dangling EvidenceGraph edges. |
+| **Isolated PostgreSQL 17 + `pgvector` CI** | `backend/tests/db_integration/test_postgres17_0007_phase5.py` (via `.github/workflows/ci.yml`) | Fresh `0001..0007` and upgrade `0001..0005 -> seed -> 0006 -> 0007` under `sslmode=verify-full`, live `workflow_checkpoints` persistence across fresh `RegReadyWorkflowGraph` instances, Applicant B RLS `0`-row isolation, `artifact_sha256` overwrite trigger rejection (`psycopg.Error`), and post-mutation staleness detection. |
+| **Frontend Typecheck & Production Build** | `frontend/npm run typecheck`, `npm run build` | TypeScript strict check + Vite bundle verification for `EvidenceGraphViewer`, `ReadinessReportPage`, `RegulatoryPathwayPage`, `VoiceWorkspacePage`, and `EscalationPage`. |
+| **Desktop & Mobile Playwright E2E** | `frontend/tests/phase5.spec.ts` | End-to-end EvidenceGraph node inspection & accessible list toggle, PathDelta filtering, real binary `.pdf` download (`%PDF-`) + reload persistence, invalidated historical pack banner, Escalation Summary PDF generation/download, and recoverable unconfigured-LLM workflow state across `Desktop Chrome` and `Pixel 7`. |

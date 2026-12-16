@@ -284,3 +284,6 @@ def get_case_repository(settings: Settings) -> CaseRepository:
 def reset_dev_memory_repository() -> None:
     """Clear dev in-memory store strictly for test isolation."""
     _DEV_MEMORY_REPO._cases.clear()
+    from app.orchestration.checkpointer import reset_dev_memory_checkpoints
+
+    reset_dev_memory_checkpoints()

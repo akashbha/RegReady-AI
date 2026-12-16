@@ -301,6 +301,26 @@ export interface ConfirmedFactSummary {
   source_evidence_ref: string;
 }
 
+export interface ReadinessPdfArtifactMeta {
+  storage_bucket: string;
+  storage_object_path: string;
+  filename: string;
+  mime_type: string;
+  sha256_hash: string;
+  size_bytes: number;
+  generated_at: string;
+  case_revision: number;
+  language_code: string;
+}
+
+export interface StructuredSourceCitation {
+  source_id: string;
+  clause_id: string | null;
+  source_code: string;
+  source_version: string;
+  clause_ref: string;
+}
+
 export interface StructuredDecisionPack {
   pack_id: string;
   case_id: string;
@@ -316,6 +336,13 @@ export interface StructuredDecisionPack {
     | "conflicting_evidence"
     | "human_clarification_required"
     | "ready_for_mock_preparation";
+  business_name?: string | null;
+  journey_id?: string;
+  journey_version?: string;
+  ruleset_id?: string | null;
+  ruleset_version?: string | null;
+  pack_version_label?: string;
+  is_complete_mock_package?: boolean;
   evaluated_pathway: string | null;
   confirmed_facts: ConfirmedFactSummary[];
   requirement_ledger: LedgerRequirementState[];
@@ -324,11 +351,18 @@ export interface StructuredDecisionPack {
   unmet_requirements: string[];
   conflicting_items: string[];
   source_references: string[];
+  cited_sources?: StructuredSourceCitation[];
+  conditional_or_unmet_reasons?: string[];
+  document_contradiction_summary?: string[];
+  delta_summary?: string | null;
+  escalation_reasons?: string[];
+  permissible_next_actions?: string[];
   recommended_next_action: string;
   audit_references: string[];
   is_synthetic: boolean;
   synthetic_watermark: string;
   disclaimer: string;
+  artifact?: ReadinessPdfArtifactMeta | null;
   invalidated_reason: string | null;
   invalidated_at: string | null;
   created_at: string;
@@ -699,6 +733,62 @@ export interface KnowledgeBenchmarksResponse {
   voice_benchmark: Record<string, unknown> | null;
   human_voice_recordings_count: number;
   human_voice_evaluation_status: string;
+}
+
+export interface WorkflowCheckpointRecord {
+  checkpoint_id: string;
+  thread_id: string;
+  case_id: string;
+  owner_user_id: string;
+  schema_version: string;
+  workflow_name: string;
+  workflow_status: string;
+  case_revision: number;
+  ruleset_version: string;
+  stale: boolean;
+  stale_reason: string | null;
+  pending_interrupts: unknown[];
+  recoverable_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkflowStateResponse {
+  case_id: string;
+  case_revision: number;
+  ruleset_version: string;
+  has_checkpoint: boolean;
+  checkpoint: WorkflowCheckpointRecord | null;
+  pending_candidates: CandidateFactRecord[];
+  next_question: NextQuestionPrompt | null;
+}
+
+export interface WorkflowStepResult {
+  case: BusinessCaseAggregate;
+  workflow_status: string;
+  interrupted: boolean;
+  interrupt_payload: Record<string, unknown> | null;
+  checkpoint: WorkflowCheckpointRecord | null;
+  turn_record: SpeechEvidenceRecord | null;
+  intent: string;
+  candidates: CandidateFactRecord[];
+  confirmed_fact_keys: string[];
+  corrected_fact_keys: string[];
+  rejected_candidate_ids: string[];
+  response_text: string;
+  response_language: string;
+  tts_status: string;
+  tts_error: string | null;
+  audio_base64: string | null;
+  audio_mime_type: string | null;
+  recoverable_error: string | null;
+  metrics: VoiceProcessingMetric | null;
+}
+
+export interface GenerateReadinessPdfResponse {
+  case: BusinessCaseAggregate;
+  pack: StructuredDecisionPack;
+  artifact: ReadinessPdfArtifactMeta;
 }
 
 export interface BusinessCaseAggregate {
@@ -1201,4 +1291,134 @@ export const regreadyApi = {
     requestJson<KnowledgeBenchmarksResponse>("/api/v1/evaluation/knowledge-benchmarks", {
       token,
     }),
+
+  // Phase 5 Bounded LangGraph Workflow & Readiness PDF APIs
+  getWorkflowState: (token: string, caseId: string) =>
+    requestJson<WorkflowStateResponse>(`/api/v1/cases/${caseId}/workflow/state`, { token }),
+
+  runWorkflowTextTurn: (
+    token: string,
+    caseId: string,
+    payload: {
+      expected_revision: number;
+      text: string;
+      language_code: string;
+      idempotency_key?: string;
+      synthesize_reply?: boolean;
+      verbalize_with_llm?: boolean;
+    },
+  ) =>
+    requestJson<WorkflowStepResult>(`/api/v1/cases/${caseId}/workflow/text-turn`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  runWorkflowVoiceTurn: async (
+    token: string,
+    caseId: string,
+    form: FormData,
+    signal?: AbortSignal,
+  ): Promise<WorkflowStepResult> => {
+    const response = await fetch(`${API_BASE}/api/v1/cases/${caseId}/workflow/turn`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
+      signal,
+    });
+    if (!response.ok) {
+      let code = `http_${response.status}`;
+      let message = `Workflow voice turn failed with HTTP ${response.status}`;
+      try {
+        const payload = (await response.json()) as {
+          detail?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (payload.error?.message) {
+          code = payload.error.code || code;
+          message = payload.error.message;
+        } else if (payload.detail) {
+          message = payload.detail;
+        }
+      } catch {
+        // ignore JSON parse errors
+      }
+      throw new ApiRequestError(response.status, code, message);
+    }
+    return (await response.json()) as WorkflowStepResult;
+  },
+
+  resumeWorkflow: (
+    token: string,
+    caseId: string,
+    payload: {
+      expected_revision: number;
+      items?: Array<{
+        candidate_id: string;
+        action: "confirm" | "correct" | "reject";
+        corrected_value?: unknown;
+        correction_reason?: string | null;
+      }>;
+      presented_candidate_ids?: string[];
+      fact_key?: string | null;
+      value?: unknown;
+      is_explicit_null?: boolean;
+      correction_reason?: string | null;
+      idempotency_key?: string;
+      synthesize_reply?: boolean;
+      verbalize_with_llm?: boolean;
+    },
+  ) =>
+    requestJson<WorkflowStepResult>(`/api/v1/cases/${caseId}/workflow/resume`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  generateReadinessPdf: (
+    token: string,
+    caseId: string,
+    packId: string,
+    languageCode?: string,
+  ) =>
+    requestJson<GenerateReadinessPdfResponse>(
+      `/api/v1/cases/${caseId}/readiness/${packId}/pdf`,
+      {
+        method: "POST",
+        token,
+        body: languageCode ? { language_code: languageCode } : undefined,
+      },
+    ),
+
+  downloadReadinessPdfBlob: async (
+    token: string,
+    caseId: string,
+    packId: string,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const response = await fetch(
+      `${API_BASE}/api/v1/cases/${caseId}/readiness/${packId}/pdf/download`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/pdf",
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+    if (!response.ok) {
+      throw new ApiRequestError(
+        response.status,
+        `http_${response.status}`,
+        `PDF download failed with HTTP ${response.status}`,
+      );
+    }
+    const cd = response.headers.get("content-disposition") || "";
+    const match = cd.match(/filename="?([^";]+)"?/i);
+    const filename = match?.[1] || `RegReady-${packId.slice(0, 8)}.pdf`;
+    const blob = await response.blob();
+    return { blob, filename };
+  },
 };

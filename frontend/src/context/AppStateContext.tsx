@@ -6,6 +6,7 @@ import {
   type ConfirmationTurnResponse,
   type DocumentExtractionActionResponse,
   type EvaluationDashboardResponse,
+  type GenerateReadinessPdfResponse,
   type KnowledgeBenchmarksResponse,
   type KnowledgeQueryResponse,
   type LanguageOption,
@@ -17,6 +18,8 @@ import {
   type SyntheticScenarioBrief,
   type SystemManifestResponse,
   type VoiceTurnResponse,
+  type WorkflowStateResponse,
+  type WorkflowStepResult,
   regreadyApi,
 } from "@/lib/api";
 
@@ -125,6 +128,42 @@ interface AppStateContextValue {
     mode?: "keyword_only" | "vector_only" | "hybrid";
     speakExplanation?: boolean;
   }) => Promise<KnowledgeQueryResponse | null>;
+  workflowState: WorkflowStateResponse | null;
+  lastWorkflowStep: WorkflowStepResult | null;
+  refreshWorkflowState: (caseId?: string) => Promise<void>;
+  runWorkflowTextTurn: (payload: {
+    text: string;
+    languageCode: string;
+    synthesizeReply: boolean;
+    verbalizeWithLlm?: boolean;
+  }) => Promise<WorkflowStepResult | null>;
+  runWorkflowVoiceTurn: (payload: {
+    audioBlob: Blob;
+    filename: string;
+    languageCode: string;
+    durationSeconds: number;
+    synthesizeReply: boolean;
+    verbalizeWithLlm?: boolean;
+    signal?: AbortSignal;
+  }) => Promise<WorkflowStepResult | null>;
+  resumeWorkflow: (payload: {
+    items?: Array<{
+      candidate_id: string;
+      action: "confirm" | "correct" | "reject";
+      corrected_value?: unknown;
+      correction_reason?: string | null;
+    }>;
+    presentedCandidateIds?: string[];
+    factKey?: string | null;
+    value?: unknown;
+    synthesizeReply: boolean;
+    verbalizeWithLlm?: boolean;
+  }) => Promise<WorkflowStepResult | null>;
+  generateReadinessPdf: (
+    packId: string,
+    languageCode?: string,
+  ) => Promise<GenerateReadinessPdfResponse | null>;
+  downloadReadinessPdf: (packId: string) => Promise<boolean>;
 }
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
@@ -154,6 +193,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     useState<ConfirmationTurnResponse | null>(null);
   const [lastSpokenAudioUrl, setLastSpokenAudioUrl] = useState<string | null>(null);
   const [lastSpokenText, setLastSpokenText] = useState<string | null>(null);
+  const [workflowState, setWorkflowState] = useState<WorkflowStateResponse | null>(null);
+  const [lastWorkflowStep, setLastWorkflowStep] = useState<WorkflowStepResult | null>(null);
   const [evaluationDashboard, setEvaluationDashboard] =
     useState<EvaluationDashboardResponse | null>(null);
   const [backendReachable, setBackendReachable] = useState(false);
@@ -222,6 +263,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setCases([]);
       setScenarios([]);
       setRulesetSummary(null);
+      setWorkflowState(null);
+      setLastWorkflowStep(null);
     }
   };
 
@@ -298,6 +341,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (activeCaseIdRef.current) {
         const refreshed = await regreadyApi.getCase(authToken, activeCaseIdRef.current);
         setActiveCase(refreshed);
+        const wf = await regreadyApi
+          .getWorkflowState(authToken, activeCaseIdRef.current)
+          .catch(() => null);
+        setWorkflowState(wf);
       }
     } catch (err) {
       handleApiFailure(err);
@@ -323,6 +370,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     try {
       const created = await regreadyApi.createCase(authToken, businessName, selectedLanguage);
       setActiveCase(created);
+      setWorkflowState(null);
+      setLastWorkflowStep(null);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
     } catch (err) {
@@ -339,6 +388,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     try {
       const created = await regreadyApi.instantiateScenario(authToken, scenarioId, applyFollowUp);
       setActiveCase(created);
+      setWorkflowState(null);
+      setLastWorkflowStep(null);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
     } catch (err) {
@@ -355,6 +406,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     try {
       const loaded = await regreadyApi.getCase(authToken, caseId);
       setActiveCase(loaded);
+      const wf = await regreadyApi.getWorkflowState(authToken, caseId).catch(() => null);
+      setWorkflowState(wf);
     } catch (err) {
       handleApiFailure(err);
     } finally {
@@ -384,6 +437,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveCase(updated);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
+      if (activeCaseIdRef.current) {
+        const wf = await regreadyApi
+          .getWorkflowState(authToken, activeCaseIdRef.current)
+          .catch(() => null);
+        setWorkflowState(wf);
+      }
       return true;
     } catch (err) {
       handleApiFailure(err);
@@ -409,6 +468,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveCase(updated);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
+      if (activeCaseIdRef.current) {
+        const wf = await regreadyApi
+          .getWorkflowState(authToken, activeCaseIdRef.current)
+          .catch(() => null);
+        setWorkflowState(wf);
+      }
       return true;
     } catch (err) {
       handleApiFailure(err);
@@ -709,6 +774,207 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const refreshWorkflowState = useCallback(
+    async (explicitCaseId?: string) => {
+      const targetId = explicitCaseId || activeCaseIdRef.current;
+      if (!authToken || !targetId) return;
+      try {
+        const res = await regreadyApi.getWorkflowState(authToken, targetId);
+        setWorkflowState(res);
+      } catch {
+        setWorkflowState(null);
+      }
+    },
+    [authToken],
+  );
+
+  const runWorkflowTextTurn = async (payload: {
+    text: string;
+    languageCode: string;
+    synthesizeReply: boolean;
+    verbalizeWithLlm?: boolean;
+  }): Promise<WorkflowStepResult | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.runWorkflowTextTurn(authToken, expectedCaseId, {
+        expected_revision: activeCase.case_revision,
+        text: payload.text,
+        language_code: payload.languageCode,
+        idempotency_key: `lg-txt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        synthesize_reply: payload.synthesizeReply,
+        verbalize_with_llm: Boolean(payload.verbalizeWithLlm),
+      });
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      setLastWorkflowStep(res);
+      await refreshWorkflowState(expectedCaseId);
+      if (res.response_text) {
+        setLastSpokenText(res.response_text);
+      }
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const runWorkflowVoiceTurn = async (payload: {
+    audioBlob: Blob;
+    filename: string;
+    languageCode: string;
+    durationSeconds: number;
+    synthesizeReply: boolean;
+    verbalizeWithLlm?: boolean;
+    signal?: AbortSignal;
+  }): Promise<WorkflowStepResult | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const form = new FormData();
+      form.append("audio", payload.audioBlob, payload.filename);
+      form.append("expected_revision", String(activeCase.case_revision));
+      form.append("language_code", payload.languageCode);
+      form.append("stt_mode", "codemix");
+      form.append("declared_duration_seconds", String(payload.durationSeconds));
+      form.append("synthesize_reply", payload.synthesizeReply ? "true" : "false");
+      form.append("verbalize_with_llm", payload.verbalizeWithLlm ? "true" : "false");
+      form.append(
+        "idempotency_key",
+        `lg-voc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      );
+      const res = await regreadyApi.runWorkflowVoiceTurn(
+        authToken,
+        expectedCaseId,
+        form,
+        payload.signal,
+      );
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      setLastWorkflowStep(res);
+      await refreshWorkflowState(expectedCaseId);
+      if (res.response_text) {
+        setLastSpokenText(res.response_text);
+      }
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const resumeWorkflow = async (payload: {
+    items?: Array<{
+      candidate_id: string;
+      action: "confirm" | "correct" | "reject";
+      corrected_value?: unknown;
+      correction_reason?: string | null;
+    }>;
+    presentedCandidateIds?: string[];
+    factKey?: string | null;
+    value?: unknown;
+    synthesizeReply: boolean;
+    verbalizeWithLlm?: boolean;
+  }): Promise<WorkflowStepResult | null> => {
+    if (!authToken || !activeCase) return null;
+    const expectedCaseId = activeCase.case_id;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.resumeWorkflow(authToken, expectedCaseId, {
+        expected_revision: activeCase.case_revision,
+        items: payload.items,
+        presented_candidate_ids: payload.presentedCandidateIds,
+        fact_key: payload.factKey ?? undefined,
+        value: payload.value,
+        synthesize_reply: payload.synthesizeReply,
+        verbalize_with_llm: Boolean(payload.verbalizeWithLlm),
+        idempotency_key: `lg-res-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      });
+      if (activeCaseIdRef.current !== expectedCaseId) return null;
+      setActiveCase(res.case);
+      setLastWorkflowStep(res);
+      await refreshWorkflowState(expectedCaseId);
+      if (res.response_text) {
+        setLastSpokenText(res.response_text);
+      }
+      if (res.audio_base64 && res.audio_mime_type) {
+        setLastSpokenAudioUrl(`data:${res.audio_mime_type};base64,${res.audio_base64}`);
+      }
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const generateReadinessPdf = async (
+    packId: string,
+    languageCode?: string,
+  ): Promise<GenerateReadinessPdfResponse | null> => {
+    if (!authToken || !activeCase) return null;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.generateReadinessPdf(
+        authToken,
+        activeCase.case_id,
+        packId,
+        languageCode || selectedLanguage,
+      );
+      setActiveCase(res.case);
+      return res;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const downloadReadinessPdf = async (packId: string): Promise<boolean> => {
+    if (!authToken || !activeCase) return false;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const { blob, filename } = await regreadyApi.downloadReadinessPdfBlob(
+        authToken,
+        activeCase.case_id,
+        packId,
+      );
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (err) {
+      handleApiFailure(err);
+      return false;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
   return (
     <AppStateContext.Provider
       value={{
@@ -755,6 +1021,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         uploadAndExtractDocument,
         resolveDocumentExtraction,
         queryKnowledge,
+        workflowState,
+        lastWorkflowStep,
+        refreshWorkflowState,
+        runWorkflowTextTurn,
+        runWorkflowVoiceTurn,
+        resumeWorkflow,
+        generateReadinessPdf,
+        downloadReadinessPdf,
       }}
     >
       {children}
