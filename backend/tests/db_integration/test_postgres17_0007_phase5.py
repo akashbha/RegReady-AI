@@ -284,7 +284,14 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
         )
 
     assert len(cur_case.packs) >= 1
+    assert cur_case.packs[-1].status.value == "invalidated"
+    cur_case = svc.evaluate_case(
+        case_id=cur_case.case_id,
+        principal=app_a,
+        expected_revision=cur_case.case_revision,
+    )
     latest_pack = cur_case.packs[-1]
+    assert latest_pack.status.value == "current"
     storage = _InMemoryPrivateStorage()
     agg_pdf, pack_pdf, meta = svc.generate_readiness_pdf(
         case_id=cur_case.case_id,
@@ -293,7 +300,9 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
         storage=storage,
     )
     assert meta.sha256_hash
-    assert len(agg_pdf.packs[-1].artifact.sha256_hash) == 64  # type: ignore[union-attr]
+    assert pack_pdf.artifact is not None
+    assert len(pack_pdf.artifact.sha256_hash) == 64
+    assert len(agg_pdf.packs) >= 2
 
     # Verify PDF artifact metadata survives fresh repository hydration
     svc_restarted = DeterministicCaseService(
