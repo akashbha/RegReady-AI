@@ -143,7 +143,13 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
             row = dict(cur.fetchone() or {})
             assert row["tbl"] is not None
             assert row["has_art"] is True
-        admin_conn.rollback()
+            # Isolate this test from earlier PG17 supersession tests that flagged ruleset review
+            cur.execute(
+                "UPDATE public.rulesets "
+                "SET source_change_review_required = FALSE, impacted_by_source_id = NULL "
+                "WHERE journey_code = 'SYNTHETIC-MSME-REG-2026'"
+            )
+        admin_conn.commit()
     finally:
         admin_conn.close()
 
