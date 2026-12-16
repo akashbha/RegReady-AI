@@ -16,6 +16,7 @@ from app.adapters.speech_adapter import SarvamSpeechAdapter
 from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl, StoredObjectData
 from app.db import close_connection_pools, least_privilege_rls_transaction, open_tls_connection
 from app.modules.business_context import FactUpdateInput
+from app.modules.vaani_engine.confirmation import CandidateConfirmationItem
 from app.orchestration.langgraph_workflow import RegReadyWorkflowGraph
 from app.repositories.postgres_repo import PostgresCaseRepository
 from app.services import DeterministicCaseService
@@ -196,7 +197,7 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
         case_id=case.case_id,
         principal=app_a,
         expected_revision=state_after.case_revision,
-        items=[{"candidate_id": cand_id, "action": "confirm"}],
+        items=[CandidateConfirmationItem(candidate_id=cand_id, action="confirm")],
     )
     assert resumed.interrupted is False
     assert "enterprise_sector" in resumed.confirmed_fact_keys
