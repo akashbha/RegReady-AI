@@ -17,14 +17,14 @@
 ## 3. Observed Verification Results (Current Workspace)
 
 - **Backend Lint (`ruff check app tests scripts`)**: `All checks passed!`
-- **Backend Offline Tests (`pytest tests --ignore=tests/live --ignore=tests/db_integration -q`)**: **`118 passed` in `9.03s`**.
+- **Backend Offline Tests (`pytest tests --ignore=tests/live --ignore=tests/db_integration -q`)**: **`119 passed` in `9.17s`**.
 - **Frontend Typecheck (`npm run typecheck`)**: Passed cleanly (`0` errors).
 - **Frontend Production Build (`npm run build`)**: Built cleanly (`dist/assets/index-CZiLThhQ.js`, `394.09 kB`).
 - **Desktop & Mobile Playwright E2E (`npx playwright test`)**: **`26 passed` in `42.6s`** across `desktop-chromium` (`13/13`) and `mobile-chromium` Pixel 7 (`13/13`).
 - **Docker Compose Config (`docker compose config -q`)**: Passed cleanly (`DOCKER_COMPOSE_OK`).
 - **Hosted Supabase Dry-Run (`scripts/db_migrate.py --dry-run`)**: Verified `PostgreSQL 17.12`, `0001`–`0008` `already_applied`, and `0009` `pending` (`34b44d126d562e967224c53e9e73b498dc8e872a5255e3cef711c687500796c0`).
-- **PostgreSQL 17 CI Suite (`postgres-17-migration-verify`)**: Configured in [ci.yml](file:///d:/EY-Hackathon/.github/workflows/ci.yml) including [test_postgres17_0009_authority_bridge.py](file:///d:/EY-Hackathon/backend/tests/db_integration/test_postgres17_0009_authority_bridge.py); triggered upon pushing to `origin/main` (local Docker engine unavailable).
+- **PostgreSQL 17 CI Suite (`postgres-17-migration-verify`, CI Run `#36`, ID `50348673033`)**: Verified on commit `37bc54317d7710a07cf254b9da4b86f4fa580c50` — all 3 jobs (`backend-verify`, `frontend-verify`, `postgres-17-migration-verify`) succeeded, Fresh (`0001`–`0009`) + Upgrade (`0001`–`0005` -> seed -> `0006`–`0009`) passed, and **`18/18` PG17 integration tests PASSED** (including `test_migration_0009_authority_bridge_lifecycle_and_rls_pg17`).
 
 ## 4. Migration `0009` Remote Approval Gate
 
-Migration `0009` has **NOT** been applied to `regready-ai`. Do not start Phase 7 until PG17 CI passes cleanly and remote application of `0009` (`SHA-256: 34b44d126d562e967224c53e9e73b498dc8e872a5255e3cef711c687500796c0`) is explicitly approved.
+Migration `0009` has **NOT** been applied to `regready-ai`. Do not start Phase 7 until remote application of `0009` (`SHA-256: 34b44d126d562e967224c53e9e73b498dc8e872a5255e3cef711c687500796c0`, verified in CI Run `#36` / `37bc54317d7710a07cf254b9da4b86f4fa580c50`) is explicitly approved.
