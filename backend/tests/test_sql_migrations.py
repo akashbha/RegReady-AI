@@ -137,6 +137,8 @@ def test_phase5_migration_0007_adds_checkpoints_pdf_artifacts_and_triggers() -> 
     assert "chk_readiness_packs_artifact_sha256" in p5_sql
     assert "chk_readiness_packs_artifact_bucket" in p5_sql
     assert "chk_readiness_packs_artifact_completeness" in p5_sql
+    assert "artifact_storage_bucket IS NOT NULL" in p5_sql
+    assert "artifact_mime_type IS NOT NULL" in p5_sql
     assert "artifact_language IS NULL" in p5_sql
     assert "protect_readiness_pack_artifact_invalidation()" in p5_sql
     assert "NEW.artifact_storage_path IS DISTINCT FROM OLD.artifact_storage_path" in p5_sql

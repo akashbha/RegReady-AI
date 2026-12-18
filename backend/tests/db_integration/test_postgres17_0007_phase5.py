@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from datetime import UTC, datetime
 
 import httpx
 import psycopg
@@ -381,3 +382,113 @@ async def test_phase5_migration_0007_checkpoints_rls_and_pdf_immutability_pg17()
     stale_state = wf_restarted.get_workflow_state(case_id=case.case_id, principal=app_a)
     assert stale_state.checkpoint is not None
     assert stale_state.checkpoint.stale is True
+
+
+_ARTIFACT_REQUIRED_FIELDS = (
+    "artifact_storage_bucket",
+    "artifact_storage_path",
+    "artifact_filename",
+    "artifact_mime_type",
+    "artifact_sha256",
+    "artifact_size_bytes",
+    "artifact_generated_at",
+    "artifact_case_revision",
+    "artifact_language",
+)
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "empty_accepted",
+        "full_valid_accepted",
+        *[f"reject_null:{field}" for field in _ARTIFACT_REQUIRED_FIELDS],
+    ],
+)
+def test_readiness_pack_artifact_completeness_null_matrix_pg17(scenario: str) -> None:
+    """Verify chk_readiness_packs_artifact_completeness rejects any single-field NULL."""
+    settings = _pg_settings()
+    admin_conn = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        users = _seed_auth_users(admin_conn)
+    finally:
+        admin_conn.close()
+
+    app_a = users["applicant_a"]
+    svc = DeterministicCaseService(repo=PostgresCaseRepository(settings), settings=settings)
+    case = svc.create_case(
+        principal=app_a,
+        business_name="PG17 Artifact Completeness Matrix MSME",
+        preferred_language="en-IN",
+    )
+    pack_id = str(uuid.uuid4())
+    valid_artifact = {
+        "artifact_storage_bucket": "readiness-artifacts",
+        "artifact_storage_path": f"{app_a.user_id}/{case.case_id}/{pack_id}/report.pdf",
+        "artifact_filename": "report.pdf",
+        "artifact_mime_type": "application/pdf",
+        "artifact_sha256": "a" * 64,
+        "artifact_size_bytes": 1024,
+        "artifact_generated_at": datetime.now(UTC),
+        "artifact_case_revision": 0,
+        "artifact_language": "en-IN",
+    }
+
+    if scenario == "empty_accepted":
+        artifact_vals = dict.fromkeys(_ARTIFACT_REQUIRED_FIELDS, None)
+        expect_reject = False
+    elif scenario == "full_valid_accepted":
+        artifact_vals = dict(valid_artifact)
+        expect_reject = False
+    else:
+        missing_field = scenario.split(":", 1)[1]
+        artifact_vals = dict(valid_artifact)
+        artifact_vals[missing_field] = None
+        expect_reject = True
+
+    insert_sql = """
+        INSERT INTO public.readiness_packs (
+            id, case_id, pack_type, version_no, status, watermark_text,
+            payload_json, case_revision, readiness_outcome,
+            artifact_storage_bucket, artifact_storage_path, artifact_filename,
+            artifact_mime_type, artifact_sha256, artifact_size_bytes,
+            artifact_generated_at, artifact_case_revision, artifact_language
+        )
+        VALUES (
+            %s, %s, 'readiness_report', 101, 'current', 'SYNTHETIC PROTOTYPE - TEST',
+            '{}'::jsonb, 0, 'needs_clarification',
+            %s, %s, %s, %s, %s, %s, %s, %s, %s
+        )
+        RETURNING id
+    """
+    params = (
+        pack_id,
+        case.case_id,
+        artifact_vals["artifact_storage_bucket"],
+        artifact_vals["artifact_storage_path"],
+        artifact_vals["artifact_filename"],
+        artifact_vals["artifact_mime_type"],
+        artifact_vals["artifact_sha256"],
+        artifact_vals["artifact_size_bytes"],
+        artifact_vals["artifact_generated_at"],
+        artifact_vals["artifact_case_revision"],
+        artifact_vals["artifact_language"],
+    )
+
+    conn = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        if expect_reject:
+            with pytest.raises(psycopg.errors.CheckViolation) as exc_info:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(insert_sql, params)
+            assert "chk_readiness_packs_artifact_completeness" in str(exc_info.value)
+        else:
+            with conn.cursor() as cur:
+                cur.execute(insert_sql, params)
+                row = cur.fetchone()
+                assert row is not None
+                assert str(row["id"]) == pack_id
+            conn.commit()
+    finally:
+        conn.close()

@@ -168,11 +168,13 @@ ALTER TABLE public.readiness_packs
             AND artifact_language IS NULL
         )
         OR (
-            artifact_storage_bucket = 'readiness-artifacts'
+            artifact_storage_bucket IS NOT NULL
+            AND artifact_storage_bucket = 'readiness-artifacts'
             AND artifact_storage_path IS NOT NULL
             AND artifact_storage_path ~ '^[^/]+/[^/]+/[^/]+/[^/]+\.pdf$'
             AND artifact_filename IS NOT NULL
             AND btrim(artifact_filename) <> ''
+            AND artifact_mime_type IS NOT NULL
             AND artifact_mime_type = 'application/pdf'
             AND artifact_sha256 IS NOT NULL
             AND artifact_sha256 ~ '^[a-f0-9]{64}$'
