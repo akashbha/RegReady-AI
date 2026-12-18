@@ -9,7 +9,7 @@ import pytest
 
 from app.core.exceptions import DomainValidationError, NotFoundDomainError
 from app.core.security import UserRole
-from app.db import least_privilege_rls_transaction, open_tls_connection, open_tls_connection_for_url
+from app.db import close_connection_pools, least_privilege_rls_transaction, open_tls_connection
 from app.modules.authority_bridge import EscalationResolutionOutcome, EscalationTriggerReason
 from app.modules.doc_intel import build_synthetic_pdf_document_bytes, extract_document_intelligence
 from app.modules.knowledge_engine import (
@@ -28,11 +28,9 @@ from app.repositories.knowledge_repo import PostgresKnowledgeRepository
 from app.repositories.postgres_repo import PostgresCaseRepository
 from app.services import DeterministicCaseService
 from scripts.db_migrate import discover_migrations
-from tests.db_integration.test_postgres17_0006_runtime import (
-    _InMemoryPrivateStorage,
-    _pg_settings,
-    _seed_auth_users,
-)
+from tests.db_integration.test_postgres17_0006_runtime import _pg_settings, _seed_auth_users
+from tests.db_integration.test_postgres17_0007_phase5 import _InMemoryPrivateStorage
+from tests.db_integration.test_postgres17_0008_auth_compat import open_tls_connection_for_url
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_PG17_FRESH_URL"),
@@ -81,11 +79,15 @@ async def test_migration_0009_authority_bridge_lifecycle_and_rls_pg17() -> None:
         finally:
             adm.close()
 
-    principals = _seed_auth_users(settings)
+    admin_conn = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        principals = _seed_auth_users(admin_conn)
+    finally:
+        admin_conn.close()
     app_a = principals["applicant_a"]
     app_b = principals["applicant_b"]
-    rev_ok = principals["reviewer_ok"]
-    rev_no = principals["reviewer_no"]
+    rev_ok = principals["reviewer_assigned"]
+    rev_no = principals["reviewer_unassigned"]
     admin = principals["admin"]
 
     case_repo = PostgresCaseRepository(settings)
@@ -303,3 +305,4 @@ async def test_migration_0009_authority_bridge_lifecycle_and_rls_pg17() -> None:
             assert cur.rowcount == 0
     finally:
         rt.close()
+        close_connection_pools()
