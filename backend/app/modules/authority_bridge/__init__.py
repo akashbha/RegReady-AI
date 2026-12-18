@@ -442,11 +442,11 @@ class AuthorityBridgeEngine:
                     citations_seen.add(key)
                     citations.append(
                         EscalationDossierCitationItem(
-                            source_id=c.source_id,
-                            source_code=c.source_code,
-                            source_version=c.source_version,
-                            clause_ref=c.clause_ref,
-                            page_number=c.page_number,
+                            source_id=getattr(c, "source_id", None),
+                            source_code=str(getattr(c, "source_code", "")),
+                            source_version=str(getattr(c, "source_version", "")),
+                            clause_ref=str(getattr(c, "clause_ref", "")),
+                            page_number=getattr(c, "page_number", None),
                         )
                     )
             if citations:

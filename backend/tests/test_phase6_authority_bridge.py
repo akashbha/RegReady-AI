@@ -502,3 +502,59 @@ def test_source_isolation_blocks_non_runtime_citation_in_resolution(client) -> N
     )
     assert res.status_code == 422
     assert res.json()["error"]["code"] == "unsupported_reviewer_resolution"
+
+
+def test_dossier_handles_structured_source_citations_without_page_number(client) -> None:
+    from app.modules.authority_bridge import (
+        AuthorityBridgeEngine,
+        EscalationSummary,
+        EscalationTriggerReason,
+    )
+    from app.modules.readiness_pack import (
+        ReadinessOutcome,
+        StructuredDecisionPack,
+        StructuredSourceCitation,
+    )
+
+    _tc, _h, uids, _settings = client
+    manifest = build_synthetic_rule_manifest()
+    esc = EscalationSummary(
+        case_id="case-c1",
+        trigger_reason=EscalationTriggerReason.AMBIGUOUS_REQUIREMENT,
+        summary="Verify StructuredSourceCitation dossier tolerance.",
+    )
+    pack = StructuredDecisionPack(
+        case_id="case-c1",
+        case_revision=1,
+        version_no=1,
+        pack_type="escalation_dossier",
+        readiness_outcome=ReadinessOutcome.HUMAN_CLARIFICATION_REQUIRED,
+        recommended_next_action="Inspect citation",
+        cited_sources=[
+            StructuredSourceCitation(
+                source_id=uids["admin"],
+                source_code="SYN-01",
+                source_version="1.0.0",
+                clause_ref="Clause 5.1",
+            )
+        ],
+    )
+    dossier = AuthorityBridgeEngine.build_dossier(
+        escalation=esc,
+        case_code="SYN-CASE-01",
+        business_name="Test MSME",
+        journey_id="SYNTHETIC-MSME-REG-2026",
+        ruleset_version=manifest.ruleset_version,
+        case_revision=1,
+        facts={},
+        fact_schemas=manifest.fact_schemas,
+        contradictions=[],
+        document_extractions=[],
+        ledger_items=[],
+        packs=[pack],
+        evidence_edges=[],
+        missing_documents=[],
+    )
+    assert len(dossier.supporting_citations) == 1
+    assert dossier.supporting_citations[0].source_code == "SYN-01"
+    assert dossier.supporting_citations[0].page_number is None
