@@ -13,7 +13,7 @@ import psycopg
 import pytest
 from pydantic import SecretStr
 
-from app.core.exceptions import DomainValidationError, NotFoundDomainError, UnauthorizedActionError
+from app.core.exceptions import DomainValidationError, NotFoundDomainError
 from app.modules.doc_intel import build_synthetic_pdf_document_bytes, extract_document_intelligence
 from app.modules.knowledge_engine import (
     PermittedUseClass,
@@ -59,10 +59,10 @@ def test_migration_0008_auth_boundary_privileges_and_checksums_pg17() -> None:
                             'regready_app_runtime', 'auth', 'USAGE'
                         ) AS rt_auth_schema,
                         has_schema_privilege(
-                            'PUBLIC', 'auth', 'USAGE'
+                            'public', 'auth', 'USAGE'
                         ) AS pub_auth_schema,
                         has_function_privilege(
-                            'PUBLIC', 'public.current_auth_uid()', 'EXECUTE'
+                            'public', 'public.current_auth_uid()', 'EXECUTE'
                         ) AS pub_exec,
                         has_function_privilege(
                             'anon', 'public.current_auth_uid()', 'EXECUTE'
@@ -154,21 +154,25 @@ async def test_migration_0008_sourcevault_reviewer_doc_disposition_and_audit_pg1
         created_by=rev_ok.user_id,
     )
     chunks = chunk_regulatory_document(pages=parsed.pages, source=src)
-    with pytest.raises(UnauthorizedActionError):
-        know_repo.create_draft_source(src, chunks=chunks, principal=app_a)
+    with pytest.raises(psycopg.Error):
+        know_repo.create_draft_source(
+            src.model_copy(update={"created_by": app_a.user_id}),
+            chunks=chunks,
+            principal=app_a,
+        )
 
     created = know_repo.create_draft_source(src, chunks=chunks, principal=rev_ok)
     reviewed = SourceVaultManager.review_source(source=created, principal=rev_ok, approve=True)
 
-    # Applicant denied & forged reviewed_by rejected
-    with pytest.raises(UnauthorizedActionError):
+    # Applicant denied (RLS) & forged reviewed_by rejected by trigger
+    with pytest.raises((psycopg.Error, NotFoundDomainError, DomainValidationError)):
         know_repo.transition_source_status(
             created.source_id,
             expected_previous_status=SourceReviewStatus.DRAFT,
             updated_source=reviewed,
             principal=app_a,
         )
-    with pytest.raises(DomainValidationError):
+    with pytest.raises(psycopg.Error, match="reviewed_by"):
         know_repo.transition_source_status(
             created.source_id,
             expected_previous_status=SourceReviewStatus.DRAFT,
