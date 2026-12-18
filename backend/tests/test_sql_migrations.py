@@ -146,3 +146,29 @@ def test_phase5_migration_0007_adds_checkpoints_pdf_artifacts_and_triggers() -> 
     # Never weaken audit or historical immutability
     assert "DELETE FROM" not in p5_sql
     assert "DROP TABLE" not in p5_sql
+
+
+def test_migration_0008_provides_scoped_security_definer_auth_uid_helper() -> None:
+    p8_sql = (MIGRATIONS_DIR / "0008_scoped_auth_uid_helper_for_triggers.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "CREATE OR REPLACE FUNCTION public.current_auth_uid()" in p8_sql
+    assert "SECURITY DEFINER" in p8_sql
+    assert "SET search_path = pg_catalog, auth" in p8_sql
+    assert "SELECT auth.uid();" in p8_sql
+    assert "REVOKE ALL ON FUNCTION public.current_auth_uid() FROM PUBLIC;" in p8_sql
+    assert "REVOKE ALL ON FUNCTION public.current_auth_uid() FROM anon;" in p8_sql
+    assert "REVOKE ALL ON FUNCTION public.current_auth_uid() FROM authenticated;" in p8_sql
+    assert (
+        "GRANT EXECUTE ON FUNCTION public.current_auth_uid() "
+        "TO regready_app_runtime, service_role;" in p8_sql
+    )
+    assert "GRANT USAGE ON SCHEMA auth" not in p8_sql
+    p8_code = "\n".join(
+        line for line in p8_sql.splitlines() if not line.lstrip().startswith("--")
+    )
+    assert "auth.users" not in p8_code
+    assert "EXECUTE " not in p8_code.replace("GRANT EXECUTE", "")
+    assert "public.preserve_document_extraction_provenance()" in p8_sql
+    assert "public.enforce_regulatory_source_governance()" in p8_sql
+    assert "public.current_auth_uid()" in p8_sql

@@ -22,7 +22,10 @@ BEGIN
     END IF;
 END $$;
 
-GRANT USAGE ON SCHEMA auth TO PUBLIC;
+-- Reproduce managed Supabase auth schema boundary: PUBLIC & custom regready_app_runtime
+-- do NOT hold USAGE ON SCHEMA auth, while anon/authenticated/service_role do.
+REVOKE ALL ON SCHEMA auth FROM PUBLIC;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 GRANT USAGE ON SCHEMA storage TO PUBLIC;
 GRANT USAGE ON SCHEMA extensions TO PUBLIC;
 

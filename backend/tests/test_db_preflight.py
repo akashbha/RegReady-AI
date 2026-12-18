@@ -40,7 +40,7 @@ def test_parse_database_url_handles_brackets_forces_tls_and_masks_secrets() -> N
 def test_discover_migrations_includes_0001_through_0004_with_valid_digests() -> None:
     migs = discover_migrations()
     versions = [m.version for m in migs]
-    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006", "0007"]
+    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
     for m in migs:
         assert len(m.sha256) == 64
         assert len(m.sql_text) > 100
