@@ -26,6 +26,7 @@ from app.modules.knowledge_engine import (
     compute_sha256_hex,
     parse_pdf_document,
 )
+from app.modules.synthetic_journey import build_synthetic_rule_manifest
 from app.repositories.knowledge_repo import PostgresKnowledgeRepository
 from app.repositories.postgres_repo import PostgresCaseRepository
 from app.services import DeterministicCaseService
@@ -216,12 +217,19 @@ async def test_migration_0008_sourcevault_reviewer_doc_disposition_and_audit_pg1
         adm_chk.close()
 
     # 2. Assigned-reviewer document disposition + unassigned denial + forged reviewer rejection
-    case_a = svc.create_case(
-        principal=app_a, business_name="M0008 Doc Disposition MSME", preferred_language="en-IN"
+    case_repo = PostgresCaseRepository(settings)
+    case_a = svc.instantiate_synthetic_scenario(
+        scenario_id="SCN-05-AMBIGUOUS-CONDITION",
+        principal=app_a,
+        apply_follow_up=True,
     )
     pdf_bytes = build_synthetic_pdf_document_bytes(
-        title="M0008 Certificate",
-        lines=["Enterprise: M0008 Doc Disposition MSME", "Turnover: INR 38,00,000", "Workers: 7"],
+        [
+            "M0008 Certificate",
+            "Enterprise: M0008 Doc Disposition MSME",
+            "Turnover: INR 3800000.00",
+            "Workers: 7",
+        ]
     )
     case_a, doc_a = svc.upload_case_document(
         case_id=case_a.case_id,
@@ -233,30 +241,26 @@ async def test_migration_0008_sourcevault_reviewer_doc_disposition_and_audit_pg1
         content=pdf_bytes,
         storage=_InMemoryPrivateStorage(),
     )
+    manifest = build_synthetic_rule_manifest()
     ext = await extract_document_intelligence(
         case_id=case_a.case_id,
         document_id=doc_a.document_id,
-        filename=doc_a.filename,
+        document_type=doc_a.document_type,
         mime_type=doc_a.mime_type,
-        file_bytes=pdf_bytes,
-        confirmed_facts={},
-        llm_adapter=None,
+        content=pdf_bytes,
+        manifest=manifest,
+        existing_facts=case_a.facts,
     )
-    case_a = svc.record_document_extraction_and_evidence(
-        case_id=case_a.case_id,
-        principal=app_a,
-        expected_revision=case_a.case_revision,
-        document_id=doc_a.document_id,
-        extraction=ext,
-    )
-    esc_case = svc.request_escalation(
-        case_id=case_a.case_id,
-        principal=app_a,
-        expected_revision=case_a.case_revision,
-        reason="Need assigned reviewer disposition verification under 0008.",
+    doc_a.page_count = ext.quality.page_count
+    doc_a.is_scanned = ext.quality.is_scanned
+    case_a.documents.append(doc_a)
+    case_a.document_extractions.append(ext)
+    case_a.case_revision += 1
+    case_a = case_repo.save_case_with_revision_check(
+        case_a, expected_revision=case_a.case_revision - 1, principal=app_a
     )
     svc.assign_escalation_reviewer(
-        case_id=esc_case.case_id,
+        case_id=case_a.case_id,
         principal=admin,
         assigned_reviewer_id=rev_ok.user_id,
     )
