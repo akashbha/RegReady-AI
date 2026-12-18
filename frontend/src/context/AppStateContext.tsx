@@ -164,6 +164,15 @@ interface AppStateContextValue {
     languageCode?: string,
   ) => Promise<GenerateReadinessPdfResponse | null>;
   downloadReadinessPdf: (packId: string, historical?: boolean) => Promise<boolean>;
+  requestEscalation: (payload: {
+    trigger_reason?: string;
+    summary: string;
+    unresolved_items?: string[];
+  }) => Promise<BusinessCaseAggregate | null>;
+  respondToEscalation: (payload: {
+    escalationId: string;
+    clarificationResponse: string;
+  }) => Promise<BusinessCaseAggregate | null>;
 }
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
@@ -979,6 +988,79 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const toSummary = (agg: BusinessCaseAggregate): CaseSummaryResponse => {
+    const latestPack = agg.packs.length > 0 ? agg.packs[agg.packs.length - 1] : null;
+    return {
+      case_id: agg.case_id,
+      case_code: agg.case_code,
+      business_name: agg.business_name,
+      journey_id: agg.journey_id,
+      journey_version: agg.journey_version,
+      is_synthetic: agg.is_synthetic,
+      preferred_language: agg.preferred_language,
+      case_revision: agg.case_revision,
+      status: agg.status,
+      evaluated_pathway: agg.evaluated_pathway,
+      readiness_outcome: latestPack ? latestPack.readiness_outcome : null,
+    };
+  };
+
+  const requestEscalation = async (payload: {
+    trigger_reason?: string;
+    summary: string;
+    unresolved_items?: string[];
+  }): Promise<BusinessCaseAggregate | null> => {
+    if (!authToken || !activeCase) return null;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.requestEscalation(authToken, activeCase.case_id, {
+        expected_revision: activeCase.case_revision,
+        trigger_reason: payload.trigger_reason || "user_requested",
+        summary: payload.summary,
+        unresolved_items: payload.unresolved_items,
+      });
+      setActiveCase(res.case);
+      const summary = toSummary(res.case);
+      setCases((prev) => prev.map((c) => (c.case_id === res.case.case_id ? summary : c)));
+      return res.case;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const respondToEscalation = async (payload: {
+    escalationId: string;
+    clarificationResponse: string;
+  }): Promise<BusinessCaseAggregate | null> => {
+    if (!authToken || !activeCase) return null;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const res = await regreadyApi.respondToEscalation(
+        authToken,
+        activeCase.case_id,
+        payload.escalationId,
+        {
+          expected_revision: activeCase.case_revision,
+          clarification_response: payload.clarificationResponse,
+        },
+      );
+      setActiveCase(res.case);
+      const summary = toSummary(res.case);
+      setCases((prev) => prev.map((c) => (c.case_id === res.case.case_id ? summary : c)));
+      return res.case;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
   return (
     <AppStateContext.Provider
       value={{
@@ -1033,6 +1115,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         resumeWorkflow,
         generateReadinessPdf,
         downloadReadinessPdf,
+        requestEscalation,
+        respondToEscalation,
       }}
     >
       {children}

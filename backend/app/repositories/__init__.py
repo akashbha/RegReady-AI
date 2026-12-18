@@ -14,9 +14,10 @@ from app.core.exceptions import (
     NotFoundDomainError,
     ProviderUnconfiguredError,
     RevisionConflictError,
+    UnauthorizedActionError,
 )
-from app.core.security import AuthPrincipal
-from app.modules.authority_bridge import EscalationSummary
+from app.core.security import AuthPrincipal, UserRole
+from app.modules.authority_bridge import EscalationSummary, EscalationTriggerReason
 from app.modules.business_context import BusinessFactRecord
 from app.modules.doc_intel import DocumentExtractionRecord
 from app.modules.evidence_graph import EvidenceGraphSnapshot
@@ -130,6 +131,32 @@ class BusinessCaseAggregate(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class ReviewerQueueItem(BaseModel):
+    """Sanitized escalation item returned to authorized reviewer / admin workspace."""
+
+    escalation_id: str
+    case_id: str
+    case_code: str
+    business_name: str
+    journey_id: str
+    preferred_language: str
+    case_status: str
+    case_revision: int
+    evaluated_pathway: str | None = None
+    trigger_reason: EscalationTriggerReason
+    summary: str
+    unresolved_items: list[str] = Field(default_factory=list)
+    status: str
+    assigned_reviewer_id: str | None = None
+    reviewer_notes: str | None = None
+    requested_questions: list[str] = Field(default_factory=list)
+    clarification_response: str | None = None
+    resolved_by: str | None = None
+    resolved_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
 class CaseRepository(Protocol):
     """Persistence contract separating domain logic from Supabase or dev storage."""
 
@@ -176,6 +203,17 @@ class CaseRepository(Protocol):
         principal: AuthPrincipal | None = None,
     ) -> BusinessCaseAggregate:
         """Atomically persist updated aggregate if expected_revision matches current."""
+        ...
+
+    def list_reviewer_queue(
+        self,
+        *,
+        principal: AuthPrincipal,
+        status: str | None = None,
+        trigger_reason: str | None = None,
+        search: str | None = None,
+    ) -> list[ReviewerQueueItem]:
+        """List escalations strictly within caller's RBAC/RLS scope."""
         ...
 
 
@@ -247,6 +285,65 @@ class InMemoryDevCaseRepository:
         stored.updated_at = datetime.now(UTC)
         self._cases[stored.case_id] = stored
         return stored.model_copy(deep=True)
+
+    def list_reviewer_queue(
+        self,
+        *,
+        principal: AuthPrincipal,
+        status: str | None = None,
+        trigger_reason: str | None = None,
+        search: str | None = None,
+    ) -> list[ReviewerQueueItem]:
+        if principal.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only reviewers and administrators may access the escalation queue."
+            )
+        q_norm = search.strip().lower() if search and search.strip() else None
+        items: list[ReviewerQueueItem] = []
+        for c in self._cases.values():
+            for esc in c.escalations:
+                if (
+                    principal.role == UserRole.REVIEWER
+                    and esc.assigned_reviewer_id != principal.user_id
+                ):
+                    continue
+                if status and esc.status != status:
+                    continue
+                if trigger_reason and esc.trigger_reason.value != trigger_reason:
+                    continue
+                if q_norm and not (
+                    q_norm in c.case_code.lower()
+                    or q_norm in c.business_name.lower()
+                    or q_norm in esc.summary.lower()
+                ):
+                    continue
+                items.append(
+                    ReviewerQueueItem(
+                        escalation_id=esc.escalation_id,
+                        case_id=c.case_id,
+                        case_code=c.case_code,
+                        business_name=c.business_name,
+                        journey_id=c.journey_id,
+                        preferred_language=c.preferred_language,
+                        case_status=c.status,
+                        case_revision=c.case_revision,
+                        evaluated_pathway=c.evaluated_pathway,
+                        trigger_reason=esc.trigger_reason,
+                        summary=esc.summary,
+                        unresolved_items=list(esc.unresolved_items),
+                        status=esc.status,
+                        assigned_reviewer_id=esc.assigned_reviewer_id,
+                        reviewer_notes=esc.reviewer_notes,
+                        requested_questions=list(esc.requested_questions),
+                        clarification_response=esc.clarification_response,
+                        resolved_by=esc.resolved_by,
+                        resolved_at=esc.resolved_at,
+                        created_at=esc.created_at,
+                        updated_at=esc.updated_at,
+                    )
+                )
+        items.sort(key=lambda i: i.updated_at, reverse=True)
+        return items
 
 
 _DEV_MEMORY_REPO = InMemoryDevCaseRepository()

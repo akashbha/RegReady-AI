@@ -172,3 +172,22 @@ def test_migration_0008_provides_scoped_security_definer_auth_uid_helper() -> No
     assert "public.preserve_document_extraction_provenance()" in p8_sql
     assert "public.enforce_regulatory_source_governance()" in p8_sql
     assert "public.current_auth_uid()" in p8_sql
+
+
+def test_phase6_migration_0009_enforces_authority_bridge_and_uses_current_auth_uid() -> None:
+    p9_sql = (MIGRATIONS_DIR / "0009_phase6_authority_bridge_decisions.sql").read_text(
+        encoding="utf-8"
+    )
+    p9_code = "\n".join(
+        line for line in p9_sql.splitlines() if not line.lstrip().startswith("--")
+    )
+    # Never invoke raw auth.uid() inside SECURITY INVOKER triggers/policies on 0009
+    assert "auth.uid()" not in p9_code
+    assert "public.current_auth_uid()" in p9_code
+    assert "uq_escalation_cases_active_trigger" in p9_code
+    assert "CREATE TABLE IF NOT EXISTS public.escalation_decisions" in p9_code
+    assert "prevent_escalation_decision_mutation()" in p9_code
+    assert "protect_business_case_reviewer_reeval()" in p9_code
+    assert "escalation_cases_owner_respond_update" in p9_code
+    assert "GRANT SELECT, INSERT ON public.escalation_decisions TO regready_app_runtime;" in p9_code
+

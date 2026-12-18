@@ -353,6 +353,10 @@ async def get_audit_logs(
 
 class AssignReviewerRequest(BaseModel):
     assigned_reviewer_id: str | None = Field(default=None, min_length=36, max_length=36)
+    escalation_id: str | None = Field(default=None, min_length=3, max_length=128)
+    expected_revision: int | None = Field(default=None, ge=0)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+    assignment_note: str | None = Field(default=None, max_length=1000)
 
 
 class CaseDocumentUploadResponse(BaseModel):
@@ -567,6 +571,10 @@ async def assign_case_escalation_reviewer(
         case_id=case_id,
         principal=principal,
         assigned_reviewer_id=payload.assigned_reviewer_id,
+        escalation_id=payload.escalation_id,
+        expected_revision=payload.expected_revision,
+        idempotency_key=payload.idempotency_key,
+        assignment_note=payload.assignment_note,
     )
 
 

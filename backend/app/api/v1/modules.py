@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
-from app.core.security import AuthPrincipal, UserRole, require_roles
 from app.modules.evaluation_harness import EvaluationDashboardResponse
 from app.modules.knowledge_engine import SourceManifestEntry
 from app.modules.readiness_pack import SYNTHETIC_WATERMARK_TEXT
@@ -15,9 +14,6 @@ from app.modules.vaani_engine import SUPPORTED_LANGUAGES, LanguageOption
 from app.orchestration import WORKFLOW_NODE_ORDER
 
 router = APIRouter(tags=["platform"])
-ReviewerOrAdminPrincipal = Annotated[
-    AuthPrincipal, Depends(require_roles(UserRole.REVIEWER, UserRole.ADMIN))
-]
 
 
 class SystemManifestResponse(BaseModel):
@@ -28,15 +24,6 @@ class SystemManifestResponse(BaseModel):
     workflow_nodes: list[str]
     modules: list[ModuleStatusEntry]
     source_manifest: list[SourceManifestEntry]
-
-
-class ReviewerQueuePreview(BaseModel):
-    """Role-restricted reviewer escalation queue preview."""
-
-    actor_user_id: str
-    actor_role: str
-    items: list[dict[str, str]]
-    note: str
 
 
 @router.get("/modules", response_model=list[ModuleStatusEntry])
@@ -89,16 +76,3 @@ async def get_system_manifest(
 async def list_evaluation_runs() -> EvaluationDashboardResponse:
     """Return observed evaluation runs (strictly empty until Phase 7 executes real tests)."""
     return EvaluationDashboardResponse()
-
-
-@router.get("/reviewer/queue", response_model=ReviewerQueuePreview)
-async def reviewer_escalation_queue(
-    principal: ReviewerOrAdminPrincipal,
-) -> ReviewerQueuePreview:
-    """Role-restricted endpoint verifying fail-closed auth and RBAC in Phase 1."""
-    return ReviewerQueuePreview(
-        actor_user_id=principal.user_id,
-        actor_role=principal.role.value,
-        items=[],
-        note="Reviewer escalation persistence activates in Phase 6.",
-    )

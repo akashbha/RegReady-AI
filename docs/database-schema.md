@@ -108,3 +108,9 @@ erDiagram
   - `LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, auth` returning only `auth.uid()` without dynamic SQL or `auth.users` queries.
   - Revokes `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, granting `EXECUTE` strictly to `regready_app_runtime` and `service_role`; `regready_app_runtime` retains `has_schema_privilege(..., 'auth', 'USAGE') = false`.
 - **Updated Triggers**: Replaces direct `auth.uid()` calls with `public.current_auth_uid()` in `public.enforce_regulatory_source_governance()` and `public.preserve_document_extraction_provenance()` while preserving all lifecycle, provenance, and immutability checks.
+
+### Phase 6 Stage Gate: Migration `0009_phase6_authority_bridge_decisions.sql` (Staged Pending Remote Approval)
+- **SHA-256**: `34b44d126d562e967224c53e9e73b498dc8e872a5255e3cef711c687500796c0` (`15,954` bytes)
+- **Escalation Lifecycle Columns**: Adds `case_revision`, `ruleset_version`, `requested_questions_json`, `clarification_response`, `dossier_json`, `resolved_by`, `resolved_at`, `last_action_by`, `last_action_at`, `UNIQUE (id, case_id)`, and partial unique index `uq_escalation_cases_active_trigger` on `(case_id, trigger_reason) WHERE status IN ('open', 'in_review', 'returned_to_user')`.
+- **Append-Only Decisions (`public.escalation_decisions`)**: Composite FK `(escalation_id, case_id) REFERENCES public.escalation_cases (id, case_id)`, `prevent_escalation_decision_mutation()` blocking UPDATE/DELETE, strict RLS (`owns_case` or `can_review_case`), and `SELECT, INSERT`-only runtime grant to `regready_app_runtime`.
+- **Bounded Reviewer Re-Evaluation**: `enforce_escalation_governance()` (using `public.current_auth_uid()`), `escalation_cases_owner_respond_update`, `protect_business_case_reviewer_reeval()`, and `can_review_case()` policies for deterministic re-evaluation outputs without granting reviewers write access to applicant facts/documents/transcripts.

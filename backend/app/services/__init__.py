@@ -28,7 +28,15 @@ from app.core.security import (
     screen_prompt_injection,
     validate_upload_metadata_and_magic_bytes,
 )
-from app.modules.authority_bridge import EscalationSummary, EscalationTriggerReason
+from app.modules.authority_bridge import (
+    AuthorityBridgeEngine,
+    EscalationActionType,
+    EscalationDecisionRecord,
+    EscalationDossierPacket,
+    EscalationResolutionOutcome,
+    EscalationSummary,
+    EscalationTriggerReason,
+)
 from app.modules.business_context import (
     BusinessContextManager,
     FactUpdateInput,
@@ -46,6 +54,7 @@ from app.modules.readiness_pack import (
     build_readiness_pdf_object_path,
 )
 from app.modules.readiness_pack.pdf_renderer import ReadinessPdfRenderer
+from app.modules.regulatory_ledger import RequirementApplicability, RequirementFulfilment
 from app.modules.synthetic_journey import (
     SYNTHETIC_JOURNEY_ID,
     build_evidence_records,
@@ -57,6 +66,7 @@ from app.repositories import (
     BusinessCaseAggregate,
     CaseDocumentRecord,
     CaseRepository,
+    ReviewerQueueItem,
 )
 
 
@@ -200,6 +210,7 @@ class DeterministicCaseService:
         trigger_fact_key: str | None = None,
         trigger_version_id: str | None = None,
         changed_evidence_type: str | None = None,
+        auto_escalate: bool = True,
     ) -> BusinessCaseAggregate:
         manifest = self._active_manifest()
         active_pack_ids = [p.pack_id for p in aggregate.packs if p.status == "current"]
@@ -253,21 +264,48 @@ class DeterministicCaseService:
             delta_id=snapshot.delta.delta_id if snapshot.delta else None,
         )
 
-        # Create escalation record cleanly if ambiguity triggered and none is open
-        if question_plan.escalation_required and not any(
-            esc.status in {"open", "in_review"} for esc in aggregate.escalations
+        # Create escalation record cleanly if ambiguity triggered and none is active
+        if auto_escalate and question_plan.escalation_required and not any(
+            esc.status in {"open", "in_review", "returned_to_user"}
+            and esc.trigger_reason == EscalationTriggerReason.AMBIGUOUS_REQUIREMENT
+            for esc in aggregate.escalations
         ):
-            aggregate.escalations.append(
-                EscalationSummary(
+            esc_summary = (
+                question_plan.escalation_reason
+                or "Ambiguous synthetic regulatory requirement requires human clarification."
+            )
+            unresolved_codes = [
+                item.requirement_code for item in snapshot.ledger_items if item.is_ambiguous
+            ]
+            new_esc = EscalationSummary(
+                case_id=aggregate.case_id,
+                trigger_reason=EscalationTriggerReason.AMBIGUOUS_REQUIREMENT,
+                summary=esc_summary,
+                unresolved_items=unresolved_codes,
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                last_action_by=principal.user_id,
+                last_action_at=datetime.now(UTC),
+            )
+            new_esc.decision_history.append(
+                EscalationDecisionRecord(
+                    escalation_id=new_esc.escalation_id,
                     case_id=aggregate.case_id,
-                    trigger_reason=EscalationTriggerReason.AMBIGUOUS_REQUIREMENT,
-                    summary=question_plan.escalation_reason
-                    or "Ambiguous synthetic regulatory requirement requires human clarification.",
-                    unresolved_items=[
-                        item.requirement_code for item in snapshot.ledger_items if item.is_ambiguous
-                    ],
+                    action_type=EscalationActionType.ESCALATED,
+                    from_status=None,
+                    to_status="open",
+                    actor_user_id=principal.user_id,
+                    actor_role=principal.role.value,
+                    summary=esc_summary,
+                    details={
+                        "trigger_reason": EscalationTriggerReason.AMBIGUOUS_REQUIREMENT.value,
+                        "unresolved_items": unresolved_codes,
+                    },
+                    case_revision=aggregate.case_revision,
+                    ruleset_version=manifest.ruleset_version,
                 )
             )
+            aggregate.escalations.append(new_esc)
 
         audit_eval = AuditEventRecord(
             case_id=aggregate.case_id,
@@ -343,6 +381,16 @@ class DeterministicCaseService:
         aggregate.latest_question_plan = question_plan
         aggregate.latest_evidence_graph = evidence_graph
         aggregate.packs.append(pack)
+        for esc in aggregate.escalations:
+            if esc.status in {"open", "in_review", "returned_to_user"}:
+                esc.dossier = self._build_case_dossier(
+                    aggregate,
+                    esc,
+                    manifest=manifest,
+                    ledger_items=snapshot.ledger_items,
+                    evidence_edges=evidence_graph.edges,
+                    missing_documents=pack.missing_evidence,
+                )
         return aggregate
 
     def create_case(
@@ -703,25 +751,359 @@ class DeterministicCaseService:
 
         return current
 
+    def _build_case_dossier(
+        self,
+        aggregate: BusinessCaseAggregate,
+        escalation: EscalationSummary,
+        *,
+        manifest=None,
+        ledger_items=None,
+        evidence_edges=None,
+        missing_documents: list[str] | None = None,
+    ) -> EscalationDossierPacket:
+        active_manifest = manifest or self._active_manifest()
+        contradictions = [
+            c for fv in aggregate.facts.values() for c in fv.open_contradictions
+        ]
+        resolved_ledger = (
+            ledger_items
+            if ledger_items is not None
+            else (
+                aggregate.latest_evaluation.ledger_items
+                if aggregate.latest_evaluation
+                else []
+            )
+        )
+        resolved_edges = (
+            evidence_edges
+            if evidence_edges is not None
+            else (
+                aggregate.latest_evidence_graph.edges
+                if aggregate.latest_evidence_graph
+                else []
+            )
+        )
+        if missing_documents is not None:
+            resolved_missing_docs = list(missing_documents)
+        elif aggregate.packs:
+            resolved_missing_docs = list(aggregate.packs[-1].missing_evidence)
+        else:
+            resolved_missing_docs = []
+        return AuthorityBridgeEngine.build_dossier(
+            escalation=escalation,
+            case_code=aggregate.case_code,
+            business_name=aggregate.business_name,
+            journey_id=aggregate.journey_id,
+            ruleset_version=active_manifest.ruleset_version,
+            case_revision=aggregate.case_revision,
+            facts=aggregate.facts,
+            fact_schemas=active_manifest.fact_schemas,
+            contradictions=contradictions,
+            document_extractions=aggregate.document_extractions,
+            ledger_items=resolved_ledger,
+            packs=aggregate.packs,
+            evidence_edges=resolved_edges,
+            missing_documents=resolved_missing_docs,
+            requested_questions=escalation.requested_questions,
+        )
+
+    @staticmethod
+    def _select_escalation(
+        aggregate: BusinessCaseAggregate,
+        escalation_id: str | None = None,
+    ) -> EscalationSummary:
+        if escalation_id:
+            found = next(
+                (e for e in aggregate.escalations if e.escalation_id == escalation_id),
+                None,
+            )
+            if found is None:
+                raise NotFoundDomainError(
+                    f"Escalation '{escalation_id}' was not found on case '{aggregate.case_id}'."
+                )
+            return found
+        active = [
+            e
+            for e in reversed(aggregate.escalations)
+            if e.status in {"open", "in_review", "returned_to_user"}
+        ]
+        if active:
+            return active[0]
+        if aggregate.escalations:
+            return aggregate.escalations[-1]
+        raise DomainValidationError(
+            "Case has no escalation items.",
+            code="no_escalations_to_assign",
+        )
+
+    def _require_escalation_reviewer_or_admin(
+        self,
+        aggregate: BusinessCaseAggregate,
+        esc: EscalationSummary,
+        principal: AuthPrincipal,
+    ) -> None:
+        if principal.role == UserRole.ADMIN:
+            return
+        if principal.role == UserRole.REVIEWER and esc.assigned_reviewer_id == principal.user_id:
+            return
+        raise UnauthorizedActionError(
+            "Only an assigned reviewer or administrator may perform this escalation action."
+        )
+
+    def request_escalation(
+        self,
+        *,
+        case_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        trigger_reason: EscalationTriggerReason = EscalationTriggerReason.USER_REQUESTED,
+        summary: str,
+        unresolved_items: list[str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, EscalationSummary]:
+        """Allow an applicant or admin to escalate an unresolved case issue cleanly."""
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        if aggregate.owner_user_id != principal.user_id and principal.role != UserRole.ADMIN:
+            raise UnauthorizedActionError(
+                "Only the case owner or administrator may request escalation."
+            )
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        clean_summary = summary.strip()
+        if not clean_summary:
+            raise DomainValidationError(
+                "Escalation summary cannot be empty.",
+                code="empty_escalation_summary",
+            )
+        AuthorityBridgeEngine.assert_safe_reviewer_text(clean_summary)
+        inj_flagged, matched_patterns = screen_prompt_injection(clean_summary)
+        if inj_flagged:
+            pats = ", ".join(matched_patterns)
+            raise DomainValidationError(
+                f"Escalation request rejected due to unsafe instructions ({pats}).",
+                code="prompt_injection_rejected",
+            )
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_request",
+            idempotency_key=idempotency_key,
+            payload={
+                "trigger_reason": trigger_reason.value,
+                "summary": clean_summary,
+                "unresolved_items": unresolved_items or [],
+            },
+        )
+        if is_replay:
+            existing = next(
+                (e for e in reversed(aggregate.escalations) if e.trigger_reason == trigger_reason),
+                self._select_escalation(aggregate),
+            )
+            return aggregate, existing
+
+        if any(
+            e.trigger_reason == trigger_reason
+            and e.status in {"open", "in_review", "returned_to_user"}
+            for e in aggregate.escalations
+        ):
+            raise DomainValidationError(
+                f"An active escalation for '{trigger_reason.value}' already exists on this case.",
+                code="duplicate_active_escalation",
+            )
+
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        aggregate.case_revision += 1
+        aggregate.status = "escalated"
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        derived_unresolved = list(unresolved_items or [])
+        if not derived_unresolved and aggregate.latest_evaluation:
+            derived_unresolved = [
+                item.requirement_code
+                for item in aggregate.latest_evaluation.ledger_items
+                if item.applicability == RequirementApplicability.UNRESOLVED
+                or item.fulfilment_status
+                in {
+                    RequirementFulfilment.NOT_ASSESSED,
+                    RequirementFulfilment.UNMET,
+                    RequirementFulfilment.MISSING,
+                    RequirementFulfilment.CONFLICTING,
+                }
+            ]
+
+        new_esc = EscalationSummary(
+            case_id=aggregate.case_id,
+            trigger_reason=trigger_reason,
+            summary=clean_summary,
+            unresolved_items=derived_unresolved,
+            status="open",
+            case_revision=aggregate.case_revision,
+            ruleset_version=manifest.ruleset_version,
+            last_action_by=principal.user_id,
+            last_action_at=now_utc,
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        new_esc.dossier = self._build_case_dossier(aggregate, new_esc, manifest=manifest)
+        new_esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=new_esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.ESCALATED,
+                from_status=None,
+                to_status="open",
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                summary=clean_summary,
+                details={
+                    "trigger_reason": trigger_reason.value,
+                    "unresolved_items": derived_unresolved,
+                },
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.escalations.append(new_esc)
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="escalation_created",
+                action="request_escalation",
+                case_revision=aggregate.case_revision,
+                detail={
+                    "escalation_id": new_esc.escalation_id,
+                    "trigger_reason": trigger_reason.value,
+                },
+            )
+        )
+        saved = self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+        saved_esc = next(
+            (e for e in saved.escalations if e.escalation_id == new_esc.escalation_id),
+            new_esc,
+        )
+        return saved, saved_esc
+
     def assign_escalation_reviewer(
         self,
         *,
         case_id: str,
         principal: AuthPrincipal,
         assigned_reviewer_id: str | None,
+        escalation_id: str | None = None,
+        expected_revision: int | None = None,
+        idempotency_key: str | None = None,
+        assignment_note: str | None = None,
     ) -> BusinessCaseAggregate:
-        """Admin-only assignment or removal of a specific reviewer UUID on an escalated case."""
+        """Admin-only assignment, reassignment, or revocation of a case escalation reviewer."""
         if principal.role != UserRole.ADMIN:
             raise UnauthorizedActionError("Only administrators can assign escalation reviewers.")
         aggregate = self._repo.get_case(case_id, principal=principal)
+        prev_rev = aggregate.case_revision
+        if expected_revision is not None and prev_rev != expected_revision:
+            raise RevisionConflictError(expected_revision, prev_rev)
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_assign",
+            idempotency_key=idempotency_key,
+            payload={
+                "escalation_id": escalation_id,
+                "assigned_reviewer_id": assigned_reviewer_id,
+                "assignment_note": assignment_note,
+            },
+        )
+        if is_replay:
+            return aggregate
+
+        AuthorityBridgeEngine.assert_safe_reviewer_text(assignment_note)
+        if assigned_reviewer_id and hasattr(self._repo, "verify_assignee_role"):
+            target_role = self._repo.verify_assignee_role(assigned_reviewer_id, principal=principal)  # type: ignore[attr-defined]
+            if target_role is None or target_role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+                raise DomainValidationError(
+                    "Assigned reviewer must hold reviewer or admin role.",
+                    code="invalid_reviewer_assignee",
+                )
+
         if not aggregate.escalations:
             raise DomainValidationError(
                 "Case has no active escalation items to assign.",
                 code="no_escalations_to_assign",
             )
-        for esc in aggregate.escalations:
+
+        targets = (
+            [self._select_escalation(aggregate, escalation_id)]
+            if escalation_id
+            else (
+                [e for e in aggregate.escalations if e.status != "resolved"]
+                or aggregate.escalations
+            )
+        )
+        if all(t.status == "resolved" for t in targets):
+            raise DomainValidationError(
+                "Resolved escalations cannot be reassigned without first reopening.",
+                code="cannot_reassign_resolved_escalation",
+            )
+
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        if expected_revision is not None:
+            aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        for esc in targets:
+            if esc.status == "resolved":
+                continue
+            prev_reviewer = esc.assigned_reviewer_id
+            prev_status = esc.status
             esc.assigned_reviewer_id = assigned_reviewer_id
-            esc.status = "in_review" if assigned_reviewer_id else "open"
+            if esc.status != "returned_to_user":
+                esc.status = "in_review" if assigned_reviewer_id else "open"
+            esc.case_revision = aggregate.case_revision
+            esc.ruleset_version = manifest.ruleset_version
+            esc.last_action_by = principal.user_id
+            esc.last_action_at = now_utc
+            esc.updated_at = now_utc
+            esc.dossier = self._build_case_dossier(aggregate, esc, manifest=manifest)
+            if assigned_reviewer_id is None:
+                action_type = EscalationActionType.UNASSIGNED
+                dec_summary = assignment_note or "Administrator removed reviewer assignment."
+            elif prev_reviewer and prev_reviewer != assigned_reviewer_id:
+                action_type = EscalationActionType.REASSIGNED
+                dec_summary = assignment_note or f"Reassigned reviewer to {assigned_reviewer_id}."
+            else:
+                action_type = EscalationActionType.ASSIGNED
+                dec_summary = assignment_note or f"Assigned reviewer {assigned_reviewer_id}."
+            esc.decision_history.append(
+                EscalationDecisionRecord(
+                    escalation_id=esc.escalation_id,
+                    case_id=aggregate.case_id,
+                    action_type=action_type,
+                    from_status=prev_status,
+                    to_status=esc.status,
+                    actor_user_id=principal.user_id,
+                    actor_role=principal.role.value,
+                    assigned_reviewer_id=assigned_reviewer_id,
+                    summary=dec_summary,
+                    details={"previous_reviewer_id": prev_reviewer},
+                    case_revision=aggregate.case_revision,
+                    ruleset_version=manifest.ruleset_version,
+                    created_at=now_utc,
+                )
+            )
+
         aggregate.audit_logs.append(
             AuditEventRecord(
                 case_id=case_id,
@@ -730,12 +1112,15 @@ class DeterministicCaseService:
                 event_type="escalation_assigned",
                 action="assign_reviewer" if assigned_reviewer_id else "unassign_reviewer",
                 case_revision=aggregate.case_revision,
-                detail={"assigned_reviewer_id": assigned_reviewer_id},
+                detail={
+                    "assigned_reviewer_id": assigned_reviewer_id,
+                    "escalation_ids": [t.escalation_id for t in targets],
+                },
             )
         )
         return self._repo.save_case_with_revision_check(
             aggregate,
-            expected_revision=aggregate.case_revision,
+            expected_revision=prev_rev,
             principal=principal,
         )
 
@@ -1237,3 +1622,780 @@ class DeterministicCaseService:
             "RegReady AI cannot submit live government applications or issue official "
             "compliance approval or eligibility certification."
         )
+
+    def start_escalation_review(
+        self,
+        *,
+        case_id: str,
+        escalation_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        reviewer_notes: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, EscalationSummary]:
+        """Assigned reviewer or admin begins active review of an escalation."""
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        esc = self._select_escalation(aggregate, escalation_id)
+        self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_start_review",
+            idempotency_key=idempotency_key,
+            payload={"escalation_id": escalation_id, "reviewer_notes": reviewer_notes},
+        )
+        if is_replay:
+            return aggregate, esc
+
+        AuthorityBridgeEngine.assert_safe_reviewer_text(reviewer_notes)
+        AuthorityBridgeEngine.validate_transition(
+            current_status=esc.status,
+            target_status="in_review",
+            actor_role=principal.role,
+            action_name="start_review",
+        )
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        prev_status = esc.status
+        aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        esc.status = "in_review"
+        if reviewer_notes is not None and reviewer_notes.strip():
+            esc.reviewer_notes = reviewer_notes.strip()
+        esc.case_revision = aggregate.case_revision
+        esc.ruleset_version = manifest.ruleset_version
+        esc.last_action_by = principal.user_id
+        esc.last_action_at = now_utc
+        esc.updated_at = now_utc
+        esc.dossier = self._build_case_dossier(aggregate, esc, manifest=manifest)
+        esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.REVIEW_STARTED,
+                from_status=prev_status,
+                to_status="in_review",
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                assigned_reviewer_id=esc.assigned_reviewer_id,
+                summary=(
+                    reviewer_notes.strip()
+                    if reviewer_notes and reviewer_notes.strip()
+                    else "Reviewer began active inspection."
+                ),
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="escalation_review_started",
+                action="start_escalation_review",
+                case_revision=aggregate.case_revision,
+                detail={"escalation_id": esc.escalation_id},
+            )
+        )
+        saved = self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+        saved_esc = self._select_escalation(saved, esc.escalation_id)
+        return saved, saved_esc
+
+    def request_escalation_clarification(
+        self,
+        *,
+        case_id: str,
+        escalation_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        requested_questions: list[str],
+        reviewer_notes: str,
+        idempotency_key: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, EscalationSummary]:
+        """Return escalation to applicant with specific missing information requests."""
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        esc = self._select_escalation(aggregate, escalation_id)
+        self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        clean_questions = [q.strip() for q in requested_questions if q.strip()]
+        clean_notes = reviewer_notes.strip()
+        if not clean_questions or not clean_notes:
+            raise DomainValidationError(
+                "Clarification request requires non-empty notes and at least one question.",
+                code="empty_clarification_request",
+            )
+        AuthorityBridgeEngine.assert_safe_reviewer_text(clean_notes)
+        for q in clean_questions:
+            AuthorityBridgeEngine.assert_safe_reviewer_text(q)
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_request_clarification",
+            idempotency_key=idempotency_key,
+            payload={
+                "escalation_id": escalation_id,
+                "requested_questions": clean_questions,
+                "reviewer_notes": clean_notes,
+            },
+        )
+        if is_replay:
+            return aggregate, esc
+
+        AuthorityBridgeEngine.validate_transition(
+            current_status=esc.status,
+            target_status="returned_to_user",
+            actor_role=principal.role,
+            action_name="request_clarification",
+        )
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        prev_status = esc.status
+        aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        esc.status = "returned_to_user"
+        esc.requested_questions = clean_questions
+        esc.reviewer_notes = clean_notes
+        esc.case_revision = aggregate.case_revision
+        esc.ruleset_version = manifest.ruleset_version
+        esc.last_action_by = principal.user_id
+        esc.last_action_at = now_utc
+        esc.updated_at = now_utc
+        esc.dossier = self._build_case_dossier(aggregate, esc, manifest=manifest)
+        esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.CLARIFICATION_REQUESTED,
+                from_status=prev_status,
+                to_status="returned_to_user",
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                assigned_reviewer_id=esc.assigned_reviewer_id,
+                summary=clean_notes,
+                details={"requested_questions": clean_questions},
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="escalation_clarification_requested",
+                action="request_escalation_clarification",
+                case_revision=aggregate.case_revision,
+                detail={
+                    "escalation_id": esc.escalation_id,
+                    "question_count": len(clean_questions),
+                },
+            )
+        )
+        saved = self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+        saved_esc = self._select_escalation(saved, esc.escalation_id)
+        return saved, saved_esc
+
+    def respond_to_escalation(
+        self,
+        *,
+        case_id: str,
+        escalation_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        clarification_response: str,
+        idempotency_key: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, EscalationSummary]:
+        """Allow applicant owner (or admin) to respond when returned_to_user and re-evaluate."""
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        if aggregate.owner_user_id != principal.user_id and principal.role != UserRole.ADMIN:
+            raise UnauthorizedActionError(
+                "Only the case owner or administrator may respond to a clarification request."
+            )
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        esc = self._select_escalation(aggregate, escalation_id)
+        clean_response = clarification_response.strip()
+        if not clean_response:
+            raise DomainValidationError(
+                "Clarification response cannot be empty.",
+                code="empty_clarification_response",
+            )
+        inj_flagged, matched_patterns = screen_prompt_injection(clean_response)
+        if inj_flagged:
+            pats = ", ".join(matched_patterns)
+            raise DomainValidationError(
+                f"Response rejected due to unsafe instruction pattern ({pats}).",
+                code="prompt_injection_rejected",
+            )
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_respond",
+            idempotency_key=idempotency_key,
+            payload={"escalation_id": escalation_id, "clarification_response": clean_response},
+        )
+        if is_replay:
+            return aggregate, esc
+
+        if esc.status != "returned_to_user":
+            raise DomainValidationError(
+                "Clarification response is only accepted when status is "
+                f"'returned_to_user' (got '{esc.status}').",
+                code="escalation_not_returned_to_user",
+            )
+        target_status = "in_review" if esc.assigned_reviewer_id else "open"
+        AuthorityBridgeEngine.validate_transition(
+            current_status=esc.status,
+            target_status=target_status,
+            actor_role=principal.role,
+            action_name="applicant_respond",
+        )
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        prev_status = esc.status
+        aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        esc.status = target_status
+        esc.clarification_response = clean_response
+        esc.case_revision = aggregate.case_revision
+        esc.ruleset_version = manifest.ruleset_version
+        esc.last_action_by = principal.user_id
+        esc.last_action_at = now_utc
+        esc.updated_at = now_utc
+        esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.APPLICANT_RESPONDED,
+                from_status=prev_status,
+                to_status=target_status,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                assigned_reviewer_id=esc.assigned_reviewer_id,
+                summary=clean_response[:300],
+                details={"response_length": len(clean_response)},
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="escalation_responded",
+                action="respond_to_escalation",
+                case_revision=aggregate.case_revision,
+                detail={"escalation_id": esc.escalation_id, "target_status": target_status},
+            )
+        )
+        self._invalidate_active_packs(
+            aggregate,
+            reason=f"Applicant escalation response at revision {aggregate.case_revision}",
+        )
+        self._run_evaluation_pass(
+            aggregate,
+            principal=principal,
+            trigger_reason=f"escalation_response:{esc.escalation_id}",
+        )
+        saved = self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+        saved_esc = self._select_escalation(saved, esc.escalation_id)
+        return saved, saved_esc
+
+    def review_document_extraction_evidence(
+        self,
+        *,
+        case_id: str,
+        extraction_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        disposition: str,
+        notes: str,
+        escalation_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> BusinessCaseAggregate:
+        """Record assigned-reviewer or admin disposition on a document extraction."""
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        esc = self._select_escalation(aggregate, escalation_id)
+        self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        allowed_dispositions = {"accepted", "disputed", "dismissed", "pending_review"}
+        if disposition not in allowed_dispositions:
+            raise DomainValidationError(
+                f"Invalid extraction disposition '{disposition}'.",
+                code="invalid_extraction_disposition",
+            )
+        clean_notes = notes.strip()
+        if not clean_notes:
+            raise DomainValidationError(
+                "Evidence disposition notes are required.",
+                code="empty_evidence_disposition_notes",
+            )
+        AuthorityBridgeEngine.assert_safe_reviewer_text(clean_notes)
+
+        ext = next(
+            (e for e in aggregate.document_extractions if e.extraction_id == extraction_id),
+            None,
+        )
+        if ext is None:
+            raise NotFoundDomainError(
+                f"Document extraction '{extraction_id}' was not found on case '{case_id}'."
+            )
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_evidence_review",
+            idempotency_key=idempotency_key,
+            payload={
+                "extraction_id": extraction_id,
+                "disposition": disposition,
+                "notes": clean_notes,
+            },
+        )
+        if is_replay:
+            return aggregate
+
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        prev_status = ext.reviewed_status
+        aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        ext.reviewed_status = disposition
+        ext.reviewed_by = principal.user_id
+        ext.confidence_notes = clean_notes
+
+        esc.case_revision = aggregate.case_revision
+        esc.ruleset_version = manifest.ruleset_version
+        esc.last_action_by = principal.user_id
+        esc.last_action_at = now_utc
+        esc.updated_at = now_utc
+        esc.dossier = self._build_case_dossier(aggregate, esc, manifest=manifest)
+        esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.EVIDENCE_DISPOSITION,
+                from_status=esc.status,
+                to_status=esc.status,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                assigned_reviewer_id=esc.assigned_reviewer_id,
+                summary=f"Extraction {extraction_id} -> {disposition}: {clean_notes}",
+                details={
+                    "extraction_id": extraction_id,
+                    "previous_reviewed_status": prev_status,
+                    "new_reviewed_status": disposition,
+                },
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="evidence_disposition_recorded",
+                action="review_document_extraction_evidence",
+                case_revision=aggregate.case_revision,
+                detail={
+                    "escalation_id": esc.escalation_id,
+                    "extraction_id": extraction_id,
+                    "disposition": disposition,
+                },
+            )
+        )
+        return self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+
+    def resolve_escalation(
+        self,
+        *,
+        case_id: str,
+        escalation_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        outcome: EscalationResolutionOutcome,
+        reviewer_notes: str,
+        cited_source_ids: list[str] | None = None,
+        cited_clause_refs: list[str] | None = None,
+        recommended_next_steps: list[str] | None = None,
+        knowledge_repo=None,
+        idempotency_key: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, EscalationSummary]:
+        """Resolve an escalation within boundaries and re-evaluate deterministically."""
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        esc = self._select_escalation(aggregate, escalation_id)
+        self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        clean_notes = reviewer_notes.strip()
+        if not clean_notes:
+            raise DomainValidationError(
+                "Reviewer resolution notes are required.",
+                code="empty_resolution_notes",
+            )
+        inj_flagged, matched_patterns = screen_prompt_injection(clean_notes)
+        if inj_flagged:
+            pats = ", ".join(matched_patterns)
+            raise DomainValidationError(
+                f"Resolution notes rejected due to unsafe instructions ({pats}).",
+                code="prompt_injection_rejected",
+            )
+        for step_text in recommended_next_steps or []:
+            AuthorityBridgeEngine.assert_safe_reviewer_text(step_text)
+
+        source_ids = [s.strip() for s in (cited_source_ids or []) if s.strip()]
+        clause_refs = [c.strip() for c in (cited_clause_refs or []) if c.strip()]
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_resolve",
+            idempotency_key=idempotency_key,
+            payload={
+                "escalation_id": escalation_id,
+                "outcome": outcome.value,
+                "reviewer_notes": clean_notes,
+                "cited_source_ids": source_ids,
+                "cited_clause_refs": clause_refs,
+            },
+        )
+        if is_replay:
+            return aggregate, esc
+
+        AuthorityBridgeEngine.validate_transition(
+            current_status=esc.status,
+            target_status="resolved",
+            actor_role=principal.role,
+            action_name="resolve_escalation",
+        )
+
+        # Deterministic case boundary checks before resolving
+        snapshot = aggregate.latest_evaluation
+        ledger_items = snapshot.ledger_items if snapshot else []
+        latest_pack = aggregate.packs[-1] if aggregate.packs else None
+        has_unmet_mandatory = any(
+            item.applicability == RequirementApplicability.APPLICABLE
+            and item.fulfilment_status == RequirementFulfilment.UNMET
+            for item in ledger_items
+        )
+        has_unresolved_conflicts = (
+            any(
+                fv.verification_status == FactVerificationStatus.CONFLICTING
+                or any(c.resolution_status == "unresolved" for c in fv.open_contradictions)
+                for fv in aggregate.facts.values()
+            )
+            or any(
+                ext.reviewed_status in {"pending_review", "disputed"} and bool(ext.discrepancies)
+                for ext in aggregate.document_extractions
+            )
+        )
+        has_missing_mandatory_evidence = bool(
+            latest_pack.missing_evidence if latest_pack else False
+        ) or any(
+            item.applicability == RequirementApplicability.APPLICABLE
+            and item.fulfilment_status == RequirementFulfilment.MISSING
+            for item in ledger_items
+        )
+
+        # Verify SourceVault citations against authoritative active sources
+        require_source_support = outcome in {
+            EscalationResolutionOutcome.CLARIFICATION_PROVIDED_RE_EVALUATE,
+            EscalationResolutionOutcome.EVIDENCE_ACCEPTED_CONTINUE,
+        }
+        cited_sources_verified = False
+        if source_ids:
+            if knowledge_repo is not None:
+                active_sources = {
+                    s.source_id: s
+                    for s in knowledge_repo.list_sources(principal=principal)
+                    if s.journey_code == aggregate.journey_id
+                    and s.is_synthetic == aggregate.is_synthetic
+                    and s.review_status.value == "active"
+                    and s.permitted_use.value != "external_research_non_runtime"
+                }
+                if all(sid in active_sources for sid in source_ids):
+                    if clause_refs:
+                        available_clauses = {
+                            cl.clause_ref
+                            for sid in source_ids
+                            for cl in knowledge_repo.list_clauses(sid, principal=principal)
+                        }
+                        cited_sources_verified = all(cr in available_clauses for cr in clause_refs)
+                    else:
+                        cited_sources_verified = True
+            elif latest_pack:
+                pack_source_ids = {c.source_id for c in latest_pack.cited_sources}
+                cited_sources_verified = all(sid in pack_source_ids for sid in source_ids)
+        elif (
+            require_source_support
+            and knowledge_repo is None
+            and latest_pack
+            and latest_pack.cited_sources
+        ):
+            cited_sources_verified = True
+
+        AuthorityBridgeEngine.validate_resolution_authority(
+            outcome=outcome,
+            reviewer_notes=clean_notes,
+            has_unmet_mandatory_condition=has_unmet_mandatory,
+            has_unresolved_conflicts=has_unresolved_conflicts,
+            has_missing_mandatory_evidence=has_missing_mandatory_evidence,
+            cited_sources_verified=cited_sources_verified,
+            require_source_support=require_source_support,
+        )
+
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        prev_status = esc.status
+        aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        decision_payload = {
+            "outcome": outcome.value,
+            "cited_source_ids": source_ids,
+            "cited_clause_refs": clause_refs,
+            "recommended_next_steps": [
+                s.strip() for s in (recommended_next_steps or []) if s.strip()
+            ],
+        }
+        esc.status = "resolved"
+        esc.reviewer_notes = clean_notes
+        esc.decision_json = decision_payload
+        esc.resolved_by = principal.user_id
+        esc.resolved_at = now_utc
+        esc.case_revision = aggregate.case_revision
+        esc.ruleset_version = manifest.ruleset_version
+        esc.last_action_by = principal.user_id
+        esc.last_action_at = now_utc
+        esc.updated_at = now_utc
+        esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.RESOLVED,
+                from_status=prev_status,
+                to_status="resolved",
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                assigned_reviewer_id=esc.assigned_reviewer_id,
+                summary=clean_notes,
+                details=decision_payload,
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="escalation_resolved",
+                action="resolve_escalation",
+                case_revision=aggregate.case_revision,
+                detail={
+                    "escalation_id": esc.escalation_id,
+                    "outcome": outcome.value,
+                    "cited_source_ids": source_ids,
+                },
+            )
+        )
+        self._invalidate_active_packs(
+            aggregate,
+            reason=f"Escalation {esc.escalation_id} resolved at revision {aggregate.case_revision}",
+        )
+        self._run_evaluation_pass(
+            aggregate,
+            principal=principal,
+            trigger_reason=f"escalation_resolved:{esc.escalation_id}",
+            auto_escalate=False,
+        )
+        esc.dossier = self._build_case_dossier(aggregate, esc, manifest=manifest)
+        saved = self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+        saved_esc = self._select_escalation(saved, esc.escalation_id)
+        return saved, saved_esc
+
+    def reopen_escalation(
+        self,
+        *,
+        case_id: str,
+        escalation_id: str,
+        principal: AuthPrincipal,
+        expected_revision: int,
+        reason: str,
+        idempotency_key: str | None = None,
+    ) -> tuple[BusinessCaseAggregate, EscalationSummary]:
+        """Admin-only explicit reopen of a previously resolved escalation."""
+        if principal.role != UserRole.ADMIN:
+            raise UnauthorizedActionError("Only administrators may reopen resolved escalations.")
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+
+        esc = self._select_escalation(aggregate, escalation_id)
+        clean_reason = reason.strip()
+        if not clean_reason:
+            raise DomainValidationError(
+                "A reason is required to reopen an escalation.",
+                code="empty_reopen_reason",
+            )
+        AuthorityBridgeEngine.assert_safe_reviewer_text(clean_reason)
+
+        is_replay, scoped_key, payload_hash = self._check_idempotency(
+            aggregate,
+            scope="escalation_reopen",
+            idempotency_key=idempotency_key,
+            payload={"escalation_id": escalation_id, "reason": clean_reason},
+        )
+        if is_replay:
+            return aggregate, esc
+
+        AuthorityBridgeEngine.validate_transition(
+            current_status=esc.status,
+            target_status="in_review",
+            actor_role=principal.role,
+            action_name="reopen_escalation",
+        )
+        manifest = self._active_manifest()
+        now_utc = datetime.now(UTC)
+        prev_status = esc.status
+        aggregate.case_revision += 1
+        if scoped_key and payload_hash:
+            aggregate.idempotency_keys_seen.append(scoped_key)
+            aggregate.idempotency_payloads[scoped_key] = payload_hash
+
+        esc.status = "in_review"
+        esc.reviewer_notes = f"Reopened: {clean_reason}"
+        esc.case_revision = aggregate.case_revision
+        esc.ruleset_version = manifest.ruleset_version
+        esc.last_action_by = principal.user_id
+        esc.last_action_at = now_utc
+        esc.updated_at = now_utc
+        esc.decision_history.append(
+            EscalationDecisionRecord(
+                escalation_id=esc.escalation_id,
+                case_id=aggregate.case_id,
+                action_type=EscalationActionType.REOPENED,
+                from_status=prev_status,
+                to_status="in_review",
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                assigned_reviewer_id=esc.assigned_reviewer_id,
+                summary=clean_reason,
+                case_revision=aggregate.case_revision,
+                ruleset_version=manifest.ruleset_version,
+                created_at=now_utc,
+            )
+        )
+        aggregate.audit_logs.append(
+            AuditEventRecord(
+                case_id=case_id,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role.value,
+                event_type="escalation_reopened",
+                action="reopen_escalation",
+                case_revision=aggregate.case_revision,
+                detail={"escalation_id": esc.escalation_id, "reason": clean_reason},
+            )
+        )
+        self._invalidate_active_packs(
+            aggregate,
+            reason=f"Escalation {esc.escalation_id} reopened at revision {aggregate.case_revision}",
+        )
+        self._run_evaluation_pass(
+            aggregate,
+            principal=principal,
+            trigger_reason=f"escalation_reopened:{esc.escalation_id}",
+        )
+        esc.dossier = self._build_case_dossier(aggregate, esc, manifest=manifest)
+        saved = self._repo.save_case_with_revision_check(
+            aggregate,
+            expected_revision=expected_revision,
+            principal=principal,
+        )
+        saved_esc = self._select_escalation(saved, esc.escalation_id)
+        return saved, saved_esc
+
+    def list_reviewer_queue(
+        self,
+        *,
+        principal: AuthPrincipal,
+        status: str | None = None,
+        trigger_reason: str | None = None,
+        search: str | None = None,
+    ) -> list[ReviewerQueueItem]:
+        """Return strictly scoped escalations for reviewers (assigned) and admins (all)."""
+        return self._repo.list_reviewer_queue(
+            principal=principal,
+            status=status,
+            trigger_reason=trigger_reason,
+            search=search,
+        )
+
+    def get_reviewer_case_detail(
+        self,
+        *,
+        case_id: str,
+        principal: AuthPrincipal,
+    ) -> tuple[BusinessCaseAggregate, list[EscalationDossierPacket]]:
+        """Load case and sanitized dossiers strictly for assigned reviewers or admins."""
+        if principal.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only assigned reviewers or administrators may inspect reviewer case details."
+            )
+        aggregate = self._repo.get_case(case_id, principal=principal)
+        self._enforce_case_access(aggregate, principal, write=False)
+        dossiers = [
+            esc.dossier
+            if esc.dossier is not None
+            else self._build_case_dossier(aggregate, esc)
+            for esc in aggregate.escalations
+        ]
+        return aggregate, dossiers

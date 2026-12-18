@@ -368,12 +368,199 @@ export interface StructuredDecisionPack {
   created_at: string;
 }
 
+export interface EscalationDecisionRecord {
+  decision_id: string;
+  escalation_id: string;
+  case_id: string;
+  action_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  actor_user_id: string;
+  actor_role: string;
+  assigned_reviewer_id: string | null;
+  summary: string;
+  details: Record<string, unknown>;
+  case_revision: number;
+  ruleset_version: string;
+  created_at: string;
+}
+
+export interface EscalationDossierFactItem {
+  fact_key: string;
+  normalized_value: unknown;
+  units: string | null;
+  currency: string | null;
+  version_no: number;
+  version_id: string;
+  verification_status: string;
+  source_evidence_ref: string;
+}
+
+export interface EscalationDossierConflictItem {
+  source: string;
+  field_key: string;
+  existing_value: string | null;
+  conflicting_value: string | null;
+  description: string;
+}
+
+export interface EscalationDossierRequirementItem {
+  requirement_code: string;
+  title: string;
+  applicability: string;
+  fulfilment: string;
+  reason: string;
+  source_reference: string;
+  clause_reference: string;
+}
+
+export interface EscalationDossierCitationItem {
+  source_id: string;
+  source_code: string;
+  source_version: string;
+  clause_ref: string;
+  excerpt?: string;
+}
+
+export interface EscalationDossierEdgeItem {
+  edge_id: string;
+  from_type: string;
+  from_id: string;
+  relationship: string;
+  to_type: string;
+  to_id: string;
+}
+
+export interface EscalationDossierPacket {
+  dossier_id: string;
+  escalation_id: string;
+  case_id: string;
+  case_code: string;
+  business_name: string;
+  journey_id: string;
+  ruleset_version: string;
+  case_revision: number;
+  trigger_reason: string;
+  summary: string;
+  status: string;
+  assigned_reviewer_id: string | null;
+  confirmed_facts: EscalationDossierFactItem[];
+  unconfirmed_fact_keys: string[];
+  conflicting_evidence: EscalationDossierConflictItem[];
+  applicable_requirements: EscalationDossierRequirementItem[];
+  supporting_citations: EscalationDossierCitationItem[];
+  missing_documents: string[];
+  previous_decisions: EscalationDecisionRecord[];
+  evidence_graph_links: EscalationDossierEdgeItem[];
+  requested_questions: string[];
+  clarification_response: string | null;
+  permitted_next_actions: string[];
+  is_synthetic: boolean;
+  watermark_text: string;
+  disclaimer: string;
+  assembled_at: string;
+}
+
 export interface EscalationSummary {
+  escalation_id?: string;
   case_id: string;
   trigger_reason: string;
   summary: string;
   unresolved_items: string[];
   status: string;
+  assigned_reviewer_id?: string | null;
+  reviewer_notes?: string | null;
+  decision_json?: Record<string, unknown> | null;
+  requested_questions?: string[];
+  clarification_response?: string | null;
+  dossier?: EscalationDossierPacket | null;
+  decision_history?: EscalationDecisionRecord[];
+  case_revision?: number;
+  ruleset_version?: string;
+  resolved_by?: string | null;
+  resolved_at?: string | null;
+  last_action_by?: string | null;
+  last_action_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ReviewerQueueItem {
+  escalation_id: string;
+  case_id: string;
+  case_code: string;
+  business_name: string;
+  journey_id: string;
+  preferred_language: string;
+  case_status: string;
+  case_revision: number;
+  evaluated_pathway: string | null;
+  trigger_reason: string;
+  summary: string;
+  unresolved_items: string[];
+  status: string;
+  assigned_reviewer_id: string | null;
+  reviewer_notes: string | null;
+  requested_questions: string[];
+  clarification_response: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReviewerQueueResponse {
+  actor_user_id: string;
+  actor_role: string;
+  items: ReviewerQueueItem[];
+  total_count: number;
+  note: string;
+}
+
+export interface SanitizedReviewerDocumentMeta {
+  document_id: string;
+  document_type: string;
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_hash: string;
+  intake_status: string;
+  rejection_reason: string | null;
+  page_count: number | null;
+  is_scanned: boolean;
+  created_at: string;
+}
+
+export interface ReviewerCaseWorkspaceResponse {
+  actor_user_id: string;
+  actor_role: string;
+  case_id: string;
+  case_code: string;
+  business_name: string;
+  journey_id: string;
+  journey_version: string;
+  is_synthetic: boolean;
+  preferred_language: string;
+  case_revision: number;
+  status: string;
+  evaluated_pathway: string | null;
+  facts: Record<string, BusinessFactRecord>;
+  evidence_items: EvidenceSubmissionRecord[];
+  documents: SanitizedReviewerDocumentMeta[];
+  document_extractions: DocumentExtractionRecord[];
+  latest_evaluation: EvaluationSnapshot | null;
+  delta_history: PathDeltaSummary[];
+  latest_evidence_graph: EvidenceGraphSnapshot | null;
+  packs: StructuredDecisionPack[];
+  escalations: EscalationSummary[];
+  dossiers: EscalationDossierPacket[];
+  audit_logs: AuditEventRecord[];
+  updated_at: string;
+}
+
+export interface EscalationActionResponse {
+  case: BusinessCaseAggregate;
+  escalation: EscalationSummary;
 }
 
 export interface AuditEventRecord {
@@ -562,6 +749,7 @@ export interface DocumentExtractionRecord {
   prompt_injection_flagged: boolean;
   reviewed_status: string;
   reviewed_by: string | null;
+  confidence_notes?: string | null;
   created_at: string;
 }
 
@@ -1423,4 +1611,177 @@ export const regreadyApi = {
     const blob = await response.blob();
     return { blob, filename };
   },
+
+  listReviewerQueue: (
+    token: string,
+    filters?: { status?: string; trigger_reason?: string; search?: string },
+  ) => {
+    const params = new URLSearchParams();
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.trigger_reason) params.set("trigger_reason", filters.trigger_reason);
+    if (filters?.search) params.set("search", filters.search);
+    const qs = params.toString();
+    return requestJson<ReviewerQueueResponse>(
+      `/api/v1/reviewer/queue${qs ? `?${qs}` : ""}`,
+      { token },
+    );
+  },
+
+  getReviewerCaseDetail: (token: string, caseId: string) =>
+    requestJson<ReviewerCaseWorkspaceResponse>(`/api/v1/reviewer/cases/${caseId}`, { token }),
+
+  requestEscalation: (
+    token: string,
+    caseId: string,
+    payload: {
+      expected_revision: number;
+      trigger_reason?: string;
+      summary: string;
+      unresolved_items?: string[];
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<EscalationActionResponse>(`/api/v1/cases/${caseId}/escalations/request`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  assignEscalationReviewer: (
+    token: string,
+    caseId: string,
+    payload: {
+      assigned_reviewer_id: string | null;
+      escalation_id?: string | null;
+      expected_revision?: number | null;
+      assignment_note?: string | null;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<BusinessCaseAggregate>(`/api/v1/cases/${caseId}/escalations/assign`, {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+
+  startEscalationReview: (
+    token: string,
+    caseId: string,
+    escalationId: string,
+    payload: {
+      expected_revision: number;
+      reviewer_notes?: string | null;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<EscalationActionResponse>(
+      `/api/v1/cases/${caseId}/escalations/${escalationId}/start-review`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
+
+  requestEscalationClarification: (
+    token: string,
+    caseId: string,
+    escalationId: string,
+    payload: {
+      expected_revision: number;
+      requested_questions: string[];
+      reviewer_notes: string;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<EscalationActionResponse>(
+      `/api/v1/cases/${caseId}/escalations/${escalationId}/request-clarification`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
+
+  respondToEscalation: (
+    token: string,
+    caseId: string,
+    escalationId: string,
+    payload: {
+      expected_revision: number;
+      clarification_response: string;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<EscalationActionResponse>(
+      `/api/v1/cases/${caseId}/escalations/${escalationId}/respond`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
+
+  reviewEscalationEvidence: (
+    token: string,
+    caseId: string,
+    escalationId: string,
+    payload: {
+      expected_revision: number;
+      extraction_id: string;
+      disposition: "accepted" | "disputed" | "dismissed" | "pending_review";
+      notes: string;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<BusinessCaseAggregate>(
+      `/api/v1/cases/${caseId}/escalations/${escalationId}/evidence-review`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
+
+  resolveEscalation: (
+    token: string,
+    caseId: string,
+    escalationId: string,
+    payload: {
+      expected_revision: number;
+      outcome: string;
+      reviewer_notes: string;
+      cited_source_ids?: string[];
+      cited_clause_refs?: string[];
+      recommended_next_steps?: string[];
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<EscalationActionResponse>(
+      `/api/v1/cases/${caseId}/escalations/${escalationId}/resolve`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
+
+  reopenEscalation: (
+    token: string,
+    caseId: string,
+    escalationId: string,
+    payload: {
+      expected_revision: number;
+      reason: string;
+      idempotency_key?: string;
+    },
+  ) =>
+    requestJson<EscalationActionResponse>(
+      `/api/v1/cases/${caseId}/escalations/${escalationId}/reopen`,
+      {
+        method: "POST",
+        token,
+        body: payload,
+      },
+    ),
 };

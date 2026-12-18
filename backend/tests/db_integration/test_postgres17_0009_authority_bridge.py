@@ -1,0 +1,305 @@
+"""PostgreSQL 17 CI verification of Migration 0009 AuthorityBridge RLS, triggers & lifecycle."""
+
+from __future__ import annotations
+
+import os
+
+import psycopg
+import pytest
+
+from app.core.exceptions import DomainValidationError, NotFoundDomainError
+from app.core.security import UserRole
+from app.db import least_privilege_rls_transaction, open_tls_connection, open_tls_connection_for_url
+from app.modules.authority_bridge import EscalationResolutionOutcome, EscalationTriggerReason
+from app.modules.doc_intel import build_synthetic_pdf_document_bytes, extract_document_intelligence
+from app.modules.knowledge_engine import (
+    PermittedUseClass,
+    RegulatorySourceRecord,
+    SourceEnvironmentClass,
+    SourceReviewStatus,
+    SourceVaultManager,
+    build_synthetic_regulatory_pdf_bytes,
+    chunk_regulatory_document,
+    compute_sha256_hex,
+    parse_pdf_document,
+)
+from app.modules.synthetic_journey import build_synthetic_rule_manifest
+from app.repositories.knowledge_repo import PostgresKnowledgeRepository
+from app.repositories.postgres_repo import PostgresCaseRepository
+from app.services import DeterministicCaseService
+from scripts.db_migrate import discover_migrations
+from tests.db_integration.test_postgres17_0006_runtime import (
+    _InMemoryPrivateStorage,
+    _pg_settings,
+    _seed_auth_users,
+)
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("TEST_PG17_FRESH_URL"),
+    reason="Disposable PostgreSQL 17 integration URLs (TEST_PG17_FRESH_URL) not configured.",
+)
+
+
+@pytest.mark.asyncio
+async def test_migration_0009_authority_bridge_lifecycle_and_rls_pg17() -> None:
+    """Verify 0009 triggers, append-only escalation_decisions, RLS revocation & restart survival."""
+    settings = _pg_settings()
+    expected_migs = {m.version: m.sha256 for m in discover_migrations()}
+    assert "0009" in expected_migs
+
+    for db_url in (os.environ["TEST_PG17_FRESH_URL"], os.environ["TEST_PG17_UPGRADE_URL"]):
+        adm = open_tls_connection_for_url(settings, db_url)
+        try:
+            with adm.cursor() as cur:
+                cur.execute("SELECT version, checksum_sha256 FROM public.schema_migrations")
+                applied = {str(r["version"]): str(r["checksum_sha256"]) for r in cur.fetchall()}
+                assert applied == expected_migs
+
+                cur.execute(
+                    """
+                    SELECT
+                        has_table_privilege(
+                            'regready_app_runtime', 'public.escalation_decisions', 'SELECT'
+                        ) AS rt_select,
+                        has_table_privilege(
+                            'regready_app_runtime', 'public.escalation_decisions', 'INSERT'
+                        ) AS rt_insert,
+                        has_table_privilege(
+                            'regready_app_runtime', 'public.escalation_decisions', 'UPDATE'
+                        ) AS rt_update,
+                        has_table_privilege(
+                            'regready_app_runtime', 'public.escalation_decisions', 'DELETE'
+                        ) AS rt_delete
+                    """
+                )
+                priv = cur.fetchone()
+                assert priv is not None
+                assert priv["rt_select"] is True
+                assert priv["rt_insert"] is True
+                assert priv["rt_update"] is False
+                assert priv["rt_delete"] is False
+        finally:
+            adm.close()
+
+    principals = _seed_auth_users(settings)
+    app_a = principals["applicant_a"]
+    app_b = principals["applicant_b"]
+    rev_ok = principals["reviewer_ok"]
+    rev_no = principals["reviewer_no"]
+    admin = principals["admin"]
+
+    case_repo = PostgresCaseRepository(settings)
+    know_repo = PostgresKnowledgeRepository(settings)
+    svc = DeterministicCaseService(case_repo, settings)
+
+    # Seed active synthetic SourceVault item cleanly so resolution citations resolve in PG
+    pdf_src = build_synthetic_regulatory_pdf_bytes()
+    src = RegulatorySourceRecord(
+        source_code="SYN-P6-SRC-01",
+        title="Synthetic Phase 6 Escalation Guidance",
+        issuing_authority="Synthetic Authority",
+        version_label="v1.0-syn",
+        checksum_sha256=compute_sha256_hex(pdf_src),
+        permitted_use=PermittedUseClass.SYNTHETIC_DEV,
+        review_status=SourceReviewStatus.DRAFT,
+        journey_code="SYNTHETIC-MSME-REG-2026",
+        environment_classification=SourceEnvironmentClass.SYNTHETIC_DEV,
+        is_synthetic=True,
+        organizer_journey_confirmed=False,
+        created_by=admin.user_id,
+    )
+    parsed = await parse_pdf_document(pdf_src)
+    chunks = chunk_regulatory_document(pages=parsed.pages, source=src)
+    created_src = know_repo.create_draft_source(src, chunks=chunks, principal=admin)
+    reviewed_src = SourceVaultManager.review_source(
+        source=created_src,
+        principal=admin,
+        approve=True,
+    )
+    know_repo.transition_source_status(
+        created_src.source_id,
+        expected_previous_status=SourceReviewStatus.DRAFT,
+        updated_source=reviewed_src,
+        principal=admin,
+    )
+    active_src = SourceVaultManager.activate_source(
+        source=reviewed_src,
+        principal=admin,
+        organizer_journey_confirmed=False,
+    )
+    know_repo.transition_source_status(
+        created_src.source_id,
+        expected_previous_status=SourceReviewStatus.REVIEWED,
+        updated_source=active_src,
+        principal=admin,
+    )
+
+    # Instantiate ambiguous case for Applicant A + upload extraction
+    case_a = svc.instantiate_synthetic_scenario(
+        scenario_id="SCN-08-HUMAN-INTERVENTION",
+        principal=app_a,
+        apply_follow_up=True,
+    )
+    esc_id = case_a.escalations[0].escalation_id
+
+    doc_pdf = build_synthetic_pdf_document_bytes(
+        [
+            "PG17 Phase 6 Evidence",
+            "Enterprise: PG17 Phase 6 MSME",
+            "Turnover: INR 4200000.00",
+        ]
+    )
+    case_a, doc_a = svc.upload_case_document(
+        case_id=case_a.case_id,
+        principal=app_a,
+        expected_revision=case_a.case_revision,
+        document_type="synthetic_turnover_ledger",
+        filename="p6_ev.pdf",
+        mime_type="application/pdf",
+        content=doc_pdf,
+        storage=_InMemoryPrivateStorage(),
+    )
+    manifest = build_synthetic_rule_manifest()
+    ext = await extract_document_intelligence(
+        case_id=case_a.case_id,
+        document_id=doc_a.document_id,
+        document_type=doc_a.document_type,
+        mime_type=doc_a.mime_type,
+        content=doc_pdf,
+        manifest=manifest,
+        existing_facts=case_a.facts,
+    )
+    case_a.document_extractions.append(ext)
+    case_a.case_revision += 1
+    case_a = case_repo.save_case_with_revision_check(
+        case_a, expected_revision=case_a.case_revision - 1, principal=app_a
+    )
+
+    # Duplicate active trigger rejected by DB partial unique index / service
+    with pytest.raises(DomainValidationError):
+        svc.request_escalation(
+            case_id=case_a.case_id,
+            principal=app_a,
+            expected_revision=case_a.case_revision,
+            trigger_reason=EscalationTriggerReason.AMBIGUOUS_REQUIREMENT,
+            summary="Duplicate ambiguity escalation attempt",
+        )
+
+    # Cannot assign an MSME applicant as reviewer
+    with pytest.raises(DomainValidationError):
+        svc.assign_escalation_reviewer(
+            case_id=case_a.case_id,
+            principal=admin,
+            assigned_reviewer_id=app_b.user_id,
+            expected_revision=case_a.case_revision,
+        )
+
+    # Admin assigns Reviewer OK -> start review -> request clarification -> Applicant responds
+    case_a = svc.assign_escalation_reviewer(
+        case_id=case_a.case_id,
+        principal=admin,
+        assigned_reviewer_id=rev_ok.user_id,
+        escalation_id=esc_id,
+        expected_revision=case_a.case_revision,
+    )
+    assert len(svc.list_reviewer_queue(principal=rev_ok)) >= 1
+    assert not any(
+        item.case_id == case_a.case_id for item in svc.list_reviewer_queue(principal=rev_no)
+    )
+
+    case_a, _ = svc.request_escalation_clarification(
+        case_id=case_a.case_id,
+        escalation_id=esc_id,
+        principal=rev_ok,
+        expected_revision=case_a.case_revision,
+        requested_questions=["Confirm annex unit usage in PG17."],
+        reviewer_notes="Returning to applicant in PG17.",
+    )
+    case_a, _ = svc.respond_to_escalation(
+        case_id=case_a.case_id,
+        escalation_id=esc_id,
+        principal=app_a,
+        expected_revision=case_a.case_revision,
+        clarification_response="Confirmed shared kitchen within main premises.",
+    )
+    case_a = svc.review_document_extraction_evidence(
+        case_id=case_a.case_id,
+        extraction_id=ext.extraction_id,
+        principal=rev_ok,
+        expected_revision=case_a.case_revision,
+        disposition="accepted",
+        notes="Turnover ledger verified consistently under AuthorityBridge.",
+        escalation_id=esc_id,
+    )
+    case_a, resolved_esc = svc.resolve_escalation(
+        case_id=case_a.case_id,
+        escalation_id=esc_id,
+        principal=rev_ok,
+        expected_revision=case_a.case_revision,
+        outcome=EscalationResolutionOutcome.CLARIFICATION_PROVIDED_RE_EVALUATE,
+        reviewer_notes="Resolved via cited PG17 SourceVault entry.",
+        cited_source_ids=[created_src.source_id],
+        knowledge_repo=know_repo,
+    )
+    assert resolved_esc.status == "resolved"
+    assert resolved_esc.resolved_by == rev_ok.user_id
+
+    # Verify append-only escalation_decisions immutability & composite FK in PG17
+    adm2 = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        with pytest.raises(psycopg.Error):
+            with adm2.transaction():
+                with adm2.cursor() as cur:
+                    cur.execute(
+                        "UPDATE public.escalation_decisions SET summary = 'tamper' "
+                        "WHERE escalation_id = %s",
+                        (esc_id,),
+                    )
+        with pytest.raises(psycopg.Error):
+            with adm2.transaction():
+                with adm2.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM public.escalation_decisions WHERE escalation_id = %s",
+                        (esc_id,),
+                    )
+    finally:
+        adm2.close()
+
+    # Admin reopens and reassigns to Reviewer No -> Reviewer OK access revoked immediately
+    case_a, _ = svc.reopen_escalation(
+        case_id=case_a.case_id,
+        escalation_id=esc_id,
+        principal=admin,
+        expected_revision=case_a.case_revision,
+        reason="PG17 reopen check",
+    )
+    svc.assign_escalation_reviewer(
+        case_id=case_a.case_id,
+        principal=admin,
+        assigned_reviewer_id=rev_no.user_id,
+        escalation_id=esc_id,
+        expected_revision=case_a.case_revision,
+    )
+    with pytest.raises(NotFoundDomainError):
+        case_repo.get_case(case_a.case_id, principal=rev_ok)
+
+    # Simulate backend restart: fresh repository hydrates full Phase 6 escalation & decisions
+    restarted_repo = PostgresCaseRepository(settings)
+    restarted_case = restarted_repo.get_case(case_a.case_id, principal=app_a)
+    assert len(restarted_case.escalations[0].decision_history) >= 5
+    assert restarted_case.escalations[0].dossier is not None
+    assert restarted_case.document_extractions[0].reviewed_status == "accepted"
+
+    # Verify regready_app_runtime cannot execute raw owner update while in_review
+    rt = open_tls_connection(settings, use_app_runtime=True)
+    try:
+        with least_privilege_rls_transaction(
+            rt, user_id=app_a.user_id, app_role=UserRole.MSME_APPLICANT.value
+        ) as cur:
+            cur.execute(
+                "UPDATE public.escalation_cases SET status = 'open' WHERE id = %s",
+                (esc_id,),
+            )
+            assert cur.rowcount == 0
+    finally:
+        rt.close()

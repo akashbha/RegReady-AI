@@ -67,3 +67,6 @@
 | UI-10 | Reviewer Workspace | `/reviewer` | Reviewer, Admin | Shell + role-restricted badge | Ph 6 |
 | UI-11 | Source Administration | `/sources` | Reviewer, Admin | SourceVault ingest/review/activate/supersede & Hybrid RAG + CitationGuard tester | Ph 4 Stage C Implemented |
 | UI-12 | Real Evaluation Dashboard | `/evaluation` | Admin, Reviewer | Shell + explicit empty-run honest state | Ph 7 |
+| AB-01 | AuthorityBridge Lifecycle & Dossier | `authority_bridge/`, `0009` | Applicant, Reviewer, Admin | Implemented & verified (`open -> in_review -> returned_to_user -> resolved -> reopen`) | Ph 6 |
+| UI-09 | Mock Escalation & Clarification Center | `/escalation` | MSME Applicant | Implemented (`en-IN`/`hi-IN`/`kn-IN`, voice/text response, docs, PDF, resume) | Ph 6 |
+| UI-10 | Reviewer Workspace | `/reviewer` | Assigned Reviewer, Admin | Implemented (scoped queue, filters, dossier, EvidenceGraph, SourceVault resolution) | Ph 6 |

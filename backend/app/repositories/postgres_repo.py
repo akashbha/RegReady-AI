@@ -20,7 +20,13 @@ from app.db import (
     least_privilege_rls_transaction,
     pooled_tls_connection,
 )
-from app.modules.authority_bridge import EscalationSummary, EscalationTriggerReason
+from app.modules.authority_bridge import (
+    EscalationActionType,
+    EscalationDecisionRecord,
+    EscalationDossierPacket,
+    EscalationSummary,
+    EscalationTriggerReason,
+)
 from app.modules.business_context import (
     BusinessFactRecord,
     BusinessFactVersion,
@@ -51,6 +57,7 @@ from app.repositories import (
     AuditEventRecord,
     BusinessCaseAggregate,
     CaseDocumentRecord,
+    ReviewerQueueItem,
     VoiceProcessingMetric,
 )
 
@@ -539,6 +546,272 @@ class PostgresCaseRepository:
                     ),
                 )
 
+        # 4–8. Deterministic rule executions, ledger, readiness packs, deltas & graph edges
+        self._sync_deterministic_outputs(
+            cur,
+            aggregate,
+            has_stage_c_schema=has_stage_c_schema,
+            existing_version_ids=existing_version_ids,
+        )
+
+        # 9. Escalation cases & append-only decisions (owner only updates when returned_to_user)
+        has_phase6_schema = self._has_phase6_schema(cur)
+        self._sync_escalations_and_decisions(
+            cur,
+            aggregate,
+            principal,
+            has_phase6_schema=has_phase6_schema,
+        )
+
+        # 10. Pending/resolved voice candidate facts
+        for cand in aggregate.pending_candidates:
+            t_fk = _to_uuid(cand.source_turn_id)
+            cur.execute(
+                """
+                INSERT INTO public.case_candidate_facts (
+                    id, case_id, source_turn_id, field_id, raw_extracted_value,
+                    normalized_value_json, minor_units_paise, value_type, currency,
+                    units, transcript_evidence_span, extraction_status,
+                    ambiguity_flags_json, correction_target, requires_confirmation,
+                    clarification_reason, source_case_revision, confirmation_state, created_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    extraction_status = EXCLUDED.extraction_status,
+                    confirmation_state = EXCLUDED.confirmation_state
+                """,
+                (
+                    _to_uuid(cand.candidate_id),
+                    case_uuid,
+                    t_fk if t_fk in existing_turn_ids else None,
+                    cand.field_id,
+                    cand.raw_extracted_value,
+                    Jsonb({"value": cand.normalized_value}),
+                    cand.minor_units_paise,
+                    cand.value_type.value,
+                    cand.currency,
+                    cand.units,
+                    cand.transcript_evidence_span,
+                    cand.extraction_status.value,
+                    Jsonb(cand.ambiguity_flags),
+                    cand.correction_target,
+                    cand.requires_confirmation,
+                    cand.clarification_reason,
+                    cand.source_case_revision,
+                    cand.confirmation_state,
+                    cand.created_at,
+                ),
+            )
+
+        # 11. Voice processing metrics (append-only)
+        cur.execute(
+            "SELECT id FROM public.voice_processing_metrics WHERE case_id = %s",
+            (case_uuid,),
+        )
+        existing_metric_ids = {str(r["id"]) for r in cur.fetchall()}
+        for metric in aggregate.processing_metrics:
+            m_uuid = _to_uuid(metric.metric_id)
+            if m_uuid in existing_metric_ids:
+                continue
+            if has_stage_c_schema:
+                cur.execute(
+                    """
+                    INSERT INTO public.voice_processing_metrics (
+                        id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
+                        stt_latency_ms, llm_latency_ms, confirmation_latency_ms, db_latency_ms,
+                        rule_latency_ms, tts_latency_ms, end_to_end_latency_ms,
+                        provider_retry_count, prompt_tokens, completion_tokens, total_tokens,
+                        stt_model, llm_model, tts_model, created_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        m_uuid,
+                        case_uuid,
+                        metric.turn_id,
+                        metric.channel,
+                        metric.stt_status,
+                        metric.llm_status,
+                        metric.tts_status,
+                        metric.stt_latency_ms,
+                        metric.llm_latency_ms,
+                        metric.confirmation_latency_ms,
+                        metric.db_latency_ms,
+                        metric.rule_latency_ms,
+                        metric.tts_latency_ms,
+                        metric.end_to_end_latency_ms,
+                        metric.provider_retry_count,
+                        metric.prompt_tokens,
+                        metric.completion_tokens,
+                        metric.total_tokens,
+                        metric.stt_model,
+                        metric.llm_model,
+                        metric.tts_model,
+                        metric.created_at,
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO public.voice_processing_metrics (
+                        id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
+                        stt_latency_ms, llm_latency_ms, rule_latency_ms, tts_latency_ms,
+                        end_to_end_latency_ms, prompt_tokens, completion_tokens, total_tokens,
+                        stt_model, llm_model, tts_model, created_at
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        m_uuid,
+                        case_uuid,
+                        metric.turn_id,
+                        metric.channel,
+                        metric.stt_status,
+                        metric.llm_status,
+                        metric.tts_status,
+                        round(metric.stt_latency_ms) if metric.stt_latency_ms is not None else None,
+                        round(metric.llm_latency_ms) if metric.llm_latency_ms is not None else None,
+                        round(metric.rule_latency_ms)
+                        if metric.rule_latency_ms is not None
+                        else None,
+                        round(metric.tts_latency_ms) if metric.tts_latency_ms is not None else None,
+                        (
+                            round(metric.end_to_end_latency_ms)
+                            if metric.end_to_end_latency_ms is not None
+                            else None
+                        ),
+                        metric.prompt_tokens,
+                        metric.completion_tokens,
+                        metric.total_tokens,
+                        metric.stt_model,
+                        metric.llm_model,
+                        metric.tts_model,
+                        metric.created_at,
+                    ),
+                )
+            existing_metric_ids.add(m_uuid)
+
+        # 12. Append-only audit logs (insert strictly new audit events only)
+        self._sync_audit_logs(cur, aggregate, actor=principal)
+
+    @staticmethod
+    def _has_phase6_schema(cur: Any) -> bool:
+        cur.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = 'public'
+                  AND table_name = 'escalation_decisions'
+            ) AS has_phase6
+            """
+        )
+        return bool((cur.fetchone() or {}).get("has_phase6"))
+
+    def _sync_audit_logs(
+        self,
+        cur: Any,
+        aggregate: BusinessCaseAggregate,
+        *,
+        actor: AuthPrincipal,
+    ) -> None:
+        case_uuid = _to_uuid(aggregate.case_id)
+        cur.execute("SELECT id FROM public.audit_logs WHERE case_id = %s", (case_uuid,))
+        existing_audit_ids = {str(r["id"]) for r in cur.fetchall()}
+        for ev_log in aggregate.audit_logs:
+            a_uuid = _to_uuid(ev_log.audit_id)
+            if a_uuid in existing_audit_ids:
+                continue
+            cur.execute(
+                """
+                INSERT INTO public.audit_logs (
+                    id, actor_user_id, actor_role, case_id, event_type, entity_type,
+                    entity_id, action, after_state_json, case_revision, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, 'business_case', %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    a_uuid,
+                    _to_uuid(ev_log.actor_user_id or actor.user_id),
+                    ev_log.actor_role,
+                    case_uuid,
+                    ev_log.event_type,
+                    case_uuid,
+                    ev_log.action,
+                    Jsonb(ev_log.detail),
+                    ev_log.case_revision,
+                    ev_log.created_at,
+                ),
+            )
+            existing_audit_ids.add(a_uuid)
+
+    def _sync_document_extraction_dispositions(
+        self,
+        cur: Any,
+        aggregate: BusinessCaseAggregate,
+    ) -> None:
+        case_uuid = _to_uuid(aggregate.case_id)
+        cur.execute(
+            "SELECT id, reviewed_status, reviewed_by, confidence_notes "
+            "FROM public.document_extractions WHERE case_id = %s",
+            (case_uuid,),
+        )
+        existing_exts = {str(r["id"]): dict(r) for r in cur.fetchall()}
+        for ext in aggregate.document_extractions:
+            ex_uuid = _to_uuid(ext.extraction_id)
+            old_r = existing_exts.get(ex_uuid)
+            if old_r is None:
+                continue
+            new_rev_by = _optional_uuid(ext.reviewed_by)
+            old_rev_by = str(old_r["reviewed_by"]) if old_r.get("reviewed_by") else None
+            if (
+                str(old_r.get("reviewed_status") or "") == ext.reviewed_status
+                and old_rev_by == new_rev_by
+                and (old_r.get("confidence_notes") or None) == (ext.confidence_notes or None)
+            ):
+                continue
+            cur.execute(
+                """
+                UPDATE public.document_extractions
+                SET reviewed_status = %s,
+                    reviewed_by = %s,
+                    confidence_notes = %s
+                WHERE id = %s AND case_id = %s
+                """,
+                (
+                    ext.reviewed_status,
+                    new_rev_by,
+                    ext.confidence_notes,
+                    ex_uuid,
+                    case_uuid,
+                ),
+            )
+
+    def _sync_deterministic_outputs(
+        self,
+        cur: Any,
+        aggregate: BusinessCaseAggregate,
+        *,
+        has_stage_c_schema: bool,
+        existing_version_ids: set[str] | None = None,
+    ) -> None:
+        case_uuid = _to_uuid(aggregate.case_id)
+        if existing_version_ids is None:
+            cur.execute(
+                "SELECT id FROM public.business_fact_versions WHERE case_id = %s",
+                (case_uuid,),
+            )
+            existing_version_ids = {str(r["id"]) for r in cur.fetchall()}
+
         # 4. Rule executions (chronological INSERT-ONLY so path_delta FKs always resolve)
         cur.execute(
             "SELECT id FROM public.rule_executions WHERE case_id = %s",
@@ -900,216 +1173,243 @@ class PostgresCaseRepository:
                 )
                 existing_edge_ids.add(e_uuid)
 
-        # 9. Escalation cases (applicants insert new rows only; reviewers/admins may update)
-        if aggregate.escalations:
-            if principal.role in {UserRole.REVIEWER, UserRole.ADMIN}:
-                esc_sql = """
-                INSERT INTO public.escalation_cases (
-                    id, case_id, trigger_reason, summary, unresolved_items_json,
-                    status, assigned_reviewer_id, created_at, updated_at
-                )
-                VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, timezone('utc', now()), timezone('utc', now())
-                )
-                ON CONFLICT (id) DO UPDATE SET
-                    summary = EXCLUDED.summary,
-                    unresolved_items_json = EXCLUDED.unresolved_items_json,
-                    status = EXCLUDED.status,
-                    assigned_reviewer_id = EXCLUDED.assigned_reviewer_id,
-                    updated_at = timezone('utc', now())
-                """
-            else:
-                esc_sql = """
-                INSERT INTO public.escalation_cases (
-                    id, case_id, trigger_reason, summary, unresolved_items_json,
-                    status, assigned_reviewer_id, created_at, updated_at
-                )
-                VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, timezone('utc', now()), timezone('utc', now())
-                )
-                ON CONFLICT (id) DO NOTHING
-                """
-            for esc in aggregate.escalations:
-                cur.execute(
-                    esc_sql,
-                    (
-                        _to_uuid(esc.escalation_id),
-                        case_uuid,
-                        esc.trigger_reason.value,
-                        esc.summary,
-                        Jsonb(esc.unresolved_items),
-                        esc.status,
-                        _optional_uuid(esc.assigned_reviewer_id),
-                    ),
-                )
-
-        # 10. Pending/resolved voice candidate facts
-        for cand in aggregate.pending_candidates:
-            t_fk = _to_uuid(cand.source_turn_id)
-            cur.execute(
-                """
-                INSERT INTO public.case_candidate_facts (
-                    id, case_id, source_turn_id, field_id, raw_extracted_value,
-                    normalized_value_json, minor_units_paise, value_type, currency,
-                    units, transcript_evidence_span, extraction_status,
-                    ambiguity_flags_json, correction_target, requires_confirmation,
-                    clarification_reason, source_case_revision, confirmation_state, created_at
-                )
-                VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
-                )
-                ON CONFLICT (id) DO UPDATE SET
-                    extraction_status = EXCLUDED.extraction_status,
-                    confirmation_state = EXCLUDED.confirmation_state
-                """,
-                (
-                    _to_uuid(cand.candidate_id),
-                    case_uuid,
-                    t_fk if t_fk in existing_turn_ids else None,
-                    cand.field_id,
-                    cand.raw_extracted_value,
-                    Jsonb({"value": cand.normalized_value}),
-                    cand.minor_units_paise,
-                    cand.value_type.value,
-                    cand.currency,
-                    cand.units,
-                    cand.transcript_evidence_span,
-                    cand.extraction_status.value,
-                    Jsonb(cand.ambiguity_flags),
-                    cand.correction_target,
-                    cand.requires_confirmation,
-                    cand.clarification_reason,
-                    cand.source_case_revision,
-                    cand.confirmation_state,
-                    cand.created_at,
-                ),
-            )
-
-        # 11. Voice processing metrics (append-only)
+    def _sync_escalations_and_decisions(
+        self,
+        cur: Any,
+        aggregate: BusinessCaseAggregate,
+        principal: AuthPrincipal,
+        *,
+        has_phase6_schema: bool,
+    ) -> None:
+        if not aggregate.escalations:
+            return
+        case_uuid = _to_uuid(aggregate.case_id)
         cur.execute(
-            "SELECT id FROM public.voice_processing_metrics WHERE case_id = %s",
+            "SELECT * FROM public.escalation_cases WHERE case_id = %s",
             (case_uuid,),
         )
-        existing_metric_ids = {str(r["id"]) for r in cur.fetchall()}
-        for metric in aggregate.processing_metrics:
-            m_uuid = _to_uuid(metric.metric_id)
-            if m_uuid in existing_metric_ids:
-                continue
-            if has_stage_c_schema:
-                cur.execute(
-                    """
-                    INSERT INTO public.voice_processing_metrics (
-                        id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
-                        stt_latency_ms, llm_latency_ms, confirmation_latency_ms, db_latency_ms,
-                        rule_latency_ms, tts_latency_ms, end_to_end_latency_ms,
-                        provider_retry_count, prompt_tokens, completion_tokens, total_tokens,
-                        stt_model, llm_model, tts_model, created_at
-                    )
-                    VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
-                    )
-                    ON CONFLICT (id) DO NOTHING
-                    """,
-                    (
-                        m_uuid,
-                        case_uuid,
-                        metric.turn_id,
-                        metric.channel,
-                        metric.stt_status,
-                        metric.llm_status,
-                        metric.tts_status,
-                        metric.stt_latency_ms,
-                        metric.llm_latency_ms,
-                        metric.confirmation_latency_ms,
-                        metric.db_latency_ms,
-                        metric.rule_latency_ms,
-                        metric.tts_latency_ms,
-                        metric.end_to_end_latency_ms,
-                        metric.provider_retry_count,
-                        metric.prompt_tokens,
-                        metric.completion_tokens,
-                        metric.total_tokens,
-                        metric.stt_model,
-                        metric.llm_model,
-                        metric.tts_model,
-                        metric.created_at,
-                    ),
-                )
-            else:
-                cur.execute(
-                    """
-                    INSERT INTO public.voice_processing_metrics (
-                        id, case_id, turn_id, channel, stt_status, llm_status, tts_status,
-                        stt_latency_ms, llm_latency_ms, rule_latency_ms, tts_latency_ms,
-                        end_to_end_latency_ms, prompt_tokens, completion_tokens, total_tokens,
-                        stt_model, llm_model, tts_model, created_at
-                    )
-                    VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
-                    )
-                    ON CONFLICT (id) DO NOTHING
-                    """,
-                    (
-                        m_uuid,
-                        case_uuid,
-                        metric.turn_id,
-                        metric.channel,
-                        metric.stt_status,
-                        metric.llm_status,
-                        metric.tts_status,
-                        round(metric.stt_latency_ms) if metric.stt_latency_ms is not None else None,
-                        round(metric.llm_latency_ms) if metric.llm_latency_ms is not None else None,
-                        round(metric.rule_latency_ms)
-                        if metric.rule_latency_ms is not None
-                        else None,
-                        round(metric.tts_latency_ms) if metric.tts_latency_ms is not None else None,
-                        (
-                            round(metric.end_to_end_latency_ms)
-                            if metric.end_to_end_latency_ms is not None
-                            else None
-                        ),
-                        metric.prompt_tokens,
-                        metric.completion_tokens,
-                        metric.total_tokens,
-                        metric.stt_model,
-                        metric.llm_model,
-                        metric.tts_model,
-                        metric.created_at,
-                    ),
-                )
-            existing_metric_ids.add(m_uuid)
+        existing_esc = {str(r["id"]): dict(r) for r in cur.fetchall()}
 
-        # 12. Append-only audit logs (insert strictly new audit events only)
-        cur.execute("SELECT id FROM public.audit_logs WHERE case_id = %s", (case_uuid,))
-        existing_audit_ids = {str(r["id"]) for r in cur.fetchall()}
-        for ev_log in aggregate.audit_logs:
-            a_uuid = _to_uuid(ev_log.audit_id)
-            if a_uuid in existing_audit_ids:
-                continue
-            cur.execute(
-                """
-                INSERT INTO public.audit_logs (
-                    id, actor_user_id, actor_role, case_id, event_type, entity_type,
-                    entity_id, action, after_state_json, case_revision, created_at
+        for esc in aggregate.escalations:
+            esc_uuid = _to_uuid(esc.escalation_id)
+            old_row = existing_esc.get(esc_uuid)
+            dossier_payload = esc.dossier.model_dump(mode="json") if esc.dossier else {}
+            if old_row is None:
+                if has_phase6_schema:
+                    cur.execute(
+                        """
+                        INSERT INTO public.escalation_cases (
+                            id, case_id, trigger_reason, summary, unresolved_items_json,
+                            status, assigned_reviewer_id, reviewer_notes, decision_json,
+                            requested_questions_json, clarification_response, dossier_json,
+                            case_revision, ruleset_version, resolved_by, resolved_at,
+                            last_action_by, last_action_at, created_at, updated_at
+                        )
+                        VALUES (
+                            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s, %s
+                        )
+                        ON CONFLICT (id) DO NOTHING
+                        """,
+                        (
+                            esc_uuid,
+                            case_uuid,
+                            esc.trigger_reason.value,
+                            esc.summary,
+                            Jsonb(esc.unresolved_items),
+                            esc.status,
+                            _optional_uuid(esc.assigned_reviewer_id),
+                            esc.reviewer_notes,
+                            Jsonb(esc.decision_json) if esc.decision_json is not None else None,
+                            Jsonb(esc.requested_questions),
+                            esc.clarification_response,
+                            Jsonb(dossier_payload),
+                            esc.case_revision,
+                            esc.ruleset_version,
+                            _optional_uuid(esc.resolved_by),
+                            esc.resolved_at,
+                            _optional_uuid(esc.last_action_by),
+                            esc.last_action_at,
+                            esc.created_at,
+                            esc.updated_at,
+                        ),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO public.escalation_cases (
+                            id, case_id, trigger_reason, summary, unresolved_items_json,
+                            status, assigned_reviewer_id, created_at, updated_at
+                        )
+                        VALUES (
+                            %s, %s, %s, %s, %s, %s, %s,
+                            timezone('utc', now()), timezone('utc', now())
+                        )
+                        ON CONFLICT (id) DO NOTHING
+                        """,
+                        (
+                            esc_uuid,
+                            case_uuid,
+                            esc.trigger_reason.value,
+                            esc.summary,
+                            Jsonb(esc.unresolved_items),
+                            esc.status,
+                            _optional_uuid(esc.assigned_reviewer_id),
+                        ),
+                    )
+                existing_esc[esc_uuid] = {"id": esc_uuid, "status": esc.status}
+            else:
+                old_rev_id = (
+                    str(old_row["assigned_reviewer_id"])
+                    if old_row.get("assigned_reviewer_id")
+                    else None
                 )
-                VALUES (%s, %s, %s, %s, %s, 'business_case', %s, %s, %s, %s, %s)
-                ON CONFLICT (id) DO NOTHING
-                """,
-                (
-                    a_uuid,
-                    _to_uuid(ev_log.actor_user_id),
-                    ev_log.actor_role,
-                    case_uuid,
-                    ev_log.event_type,
-                    case_uuid,
-                    ev_log.action,
-                    Jsonb(ev_log.detail),
-                    ev_log.case_revision,
-                    ev_log.created_at,
-                ),
-            )
-            existing_audit_ids.add(a_uuid)
+                old_res_by = str(old_row["resolved_by"]) if old_row.get("resolved_by") else None
+                changed = (
+                    str(old_row["status"]) != esc.status
+                    or old_rev_id != _optional_uuid(esc.assigned_reviewer_id)
+                    or (old_row.get("reviewer_notes") or None) != (esc.reviewer_notes or None)
+                    or (old_row.get("decision_json") or None) != (esc.decision_json or None)
+                    or list(old_row.get("requested_questions_json") or [])
+                    != list(esc.requested_questions)
+                    or (old_row.get("clarification_response") or None)
+                    != (esc.clarification_response or None)
+                    or str(old_row.get("summary") or "") != esc.summary
+                    or old_res_by != _optional_uuid(esc.resolved_by)
+                )
+                if not changed:
+                    pass
+                elif has_phase6_schema:
+                    if principal.role == UserRole.MSME_APPLICANT and (
+                        str(old_row["status"]) == "returned_to_user"
+                    ):
+                        # Owner only updates response + target open/in_review state
+                        cur.execute(
+                            """
+                            UPDATE public.escalation_cases
+                            SET status = %s,
+                                clarification_response = %s,
+                                dossier_json = %s,
+                                case_revision = %s,
+                                ruleset_version = %s,
+                                last_action_by = %s,
+                                last_action_at = %s,
+                                updated_at = timezone('utc', now())
+                            WHERE id = %s AND case_id = %s
+                            """,
+                            (
+                                esc.status,
+                                esc.clarification_response,
+                                Jsonb(dossier_payload),
+                                esc.case_revision,
+                                esc.ruleset_version,
+                                _optional_uuid(esc.last_action_by),
+                                esc.last_action_at,
+                                esc_uuid,
+                                case_uuid,
+                            ),
+                        )
+                    elif principal.role in {UserRole.REVIEWER, UserRole.ADMIN}:
+                        cur.execute(
+                            """
+                            UPDATE public.escalation_cases
+                            SET summary = %s,
+                                unresolved_items_json = %s,
+                                status = %s,
+                                assigned_reviewer_id = %s,
+                                reviewer_notes = %s,
+                                decision_json = %s,
+                                requested_questions_json = %s,
+                                clarification_response = %s,
+                                dossier_json = %s,
+                                case_revision = %s,
+                                ruleset_version = %s,
+                                resolved_by = %s,
+                                resolved_at = %s,
+                                last_action_by = %s,
+                                last_action_at = %s,
+                                updated_at = timezone('utc', now())
+                            WHERE id = %s AND case_id = %s
+                            """,
+                            (
+                                esc.summary,
+                                Jsonb(esc.unresolved_items),
+                                esc.status,
+                                _optional_uuid(esc.assigned_reviewer_id),
+                                esc.reviewer_notes,
+                                Jsonb(esc.decision_json) if esc.decision_json is not None else None,
+                                Jsonb(esc.requested_questions),
+                                esc.clarification_response,
+                                Jsonb(dossier_payload),
+                                esc.case_revision,
+                                esc.ruleset_version,
+                                _optional_uuid(esc.resolved_by),
+                                esc.resolved_at,
+                                _optional_uuid(esc.last_action_by),
+                                esc.last_action_at,
+                                esc_uuid,
+                                case_uuid,
+                            ),
+                        )
+                elif principal.role in {UserRole.REVIEWER, UserRole.ADMIN}:
+                    cur.execute(
+                        """
+                        UPDATE public.escalation_cases
+                        SET summary = %s,
+                            unresolved_items_json = %s,
+                            status = %s,
+                            assigned_reviewer_id = %s,
+                            updated_at = timezone('utc', now())
+                        WHERE id = %s AND case_id = %s
+                        """,
+                        (
+                            esc.summary,
+                            Jsonb(esc.unresolved_items),
+                            esc.status,
+                            _optional_uuid(esc.assigned_reviewer_id),
+                            esc_uuid,
+                            case_uuid,
+                        ),
+                    )
+
+            if has_phase6_schema and esc.decision_history:
+                cur.execute(
+                    "SELECT id FROM public.escalation_decisions WHERE escalation_id = %s",
+                    (esc_uuid,),
+                )
+                existing_dec_ids = {str(r["id"]) for r in cur.fetchall()}
+                for dec in esc.decision_history:
+                    d_uuid = _to_uuid(dec.decision_id)
+                    if d_uuid in existing_dec_ids:
+                        continue
+                    cur.execute(
+                        """
+                        INSERT INTO public.escalation_decisions (
+                            id, escalation_id, case_id, action_type, from_status, to_status,
+                            actor_user_id, actor_role, assigned_reviewer_id, summary,
+                            details_json, case_revision, ruleset_version, created_at
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (id) DO NOTHING
+                        """,
+                        (
+                            d_uuid,
+                            esc_uuid,
+                            case_uuid,
+                            dec.action_type.value,
+                            dec.from_status,
+                            dec.to_status,
+                            _to_uuid(dec.actor_user_id),
+                            dec.actor_role,
+                            _optional_uuid(dec.assigned_reviewer_id),
+                            dec.summary,
+                            Jsonb(dec.details),
+                            dec.case_revision,
+                            dec.ruleset_version,
+                            dec.created_at,
+                        ),
+                    )
+                    existing_dec_ids.add(d_uuid)
 
     def _hydrate_case(self, cur: Any, case_row: dict[str, Any]) -> BusinessCaseAggregate:
         case_uuid = str(case_row["id"])
@@ -1446,25 +1746,87 @@ class PostgresCaseRepository:
                 )
             )
 
-        # Escalations
+        # Escalations & append-only decisions (Phase 6 schema compatible)
+        has_phase6_schema = self._has_phase6_schema(cur)
+        decisions_by_esc: dict[str, list[EscalationDecisionRecord]] = {}
+        if has_phase6_schema:
+            cur.execute(
+                "SELECT * FROM public.escalation_decisions WHERE case_id = %s ORDER BY created_at",
+                (case_uuid,),
+            )
+            for dr in cur.fetchall():
+                esc_key = str(dr["escalation_id"])
+                decisions_by_esc.setdefault(esc_key, []).append(
+                    EscalationDecisionRecord(
+                        decision_id=str(dr["id"]),
+                        escalation_id=esc_key,
+                        case_id=case_uuid,
+                        action_type=EscalationActionType(str(dr["action_type"])),
+                        from_status=dr.get("from_status"),
+                        to_status=dr.get("to_status"),
+                        actor_user_id=str(dr["actor_user_id"]),
+                        actor_role=str(dr["actor_role"]),
+                        assigned_reviewer_id=(
+                            str(dr["assigned_reviewer_id"])
+                            if dr.get("assigned_reviewer_id")
+                            else None
+                        ),
+                        summary=str(dr["summary"]),
+                        details=dict(dr.get("details_json") or {}),
+                        case_revision=int(dr.get("case_revision") or 0),
+                        ruleset_version=str(dr.get("ruleset_version") or "1.0.0-synthetic"),
+                        created_at=dr["created_at"],
+                    )
+                )
+
         cur.execute(
             "SELECT * FROM public.escalation_cases WHERE case_id = %s ORDER BY created_at",
             (case_uuid,),
         )
-        escalations = [
-            EscalationSummary(
-                escalation_id=str(ecr["id"]),
-                case_id=case_uuid,
-                trigger_reason=EscalationTriggerReason(str(ecr["trigger_reason"])),
-                summary=str(ecr["summary"]),
-                unresolved_items=list(ecr.get("unresolved_items_json") or []),
-                status=str(ecr["status"]),
-                assigned_reviewer_id=(
-                    str(ecr["assigned_reviewer_id"]) if ecr.get("assigned_reviewer_id") else None
-                ),
+        escalations: list[EscalationSummary] = []
+        for ecr in cur.fetchall():
+            esc_id = str(ecr["id"])
+            dossier_raw = ecr.get("dossier_json")
+            dossier_obj = (
+                EscalationDossierPacket.model_validate(dossier_raw)
+                if isinstance(dossier_raw, dict) and dossier_raw
+                else None
             )
-            for ecr in cur.fetchall()
-        ]
+            escalations.append(
+                EscalationSummary(
+                    escalation_id=esc_id,
+                    case_id=case_uuid,
+                    trigger_reason=EscalationTriggerReason(str(ecr["trigger_reason"])),
+                    summary=str(ecr["summary"]),
+                    unresolved_items=list(ecr.get("unresolved_items_json") or []),
+                    status=str(ecr["status"]),
+                    assigned_reviewer_id=(
+                        str(ecr["assigned_reviewer_id"])
+                        if ecr.get("assigned_reviewer_id")
+                        else None
+                    ),
+                    reviewer_notes=ecr.get("reviewer_notes"),
+                    decision_json=ecr.get("decision_json"),
+                    requested_questions=list(ecr.get("requested_questions_json") or []),
+                    clarification_response=ecr.get("clarification_response"),
+                    dossier=dossier_obj,
+                    decision_history=decisions_by_esc.get(esc_id, []),
+                    case_revision=int(
+                        ecr.get("case_revision")
+                        if ecr.get("case_revision") is not None
+                        else case_row["case_revision"]
+                    ),
+                    ruleset_version=str(ecr.get("ruleset_version") or "1.0.0-synthetic"),
+                    resolved_by=str(ecr["resolved_by"]) if ecr.get("resolved_by") else None,
+                    resolved_at=ecr.get("resolved_at"),
+                    last_action_by=(
+                        str(ecr["last_action_by"]) if ecr.get("last_action_by") else None
+                    ),
+                    last_action_at=ecr.get("last_action_at"),
+                    created_at=ecr["created_at"],
+                    updated_at=ecr["updated_at"],
+                )
+            )
 
         # Conversation turns
         cur.execute(
@@ -1767,6 +2129,79 @@ class PostgresCaseRepository:
                 # reviewer assignment/status cleanly without mutating owner case columns.
                 is_owner = _to_uuid(aggregate.owner_user_id) == actor.user_id
                 if not is_owner and actor.role.value in {"reviewer", "admin"}:
+                    has_phase6_schema = self._has_phase6_schema(cur)
+                    cur.execute(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1 FROM information_schema.tables
+                            WHERE table_schema = 'public'
+                              AND table_name = 'readiness_pack_source_citations'
+                        ) AS has_stage_c
+                        """
+                    )
+                    has_stage_c_schema = bool((cur.fetchone() or {}).get("has_stage_c"))
+
+                    if has_phase6_schema:
+                        cur.execute(
+                            """
+                            UPDATE public.business_cases
+                            SET status = %s,
+                                evaluated_pathway_code = %s,
+                                case_revision = %s,
+                                latest_question_plan_json = %s,
+                                latest_evidence_graph_json = %s,
+                                idempotency_keys_seen_json = %s,
+                                idempotency_payloads_json = %s,
+                                updated_at = %s
+                            WHERE id = %s AND case_revision = %s
+                            RETURNING *
+                            """,
+                            (
+                                aggregate.status,
+                                aggregate.evaluated_pathway,
+                                aggregate.case_revision,
+                                Jsonb(aggregate.latest_question_plan.model_dump(mode="json"))
+                                if aggregate.latest_question_plan
+                                else None,
+                                Jsonb(aggregate.latest_evidence_graph.model_dump(mode="json"))
+                                if aggregate.latest_evidence_graph
+                                else None,
+                                Jsonb(aggregate.idempotency_keys_seen),
+                                Jsonb(aggregate.idempotency_payloads),
+                                now_utc,
+                                case_uuid,
+                                expected_revision,
+                            ),
+                        )
+                        updated_row = cur.fetchone()
+                        if updated_row is None:
+                            cur.execute(
+                                "SELECT case_revision FROM public.business_cases WHERE id = %s",
+                                (case_uuid,),
+                            )
+                            check = cur.fetchone()
+                            if check is None:
+                                raise NotFoundDomainError(
+                                    f"Case '{aggregate.case_id}' was not found or is restricted."
+                                )
+                            raise RevisionConflictError(
+                                expected_revision, int(check["case_revision"])
+                            )
+                        self._sync_document_extraction_dispositions(cur, aggregate)
+                        self._sync_deterministic_outputs(
+                            cur,
+                            aggregate,
+                            has_stage_c_schema=has_stage_c_schema,
+                        )
+                        self._sync_escalations_and_decisions(
+                            cur,
+                            aggregate,
+                            actor,
+                            has_phase6_schema=True,
+                        )
+                        self._sync_audit_logs(cur, aggregate, actor=actor)
+                        return self._hydrate_case(cur, dict(updated_row))
+
                     cur.execute(
                         "SELECT * FROM public.business_cases WHERE id = %s",
                         (case_uuid,),
@@ -1776,51 +2211,13 @@ class PostgresCaseRepository:
                         raise NotFoundDomainError(
                             f"Case '{aggregate.case_id}' was not found or access is restricted."
                         )
-                    for esc in aggregate.escalations:
-                        cur.execute(
-                            """
-                            UPDATE public.escalation_cases
-                            SET assigned_reviewer_id = %s,
-                                status = %s,
-                                updated_at = timezone('utc', now())
-                            WHERE id = %s AND case_id = %s
-                            """,
-                            (
-                                _optional_uuid(esc.assigned_reviewer_id),
-                                esc.status,
-                                _to_uuid(esc.escalation_id),
-                                case_uuid,
-                            ),
-                        )
-                    # Record new audit entries from reviewer/admin actor
-                    cur.execute("SELECT id FROM public.audit_logs WHERE case_id = %s", (case_uuid,))
-                    existing_audit_ids = {str(r["id"]) for r in cur.fetchall()}
-                    for ev_log in aggregate.audit_logs:
-                        a_uuid = _to_uuid(ev_log.audit_id)
-                        if a_uuid in existing_audit_ids:
-                            continue
-                        cur.execute(
-                            """
-                            INSERT INTO public.audit_logs (
-                                id, actor_user_id, actor_role, case_id, event_type, entity_type,
-                                entity_id, action, after_state_json, case_revision, created_at
-                            )
-                            VALUES (%s, %s, %s, %s, %s, 'business_case', %s, %s, %s, %s, %s)
-                            ON CONFLICT (id) DO NOTHING
-                            """,
-                            (
-                                a_uuid,
-                                actor.user_id,
-                                actor.role.value,
-                                case_uuid,
-                                ev_log.event_type,
-                                case_uuid,
-                                ev_log.action,
-                                Jsonb(ev_log.detail),
-                                ev_log.case_revision,
-                                ev_log.created_at,
-                            ),
-                        )
+                    self._sync_escalations_and_decisions(
+                        cur,
+                        aggregate,
+                        actor,
+                        has_phase6_schema=False,
+                    )
+                    self._sync_audit_logs(cur, aggregate, actor=actor)
                     cur.execute("SELECT * FROM public.business_cases WHERE id = %s", (case_uuid,))
                     return self._hydrate_case(cur, dict(cur.fetchone() or {}))
 
@@ -1873,3 +2270,169 @@ class PostgresCaseRepository:
 
                 self._sync_children(cur, aggregate, actor)
                 return self._hydrate_case(cur, dict(updated_row))
+
+    def list_reviewer_queue(
+        self,
+        *,
+        principal: AuthPrincipal,
+        status: str | None = None,
+        trigger_reason: str | None = None,
+        search: str | None = None,
+    ) -> list[ReviewerQueueItem]:
+        if principal.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only reviewers and administrators may access the escalation queue."
+            )
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
+                has_phase6_schema = self._has_phase6_schema(cur)
+                reviewer_filter = (
+                    _to_uuid(principal.user_id) if principal.role == UserRole.REVIEWER else None
+                )
+                search_pattern = f"%{search.strip()}%" if search and search.strip() else None
+                query_params = (
+                    reviewer_filter,
+                    reviewer_filter,
+                    status,
+                    status,
+                    trigger_reason,
+                    trigger_reason,
+                    search_pattern,
+                    search_pattern,
+                    search_pattern,
+                    search_pattern,
+                )
+                if has_phase6_schema:
+                    cur.execute(
+                        """
+                        SELECT
+                            ec.id AS escalation_id,
+                            ec.case_id,
+                            bc.case_code,
+                            bc.business_name,
+                            bc.journey_code,
+                            bc.preferred_language,
+                            bc.status AS case_status,
+                            bc.case_revision,
+                            bc.evaluated_pathway_code,
+                            ec.trigger_reason,
+                            ec.summary,
+                            ec.unresolved_items_json,
+                            ec.status,
+                            ec.assigned_reviewer_id,
+                            ec.reviewer_notes,
+                            ec.requested_questions_json,
+                            ec.clarification_response,
+                            ec.resolved_by,
+                            ec.resolved_at,
+                            ec.created_at,
+                            ec.updated_at
+                        FROM public.escalation_cases ec
+                        JOIN public.business_cases bc ON bc.id = ec.case_id
+                        WHERE (%s::uuid IS NULL OR ec.assigned_reviewer_id = %s::uuid)
+                          AND (%s::text IS NULL OR ec.status = %s::text)
+                          AND (%s::text IS NULL OR ec.trigger_reason = %s::text)
+                          AND (
+                              %s::text IS NULL
+                              OR bc.case_code ILIKE %s::text
+                              OR bc.business_name ILIKE %s::text
+                              OR ec.summary ILIKE %s::text
+                          )
+                        ORDER BY ec.updated_at DESC
+                        """,
+                        query_params,
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT
+                            ec.id AS escalation_id,
+                            ec.case_id,
+                            bc.case_code,
+                            bc.business_name,
+                            bc.journey_code,
+                            bc.preferred_language,
+                            bc.status AS case_status,
+                            bc.case_revision,
+                            bc.evaluated_pathway_code,
+                            ec.trigger_reason,
+                            ec.summary,
+                            ec.unresolved_items_json,
+                            ec.status,
+                            ec.assigned_reviewer_id,
+                            ec.reviewer_notes,
+                            '[]'::jsonb AS requested_questions_json,
+                            NULL::text AS clarification_response,
+                            NULL::uuid AS resolved_by,
+                            NULL::timestamptz AS resolved_at,
+                            ec.created_at,
+                            ec.updated_at
+                        FROM public.escalation_cases ec
+                        JOIN public.business_cases bc ON bc.id = ec.case_id
+                        WHERE (%s::uuid IS NULL OR ec.assigned_reviewer_id = %s::uuid)
+                          AND (%s::text IS NULL OR ec.status = %s::text)
+                          AND (%s::text IS NULL OR ec.trigger_reason = %s::text)
+                          AND (
+                              %s::text IS NULL
+                              OR bc.case_code ILIKE %s::text
+                              OR bc.business_name ILIKE %s::text
+                              OR ec.summary ILIKE %s::text
+                          )
+                        ORDER BY ec.updated_at DESC
+                        """,
+                        query_params,
+                    )
+                rows = cur.fetchall()
+                return [
+                    ReviewerQueueItem(
+                        escalation_id=str(r["escalation_id"]),
+                        case_id=str(r["case_id"]),
+                        case_code=str(r["case_code"]),
+                        business_name=str(r["business_name"]),
+                        journey_id=str(r["journey_code"]),
+                        preferred_language=str(r["preferred_language"]),
+                        case_status=str(r["case_status"]),
+                        case_revision=int(r["case_revision"]),
+                        evaluated_pathway=r.get("evaluated_pathway_code"),
+                        trigger_reason=EscalationTriggerReason(str(r["trigger_reason"])),
+                        summary=str(r["summary"]),
+                        unresolved_items=list(r.get("unresolved_items_json") or []),
+                        status=str(r["status"]),
+                        assigned_reviewer_id=(
+                            str(r["assigned_reviewer_id"])
+                            if r.get("assigned_reviewer_id")
+                            else None
+                        ),
+                        reviewer_notes=r.get("reviewer_notes"),
+                        requested_questions=list(r.get("requested_questions_json") or []),
+                        clarification_response=r.get("clarification_response"),
+                        resolved_by=str(r["resolved_by"]) if r.get("resolved_by") else None,
+                        resolved_at=r.get("resolved_at"),
+                        created_at=r["created_at"],
+                        updated_at=r["updated_at"],
+                    )
+                    for r in rows
+                ]
+
+    def verify_assignee_role(self, user_id: str, *, principal: AuthPrincipal) -> UserRole | None:
+        """Verify target assignee exists in user_profiles and return their role."""
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
+                cur.execute(
+                    "SELECT role FROM public.user_profiles WHERE id = %s",
+                    (_to_uuid(user_id),),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return UserRole(str(row["role"]))

@@ -49,3 +49,8 @@ All threats above map directly to automated tests across Phases 1–7:
 3. **Required Production Hardening Plan (Before Public/Production Launch in Phase 6/8)**:
    - Replace client-held JWT storage in `sessionStorage` with Supabase Auth PKCE authentication routed through a lightweight backend BFF session exchange setting `HttpOnly`, `Secure`, `SameSite=Lax` cookies (or short-lived access tokens kept strictly in React memory with refresh token rotation in `HttpOnly` cookies + CSRF synchronizer tokens on state-changing routes).
    - Restrict development HS256 secret acceptance strictly to non-production (`app_env in {"development", "test"}`), which is already enforced fail-closed in `Settings.is_supabase_auth_configured`.
+8. **Human-in-the-Loop Escalation & Reviewer Privilege Escalation (Phase 6)**:
+   - Prevented unauthorized assignment/reassignment/reopen via server-derived RBAC checks + DB trigger validation (`enforce_escalation_governance` verifying target `user_profiles.role IN ('reviewer', 'admin')`).
+   - Prevented forged actor identity fields in API payloads via Pydantic `extra="forbid"`, and enforced `actor_user_id = public.current_auth_uid()` in `escalation_decisions`.
+   - Prevented reviewer override of deterministic unmet rules, conflicting evidence, missing mandatory docs, and prohibited certification claims in `AuthorityBridgeEngine`.
+   - Stripped raw transcripts (`conversation_turns`) and private storage paths (`storage_object_path`) from sanitized reviewer workspace dossiers.
