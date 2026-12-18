@@ -1,7 +1,7 @@
 # RegReady AI — Phase 5 Bounded LangGraph Workflow Specification
 
 > **Environment**: `SYNTHETIC-MSME-REG-2026` (`ORGANIZER_JOURNEY_CONFIRMED=false`)  
-> **Schema Migration**: `0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql` (Applied Remotely `2026-12-18`)
+> **Schema Migration**: `0007_phase5_langgraph_checkpoints_and_pdf_artifacts.sql` & `0008_scoped_auth_uid_helper_for_triggers.sql` (Applied Remotely `2026-12-18`)
 
 ---
 

@@ -28,6 +28,7 @@ from app.adapters.storage import SupabasePrivateStorageAdapter
 from app.core.config import Settings, get_settings
 from app.core.security import AuthPrincipal, UserRole
 from app.db import least_privilege_rls_transaction, open_tls_connection
+from app.modules.doc_intel import build_synthetic_pdf_document_bytes, extract_document_intelligence
 from app.modules.knowledge_engine import (
     CitationGuard,
     ConfigurableEmbeddingAdapter,
@@ -37,8 +38,11 @@ from app.modules.knowledge_engine import (
     SourceReviewStatus,
     build_synthetic_regulatory_pdf_bytes,
 )
+from app.modules.knowledge_engine.citation_guard import CitationClaim, StatementClassification
+from app.modules.synthetic_journey import build_synthetic_rule_manifest
 from app.repositories.knowledge_repo import PostgresKnowledgeRepository
 from app.repositories.postgres_repo import PostgresCaseRepository
+from app.services import DeterministicCaseService
 from app.services.knowledge_doc_service import KnowledgeDocService
 from tests.live.test_stage_a_supabase_persistence import (
     BACKEND_DIR,
@@ -50,6 +54,7 @@ from tests.live.test_stage_a_supabase_persistence import (
 pytestmark = pytest.mark.asyncio
 
 EXPECTED_0007_SHA256 = "18838fe6da8c4dbcdde7dc2323e002cb96ddd14d0df3605e8298df65cd60c120"
+EXPECTED_0008_SHA256 = "e94f29874b5c3bab96b3c190cf64272568e62183d7883db401156f76700edd61"
 
 
 def _login_live_identities(settings: Settings) -> dict[str, LiveTestUser]:
@@ -64,6 +69,9 @@ def _login_live_identities(settings: Settings) -> dict[str, LiveTestUser]:
             ),
             "reviewer": _provision_and_login_user(
                 settings, admin_conn, label="phase5_reviewer", role=UserRole.REVIEWER
+            ),
+            "reviewer_unassigned": _provision_and_login_user(
+                settings, admin_conn, label="phase5_rev_unassigned", role=UserRole.REVIEWER
             ),
             "admin": _provision_and_login_user(
                 settings, admin_conn, label="phase5_admin", role=UserRole.ADMIN
@@ -577,18 +585,183 @@ async def test_phase5_live_sourcevault_and_hybrid_rag_citation_guard() -> None:
 
     top_item = hit_ret.results[0]
     guard_ok = CitationGuard.validate(
-        citations=[
-            {
-                "claim_text": "Synthetic micro threshold check under SYN-CL-02",
-                "classification": "exact_quote",
-                "source_id": top_item.source.source_id,
-                "source_version": top_item.source.version_label,
-                "page_number": top_item.clause.page_number,
-                "clause_ref": top_item.clause.clause_ref,
-                "supporting_span": top_item.clause.raw_text[:80],
-            }
+        proposed_explanation=f"Grounded synthetic clause {top_item.chunk.clause_ref}.",
+        proposed_citations=[
+            CitationClaim(
+                claim_text=f"Synthetic check under {top_item.chunk.clause_ref}",
+                classification=StatementClassification.EXACT_QUOTE,
+                source_id=top_item.source.source_id,
+                source_version=top_item.source.version_label,
+                page_number=top_item.chunk.page_number,
+                clause_ref=top_item.chunk.clause_ref,
+                supporting_span=top_item.chunk.clause_text[:80],
+            )
         ],
         retrieved=hit_ret.results,
+        expected_env=SourceEnvironmentClass.SYNTHETIC_DEV,
     )
-    assert guard_ok.valid is True
-    assert len(guard_ok.accepted) == 1
+    assert guard_ok.suppressed is False
+    assert len(guard_ok.valid_citations) == 1
+    assert len(guard_ok.rejected_citations) == 0
+
+
+async def test_phase5_live_reviewer_doc_disposition_and_auth_compat() -> None:
+    """Verify Migration 0008 privilege boundary & live reviewer document_extractions writes."""
+    settings = get_settings()
+    users = _login_live_identities(settings)
+    app_a_p = _to_principal(users["applicant_a"])
+    rev_ok_p = _to_principal(users["reviewer"])
+    rev_no_p = _to_principal(users["reviewer_unassigned"])
+    admin_p = _to_principal(users["admin"])
+
+    # 1. Verify Migration 0008 checksum & narrow privilege boundary on hosted regready-ai
+    adm = open_tls_connection(settings, use_app_runtime=False)
+    try:
+        with adm.cursor() as cur:
+            cur.execute(
+                "SELECT checksum_sha256 FROM public.schema_migrations WHERE version = '0008'"
+            )
+            assert str((cur.fetchone() or {})["checksum_sha256"]) == EXPECTED_0008_SHA256
+            cur.execute(
+                """
+                SELECT
+                    has_schema_privilege('regready_app_runtime', 'auth', 'USAGE') AS rt_auth,
+                    has_function_privilege(
+                        'public', 'public.current_auth_uid()', 'EXECUTE'
+                    ) AS pub_exec,
+                    has_function_privilege(
+                        'anon', 'public.current_auth_uid()', 'EXECUTE'
+                    ) AS anon_exec,
+                    has_function_privilege(
+                        'authenticated', 'public.current_auth_uid()', 'EXECUTE'
+                    ) AS auth_exec,
+                    has_function_privilege(
+                        'regready_app_runtime', 'public.current_auth_uid()', 'EXECUTE'
+                    ) AS rt_exec
+                """
+            )
+            priv = dict(cur.fetchone() or {})
+            assert priv["rt_auth"] is False
+            assert priv["pub_exec"] is False
+            assert priv["anon_exec"] is False
+            assert priv["auth_exec"] is False
+            assert priv["rt_exec"] is True
+        adm.rollback()
+    finally:
+        adm.close()
+
+    case_repo = PostgresCaseRepository(settings)
+    svc = DeterministicCaseService(repo=case_repo, settings=settings)
+    storage = SupabasePrivateStorageAdapter(settings)
+    uploaded_bucket: str | None = None
+    uploaded_path: str | None = None
+    try:
+        case_a = svc.instantiate_synthetic_scenario(
+            scenario_id="SCN-05-AMBIGUOUS-CONDITION",
+            principal=app_a_p,
+            apply_follow_up=True,
+        )
+        pdf_bytes = build_synthetic_pdf_document_bytes(
+            [
+                "Live 0008 DocIntel Disposition Test",
+                "Annual Turnover: INR 3800000.00",
+                "Workers: 7",
+            ]
+        )
+        case_a, doc_a = svc.upload_case_document(
+            case_id=case_a.case_id,
+            principal=app_a_p,
+            expected_revision=case_a.case_revision,
+            document_type="synthetic_business_registration",
+            filename="live_0008_doc.pdf",
+            mime_type="application/pdf",
+            content=pdf_bytes,
+            storage=storage,
+        )
+        uploaded_bucket = doc_a.storage_bucket
+        uploaded_path = doc_a.storage_object_path
+
+        manifest = build_synthetic_rule_manifest()
+        ext = await extract_document_intelligence(
+            case_id=case_a.case_id,
+            document_id=doc_a.document_id,
+            document_type=doc_a.document_type,
+            mime_type=doc_a.mime_type,
+            content=pdf_bytes,
+            manifest=manifest,
+            existing_facts=case_a.facts,
+        )
+        doc_a.page_count = ext.quality.page_count
+        doc_a.is_scanned = ext.quality.is_scanned
+        case_a.documents.append(doc_a)
+        case_a.document_extractions.append(ext)
+        case_a.case_revision += 1
+        case_a = case_repo.save_case_with_revision_check(
+            case_a, expected_revision=case_a.case_revision - 1, principal=app_a_p
+        )
+        svc.assign_escalation_reviewer(
+            case_id=case_a.case_id,
+            principal=admin_p,
+            assigned_reviewer_id=rev_ok_p.user_id,
+        )
+
+        rt = open_tls_connection(settings, use_app_runtime=True)
+        try:
+            # Direct auth.uid() & auth.users remain denied to regready_app_runtime
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                with least_privilege_rls_transaction(
+                    rt, user_id=rev_ok_p.user_id, app_role=rev_ok_p.role.value
+                ) as cur:
+                    cur.execute("SELECT auth.uid()")
+
+            # Unassigned reviewer updates 0 rows (RLS denied)
+            with least_privilege_rls_transaction(
+                rt, user_id=rev_no_p.user_id, app_role=rev_no_p.role.value
+            ) as cur:
+                cur.execute(
+                    "UPDATE public.document_extractions SET reviewed_status = 'accepted', "
+                    "reviewed_by = %s WHERE id = %s",
+                    (rev_no_p.user_id, ext.extraction_id),
+                )
+                assert cur.rowcount == 0
+
+            # Forged reviewed_by rejected by preserve_document_extraction_provenance()
+            with pytest.raises(psycopg.Error, match="authenticated reviewer identity"):
+                with least_privilege_rls_transaction(
+                    rt, user_id=rev_ok_p.user_id, app_role=rev_ok_p.role.value
+                ) as cur:
+                    cur.execute(
+                        "UPDATE public.document_extractions SET reviewed_status = 'accepted', "
+                        "reviewed_by = %s WHERE id = %s",
+                        (admin_p.user_id, ext.extraction_id),
+                    )
+
+            # Legitimate assigned reviewer disposition succeeds via public.current_auth_uid()
+            with least_privilege_rls_transaction(
+                rt, user_id=rev_ok_p.user_id, app_role=rev_ok_p.role.value
+            ) as cur:
+                cur.execute(
+                    "UPDATE public.document_extractions SET reviewed_status = 'accepted', "
+                    "reviewed_by = %s, confidence_notes = 'Hosted 0008 verified' WHERE id = %s",
+                    (rev_ok_p.user_id, ext.extraction_id),
+                )
+                assert cur.rowcount == 1
+
+            # Original extraction content stays immutable
+            with pytest.raises(psycopg.Error, match="Original extracted document evidence"):
+                with least_privilege_rls_transaction(
+                    rt, user_id=rev_ok_p.user_id, app_role=rev_ok_p.role.value
+                ) as cur:
+                    cur.execute(
+                        "UPDATE public.document_extractions SET extracted_text = 'tamper' "
+                        "WHERE id = %s",
+                        (ext.extraction_id,),
+                    )
+        finally:
+            rt.close()
+    finally:
+        if uploaded_bucket and uploaded_path:
+            try:
+                storage.delete_object(bucket=uploaded_bucket, object_path=uploaded_path)
+            except Exception as exc:
+                print(f"Cleanup storage warning: {exc}")
