@@ -268,14 +268,17 @@ async def test_migration_0009_authority_bridge_lifecycle_and_rls_pg17() -> None:
         adm2.close()
 
     # Admin reopens and reassigns to Reviewer No -> Reviewer OK access revoked immediately
-    case_a, _ = svc.reopen_escalation(
+    case_a, reopened_esc = svc.reopen_escalation(
         case_id=case_a.case_id,
         escalation_id=esc_id,
         principal=admin,
         expected_revision=case_a.case_revision,
         reason="PG17 reopen check",
     )
-    svc.assign_escalation_reviewer(
+    assert reopened_esc.status == "in_review"
+    assert reopened_esc.resolved_by is None
+    assert reopened_esc.resolved_at is None
+    case_a = svc.assign_escalation_reviewer(
         case_id=case_a.case_id,
         principal=admin,
         assigned_reviewer_id=rev_no.user_id,
@@ -285,16 +288,142 @@ async def test_migration_0009_authority_bridge_lifecycle_and_rls_pg17() -> None:
     with pytest.raises(NotFoundDomainError):
         case_repo.get_case(case_a.case_id, principal=rev_ok)
 
+    # Second legitimate resolution by newly assigned Reviewer No preserves both historical records
+    case_a, resolved_again = svc.resolve_escalation(
+        case_id=case_a.case_id,
+        escalation_id=esc_id,
+        principal=rev_no,
+        expected_revision=case_a.case_revision,
+        outcome=EscalationResolutionOutcome.CLARIFICATION_PROVIDED_RE_EVALUATE,
+        reviewer_notes="Second PG17 resolution by reassigned Reviewer No.",
+        cited_source_ids=[created_src.source_id],
+        knowledge_repo=know_repo,
+    )
+    assert resolved_again.status == "resolved"
+    assert resolved_again.resolved_by == rev_no.user_id
+    pg_res_decisions = [
+        d for d in resolved_again.decision_history if d.action_type.value == "resolved"
+    ]
+    assert [d.actor_user_id for d in pg_res_decisions] == [rev_ok.user_id, rev_no.user_id]
+
+    # Add a second escalation on the SAME case assigned to rev_ok for cross-escalation checks
+    case_a, esc_2 = svc.request_escalation(
+        case_id=case_a.case_id,
+        principal=app_a,
+        expected_revision=case_a.case_revision,
+        trigger_reason=EscalationTriggerReason.USER_REQUESTED,
+        summary="Second independent escalation on same case for cross-escalation RLS check.",
+    )
+    case_a = svc.assign_escalation_reviewer(
+        case_id=case_a.case_id,
+        principal=admin,
+        assigned_reviewer_id=rev_ok.user_id,
+        escalation_id=esc_2.escalation_id,
+        expected_revision=case_a.case_revision,
+    )
+    # Put esc_2 in returned_to_user to verify applicant field-tampering protections via raw SQL
+    case_a, _ = svc.request_escalation_clarification(
+        case_id=case_a.case_id,
+        escalation_id=esc_2.escalation_id,
+        principal=rev_ok,
+        expected_revision=case_a.case_revision,
+        requested_questions=["Confirm annex address"],
+        reviewer_notes="Returned esc_2 to applicant",
+    )
+
     # Simulate backend restart: fresh repository hydrates full Phase 6 escalation & decisions
     restarted_repo = PostgresCaseRepository(settings)
     restarted_case = restarted_repo.get_case(case_a.case_id, principal=app_a)
-    assert len(restarted_case.escalations[0].decision_history) >= 5
+    assert len(restarted_case.escalations[0].decision_history) >= 7
     assert restarted_case.escalations[0].dossier is not None
     assert restarted_case.document_extractions[0].reviewed_status == "accepted"
 
-    # Verify regready_app_runtime cannot execute raw owner update while in_review
+    # Direct PostgreSQL security checks under regready_app_runtime
     rt = open_tls_connection(settings, use_app_runtime=True)
     try:
+        # 1. Forged actor_role rejected by escalation_decisions RLS / trigger
+        with pytest.raises(psycopg.Error):
+            with least_privilege_rls_transaction(
+                rt, user_id=rev_ok.user_id, app_role=UserRole.REVIEWER.value
+            ) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.escalation_decisions (
+                        escalation_id, case_id, action_type, from_status, to_status,
+                        actor_user_id, actor_role, summary, case_revision, ruleset_version
+                    )
+                    VALUES (%s, %s, 'review_started', 'in_review', 'in_review',
+                            %s, 'admin', 'Forged admin role claim', 1, '1.0.0-synthetic')
+                    """,
+                    (esc_2.escalation_id, case_a.case_id, rev_ok.user_id),
+                )
+
+        # 2. Cross-escalation isolation: rev_ok (assigned to esc_2 on case_a) cannot insert
+        #    decisions or update esc_1 (assigned to rev_no on same case_a)
+        with pytest.raises(psycopg.Error):
+            with least_privilege_rls_transaction(
+                rt, user_id=rev_ok.user_id, app_role=UserRole.REVIEWER.value
+            ) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.escalation_decisions (
+                        escalation_id, case_id, action_type, from_status, to_status,
+                        actor_user_id, actor_role, summary, case_revision, ruleset_version
+                    )
+                    VALUES (%s, %s, 'review_started', 'resolved', 'resolved',
+                            %s, 'reviewer', 'Cross-esc hijack', 1, '1.0.0-synthetic')
+                    """,
+                    (esc_id, case_a.case_id, rev_ok.user_id),
+                )
+
+        # 3. Invalid initial reviewer assignment (applicant ID) rejected on INSERT
+        with pytest.raises(psycopg.Error, match="reviewer or admin role"):
+            with least_privilege_rls_transaction(
+                rt, user_id=admin.user_id, app_role=UserRole.ADMIN.value
+            ) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.escalation_cases (
+                        case_id, trigger_reason, summary, status, assigned_reviewer_id,
+                        last_action_by
+                    )
+                    VALUES (%s, 'missing_evidence', 'Bad assignee', 'open', %s, %s)
+                    """,
+                    (case_a.case_id, app_b.user_id, admin.user_id),
+                )
+
+        # 4. Forged last_action_by rejected on INSERT
+        with pytest.raises(psycopg.Error, match="last_action_by"):
+            with least_privilege_rls_transaction(
+                rt, user_id=admin.user_id, app_role=UserRole.ADMIN.value
+            ) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.escalation_cases (
+                        case_id, trigger_reason, summary, status, last_action_by
+                    )
+                    VALUES (%s, 'missing_evidence', 'Forged last action', 'open', %s)
+                    """,
+                    (case_a.case_id, rev_ok.user_id),
+                )
+
+        # 5. Applicant cannot modify reviewer-controlled fields while returned_to_user
+        with pytest.raises(psycopg.Error, match="cannot modify reviewer notes"):
+            with least_privilege_rls_transaction(
+                rt, user_id=app_a.user_id, app_role=UserRole.MSME_APPLICANT.value
+            ) as cur:
+                cur.execute(
+                    """
+                    UPDATE public.escalation_cases
+                    SET status = 'in_review',
+                        summary = 'Applicant tampered summary',
+                        last_action_by = %s
+                    WHERE id = %s
+                    """,
+                    (app_a.user_id, esc_2.escalation_id),
+                )
+
+        # 6. Applicant cannot update escalation_cases at all when status != returned_to_user
         with least_privilege_rls_transaction(
             rt, user_id=app_a.user_id, app_role=UserRole.MSME_APPLICANT.value
         ) as cur:

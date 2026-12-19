@@ -189,11 +189,12 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
     assert ws_resp.json()["dossiers"][0]["case_code"] == case_data["case_code"]
 
     # Reviewer A requests clarification -> returned_to_user
+    clar_orig_rev = rev
     clar_resp = tc.post(
         f"/api/v1/cases/{case_id}/escalations/{esc_id}/request-clarification",
         headers=h["reviewer_a"],
         json={
-            "expected_revision": rev,
+            "expected_revision": clar_orig_rev,
             "requested_questions": ["Clarify whether processing occurs in an annex unit."],
             "reviewer_notes": "Synthetic clause requires premises clarification before review.",
             "idempotency_key": "clar-1",
@@ -202,24 +203,46 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
     assert clar_resp.status_code == 200
     assert clar_resp.json()["escalation"]["status"] == "returned_to_user"
     rev = clar_resp.json()["case"]["case_revision"]
+    dec_count_after_clar = len(clar_resp.json()["escalation"]["decision_history"])
+    audit_count_after_clar = len(clar_resp.json()["case"]["audit_logs"])
 
-    # Idempotent replay works cleanly; conflicting payload raises 409
+    # Unassigned reviewer cannot abuse idempotency key for replay (auth before replay -> 403)
+    assert (
+        tc.post(
+            f"/api/v1/cases/{case_id}/escalations/{esc_id}/request-clarification",
+            headers=h["reviewer_b"],
+            json={
+                "expected_revision": clar_orig_rev,
+                "requested_questions": ["Clarify whether processing occurs in an annex unit."],
+                "reviewer_notes": "Synthetic clause requires premises clarification before review.",
+                "idempotency_key": "clar-1",
+            },
+        ).status_code
+        == 403
+    )
+
+    # Identical retry replays cleanly with its ORIGINAL expected_revision & zero duplicates
     clar_replay = tc.post(
         f"/api/v1/cases/{case_id}/escalations/{esc_id}/request-clarification",
         headers=h["reviewer_a"],
         json={
-            "expected_revision": rev,
+            "expected_revision": clar_orig_rev,
             "requested_questions": ["Clarify whether processing occurs in an annex unit."],
             "reviewer_notes": "Synthetic clause requires premises clarification before review.",
             "idempotency_key": "clar-1",
         },
     )
     assert clar_replay.status_code == 200
+    assert clar_replay.json()["case"]["case_revision"] == rev
+    assert len(clar_replay.json()["escalation"]["decision_history"]) == dec_count_after_clar
+    assert len(clar_replay.json()["case"]["audit_logs"]) == audit_count_after_clar
+
+    # Conflicting payload (or changed expected_revision) with same idempotency key returns 409
     clar_conflict = tc.post(
         f"/api/v1/cases/{case_id}/escalations/{esc_id}/request-clarification",
         headers=h["reviewer_a"],
         json={
-            "expected_revision": rev,
+            "expected_revision": clar_orig_rev,
             "requested_questions": ["Different tampered question"],
             "reviewer_notes": "Synthetic clause requires premises clarification before review.",
             "idempotency_key": "clar-1",
@@ -296,11 +319,12 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
     assert prohibited_resp.status_code == 422
 
     # Valid source-grounded resolution succeeds cleanly without respawning duplicate open escalation
+    res_orig_rev = rev
     res_ok = tc.post(
         f"/api/v1/cases/{case_id}/escalations/{esc_id}/resolve",
         headers=h["reviewer_a"],
         json={
-            "expected_revision": rev,
+            "expected_revision": res_orig_rev,
             "outcome": "clarification_provided_re_evaluate",
             "reviewer_notes": (
                 "Clarified synthetic premises scope per active SourceVault guidance; "
@@ -308,6 +332,7 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
             ),
             "cited_source_ids": [active_src.source_id],
             "recommended_next_steps": ["Inspect deterministic readiness report."],
+            "idempotency_key": "resolve-1",
         },
     )
     assert res_ok.status_code == 200
@@ -317,6 +342,41 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
     assert len(resolved_body["case"]["escalations"]) == 1
     assert len(resolved_body["escalation"]["decision_history"]) >= 4
     rev = resolved_body["case"]["case_revision"]
+
+    # Replay resolve with identical recommended_next_steps -> 200; changed next_steps -> 409
+    res_replay = tc.post(
+        f"/api/v1/cases/{case_id}/escalations/{esc_id}/resolve",
+        headers=h["reviewer_a"],
+        json={
+            "expected_revision": res_orig_rev,
+            "outcome": "clarification_provided_re_evaluate",
+            "reviewer_notes": (
+                "Clarified synthetic premises scope per active SourceVault guidance; "
+                "not an official certification."
+            ),
+            "cited_source_ids": [active_src.source_id],
+            "recommended_next_steps": ["Inspect deterministic readiness report."],
+            "idempotency_key": "resolve-1",
+        },
+    )
+    assert res_replay.status_code == 200
+    assert res_replay.json()["case"]["case_revision"] == rev
+    res_steps_conflict = tc.post(
+        f"/api/v1/cases/{case_id}/escalations/{esc_id}/resolve",
+        headers=h["reviewer_a"],
+        json={
+            "expected_revision": res_orig_rev,
+            "outcome": "clarification_provided_re_evaluate",
+            "reviewer_notes": (
+                "Clarified synthetic premises scope per active SourceVault guidance; "
+                "not an official certification."
+            ),
+            "cited_source_ids": [active_src.source_id],
+            "recommended_next_steps": ["Tampered recommended step."],
+            "idempotency_key": "resolve-1",
+        },
+    )
+    assert res_steps_conflict.status_code == 409
 
     # Official submission still explicitly refused (403)
     assert (
@@ -344,9 +404,60 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
     )
     assert reopen_ok.status_code == 200
     assert reopen_ok.json()["escalation"]["status"] == "in_review"
+    assert reopen_ok.json()["escalation"]["resolved_by"] is None
+    assert reopen_ok.json()["escalation"]["resolved_at"] is None
     rev = reopen_ok.json()["case"]["case_revision"]
 
-    # Admin unassigns Reviewer A -> immediate access revocation
+    # Complete reopened lifecycle: reassign to Reviewer B -> resolved again by Reviewer B
+    reassign_b = tc.post(
+        f"/api/v1/cases/{case_id}/escalations/assign",
+        headers=h["admin"],
+        json={
+            "assigned_reviewer_id": uids["reviewer_b"],
+            "escalation_id": esc_id,
+            "expected_revision": rev,
+            "assignment_note": "Reassigning reopened escalation to Reviewer B",
+        },
+    )
+    assert reassign_b.status_code == 200
+    rev = reassign_b.json()["case_revision"]
+    # Reviewer A lost access immediately on reassignment
+    assert tc.get(f"/api/v1/reviewer/cases/{case_id}", headers=h["reviewer_a"]).status_code == 403
+
+    res_b = tc.post(
+        f"/api/v1/cases/{case_id}/escalations/{esc_id}/resolve",
+        headers=h["reviewer_b"],
+        json={
+            "expected_revision": rev,
+            "outcome": "clarification_provided_re_evaluate",
+            "reviewer_notes": "Second resolution by Reviewer B after admin reopen.",
+            "cited_source_ids": [active_src.source_id],
+            "recommended_next_steps": ["Proceed with synthetic readiness verification."],
+        },
+    )
+    assert res_b.status_code == 200
+    res_b_esc = res_b.json()["escalation"]
+    assert res_b_esc["status"] == "resolved"
+    assert res_b_esc["resolved_by"] == uids["reviewer_b"]
+    resolved_history = [
+        d for d in res_b_esc["decision_history"] if d["action_type"] == "resolved"
+    ]
+    assert [d["actor_user_id"] for d in resolved_history] == [
+        uids["reviewer_a"],
+        uids["reviewer_b"],
+    ]
+    rev = res_b.json()["case"]["case_revision"]
+
+    # Reopen once more and unassign to test immediate revocation cleanly
+    reopen_2 = tc.post(
+        f"/api/v1/cases/{case_id}/escalations/{esc_id}/reopen",
+        headers=h["admin"],
+        json={"expected_revision": rev, "reason": "Reopen for revocation test"},
+    )
+    assert reopen_2.status_code == 200
+    rev = reopen_2.json()["case"]["case_revision"]
+
+    # Admin unassigns -> immediate access revocation for Reviewer B
     unassign_ok = tc.post(
         f"/api/v1/cases/{case_id}/escalations/assign",
         headers=h["admin"],
@@ -359,7 +470,8 @@ def test_full_authority_bridge_lifecycle_rbac_and_restart_survival(client) -> No
     )
     assert unassign_ok.status_code == 200
     assert tc.get("/api/v1/reviewer/queue", headers=h["reviewer_a"]).json()["total_count"] == 0
-    assert tc.get(f"/api/v1/reviewer/cases/{case_id}", headers=h["reviewer_a"]).status_code == 403
+    assert tc.get("/api/v1/reviewer/queue", headers=h["reviewer_b"]).json()["total_count"] == 0
+    assert tc.get(f"/api/v1/reviewer/cases/{case_id}", headers=h["reviewer_b"]).status_code == 403
 
     # Simulated FastAPI restart: new app instance reading shared repository retains history
     app2 = create_app()

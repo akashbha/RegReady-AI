@@ -187,6 +187,9 @@ def test_phase6_migration_0009_enforces_authority_bridge_and_uses_current_auth_u
     assert "uq_escalation_cases_active_trigger" in p9_code
     assert "CREATE TABLE IF NOT EXISTS public.escalation_decisions" in p9_code
     assert "prevent_escalation_decision_mutation()" in p9_code
+    assert "enforce_escalation_decision_provenance()" in p9_code
+    assert "actor_role = public.current_user_role()" in p9_code
+    assert "ec.assigned_reviewer_id = public.current_auth_uid()" in p9_code
     assert "protect_business_case_reviewer_reeval()" in p9_code
     assert "escalation_cases_owner_respond_update" in p9_code
     assert "GRANT SELECT, INSERT ON public.escalation_decisions TO regready_app_runtime;" in p9_code

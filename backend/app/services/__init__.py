@@ -867,8 +867,6 @@ class DeterministicCaseService:
             raise UnauthorizedActionError(
                 "Only the case owner or administrator may request escalation."
             )
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         clean_summary = summary.strip()
         if not clean_summary:
@@ -885,14 +883,16 @@ class DeterministicCaseService:
                 code="prompt_injection_rejected",
             )
 
+        clean_unresolved = list(unresolved_items or [])
         is_replay, scoped_key, payload_hash = self._check_idempotency(
             aggregate,
             scope="escalation_request",
             idempotency_key=idempotency_key,
             payload={
+                "expected_revision": expected_revision,
                 "trigger_reason": trigger_reason.value,
                 "summary": clean_summary,
-                "unresolved_items": unresolved_items or [],
+                "unresolved_items": clean_unresolved,
             },
         )
         if is_replay:
@@ -901,6 +901,9 @@ class DeterministicCaseService:
                 self._select_escalation(aggregate),
             )
             return aggregate, existing
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         if any(
             e.trigger_reason == trigger_reason
@@ -1009,15 +1012,12 @@ class DeterministicCaseService:
         if principal.role != UserRole.ADMIN:
             raise UnauthorizedActionError("Only administrators can assign escalation reviewers.")
         aggregate = self._repo.get_case(case_id, principal=principal)
-        prev_rev = aggregate.case_revision
-        if expected_revision is not None and prev_rev != expected_revision:
-            raise RevisionConflictError(expected_revision, prev_rev)
-
         is_replay, scoped_key, payload_hash = self._check_idempotency(
             aggregate,
             scope="escalation_assign",
             idempotency_key=idempotency_key,
             payload={
+                "expected_revision": expected_revision,
                 "escalation_id": escalation_id,
                 "assigned_reviewer_id": assigned_reviewer_id,
                 "assignment_note": assignment_note,
@@ -1025,6 +1025,10 @@ class DeterministicCaseService:
         )
         if is_replay:
             return aggregate
+
+        prev_rev = aggregate.case_revision
+        if expected_revision is not None and prev_rev != expected_revision:
+            raise RevisionConflictError(expected_revision, prev_rev)
 
         AuthorityBridgeEngine.assert_safe_reviewer_text(assignment_note)
         if assigned_reviewer_id and hasattr(self._repo, "verify_assignee_role"):
@@ -1637,17 +1641,22 @@ class DeterministicCaseService:
         aggregate = self._repo.get_case(case_id, principal=principal)
         esc = self._select_escalation(aggregate, escalation_id)
         self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         is_replay, scoped_key, payload_hash = self._check_idempotency(
             aggregate,
             scope="escalation_start_review",
             idempotency_key=idempotency_key,
-            payload={"escalation_id": escalation_id, "reviewer_notes": reviewer_notes},
+            payload={
+                "expected_revision": expected_revision,
+                "escalation_id": escalation_id,
+                "reviewer_notes": reviewer_notes,
+            },
         )
         if is_replay:
             return aggregate, esc
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         AuthorityBridgeEngine.assert_safe_reviewer_text(reviewer_notes)
         AuthorityBridgeEngine.validate_transition(
@@ -1727,8 +1736,6 @@ class DeterministicCaseService:
         aggregate = self._repo.get_case(case_id, principal=principal)
         esc = self._select_escalation(aggregate, escalation_id)
         self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         clean_questions = [q.strip() for q in requested_questions if q.strip()]
         clean_notes = reviewer_notes.strip()
@@ -1746,6 +1753,7 @@ class DeterministicCaseService:
             scope="escalation_request_clarification",
             idempotency_key=idempotency_key,
             payload={
+                "expected_revision": expected_revision,
                 "escalation_id": escalation_id,
                 "requested_questions": clean_questions,
                 "reviewer_notes": clean_notes,
@@ -1753,6 +1761,9 @@ class DeterministicCaseService:
         )
         if is_replay:
             return aggregate, esc
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         AuthorityBridgeEngine.validate_transition(
             current_status=esc.status,
@@ -1832,8 +1843,6 @@ class DeterministicCaseService:
             raise UnauthorizedActionError(
                 "Only the case owner or administrator may respond to a clarification request."
             )
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         esc = self._select_escalation(aggregate, escalation_id)
         clean_response = clarification_response.strip()
@@ -1854,10 +1863,17 @@ class DeterministicCaseService:
             aggregate,
             scope="escalation_respond",
             idempotency_key=idempotency_key,
-            payload={"escalation_id": escalation_id, "clarification_response": clean_response},
+            payload={
+                "expected_revision": expected_revision,
+                "escalation_id": escalation_id,
+                "clarification_response": clean_response,
+            },
         )
         if is_replay:
             return aggregate, esc
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         if esc.status != "returned_to_user":
             raise DomainValidationError(
@@ -1948,8 +1964,6 @@ class DeterministicCaseService:
         aggregate = self._repo.get_case(case_id, principal=principal)
         esc = self._select_escalation(aggregate, escalation_id)
         self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         allowed_dispositions = {"accepted", "disputed", "dismissed", "pending_review"}
         if disposition not in allowed_dispositions:
@@ -1979,6 +1993,8 @@ class DeterministicCaseService:
             scope="escalation_evidence_review",
             idempotency_key=idempotency_key,
             payload={
+                "expected_revision": expected_revision,
+                "escalation_id": escalation_id,
                 "extraction_id": extraction_id,
                 "disposition": disposition,
                 "notes": clean_notes,
@@ -1986,6 +2002,9 @@ class DeterministicCaseService:
         )
         if is_replay:
             return aggregate
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         manifest = self._active_manifest()
         now_utc = datetime.now(UTC)
@@ -2066,8 +2085,6 @@ class DeterministicCaseService:
         aggregate = self._repo.get_case(case_id, principal=principal)
         esc = self._select_escalation(aggregate, escalation_id)
         self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         clean_notes = reviewer_notes.strip()
         if not clean_notes:
@@ -2082,7 +2099,8 @@ class DeterministicCaseService:
                 f"Resolution notes rejected due to unsafe instructions ({pats}).",
                 code="prompt_injection_rejected",
             )
-        for step_text in recommended_next_steps or []:
+        next_steps = [s.strip() for s in (recommended_next_steps or []) if s.strip()]
+        for step_text in next_steps:
             AuthorityBridgeEngine.assert_safe_reviewer_text(step_text)
 
         source_ids = [s.strip() for s in (cited_source_ids or []) if s.strip()]
@@ -2093,15 +2111,20 @@ class DeterministicCaseService:
             scope="escalation_resolve",
             idempotency_key=idempotency_key,
             payload={
+                "expected_revision": expected_revision,
                 "escalation_id": escalation_id,
                 "outcome": outcome.value,
                 "reviewer_notes": clean_notes,
                 "cited_source_ids": source_ids,
                 "cited_clause_refs": clause_refs,
+                "recommended_next_steps": next_steps,
             },
         )
         if is_replay:
             return aggregate, esc
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         AuthorityBridgeEngine.validate_transition(
             current_status=esc.status,
@@ -2276,9 +2299,6 @@ class DeterministicCaseService:
         if principal.role != UserRole.ADMIN:
             raise UnauthorizedActionError("Only administrators may reopen resolved escalations.")
         aggregate = self._repo.get_case(case_id, principal=principal)
-        if aggregate.case_revision != expected_revision:
-            raise RevisionConflictError(expected_revision, aggregate.case_revision)
-
         esc = self._select_escalation(aggregate, escalation_id)
         clean_reason = reason.strip()
         if not clean_reason:
@@ -2292,10 +2312,17 @@ class DeterministicCaseService:
             aggregate,
             scope="escalation_reopen",
             idempotency_key=idempotency_key,
-            payload={"escalation_id": escalation_id, "reason": clean_reason},
+            payload={
+                "expected_revision": expected_revision,
+                "escalation_id": escalation_id,
+                "reason": clean_reason,
+            },
         )
         if is_replay:
             return aggregate, esc
+
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
 
         AuthorityBridgeEngine.validate_transition(
             current_status=esc.status,
@@ -2311,7 +2338,11 @@ class DeterministicCaseService:
             aggregate.idempotency_keys_seen.append(scoped_key)
             aggregate.idempotency_payloads[scoped_key] = payload_hash
 
+        prior_resolved_by = esc.resolved_by
+        prior_resolved_at = esc.resolved_at.isoformat() if esc.resolved_at else None
         esc.status = "in_review"
+        esc.resolved_by = None
+        esc.resolved_at = None
         esc.reviewer_notes = f"Reopened: {clean_reason}"
         esc.case_revision = aggregate.case_revision
         esc.ruleset_version = manifest.ruleset_version
@@ -2329,6 +2360,10 @@ class DeterministicCaseService:
                 actor_role=principal.role.value,
                 assigned_reviewer_id=esc.assigned_reviewer_id,
                 summary=clean_reason,
+                details={
+                    "prior_resolved_by": prior_resolved_by,
+                    "prior_resolved_at": prior_resolved_at,
+                },
                 case_revision=aggregate.case_revision,
                 ruleset_version=manifest.ruleset_version,
                 created_at=now_utc,

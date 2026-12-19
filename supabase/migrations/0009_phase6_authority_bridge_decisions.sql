@@ -57,8 +57,19 @@ BEGIN
         IF NEW.resolved_by IS NOT NULL OR NEW.resolved_at IS NOT NULL THEN
             RAISE EXCEPTION 'New escalations cannot be inserted with resolved provenance';
         END IF;
-        IF NEW.assigned_reviewer_id IS NOT NULL AND v_actor_role IS DISTINCT FROM 'admin' THEN
-            RAISE EXCEPTION 'Only administrators may assign reviewers on escalation creation';
+        IF NEW.last_action_by IS NOT NULL AND NEW.last_action_by IS DISTINCT FROM v_actor_uid THEN
+            RAISE EXCEPTION 'last_action_by must match authenticated actor';
+        END IF;
+        IF NEW.assigned_reviewer_id IS NOT NULL THEN
+            IF v_actor_role IS DISTINCT FROM 'admin' THEN
+                RAISE EXCEPTION 'Only administrators may assign reviewers on escalation creation';
+            END IF;
+            SELECT up.role INTO v_target_role
+            FROM public.user_profiles up
+            WHERE up.id = NEW.assigned_reviewer_id;
+            IF NOT FOUND OR v_target_role NOT IN ('reviewer', 'admin') THEN
+                RAISE EXCEPTION 'Assigned reviewer must have reviewer or admin role';
+            END IF;
         END IF;
         RETURN NEW;
     END IF;
@@ -73,6 +84,10 @@ BEGIN
 
     IF v_actor_uid IS NULL OR v_actor_role IS NULL THEN
         RAISE EXCEPTION 'Authenticated actor identity required for escalation transitions';
+    END IF;
+
+    IF NEW.last_action_by IS NOT NULL AND NEW.last_action_by IS DISTINCT FROM v_actor_uid THEN
+        RAISE EXCEPTION 'last_action_by must match authenticated actor';
     END IF;
 
     v_is_owner := public.owns_case(OLD.case_id);
@@ -100,7 +115,10 @@ BEGIN
         IF OLD.status <> 'returned_to_user' THEN
             RAISE EXCEPTION 'Applicants can only update escalations in returned_to_user status';
         END IF;
-        IF NEW.reviewer_notes IS DISTINCT FROM OLD.reviewer_notes
+        IF NEW.summary IS DISTINCT FROM OLD.summary
+           OR NEW.unresolved_items_json IS DISTINCT FROM OLD.unresolved_items_json
+           OR NEW.ruleset_version IS DISTINCT FROM OLD.ruleset_version
+           OR NEW.reviewer_notes IS DISTINCT FROM OLD.reviewer_notes
            OR NEW.decision_json IS DISTINCT FROM OLD.decision_json
            OR NEW.requested_questions_json IS DISTINCT FROM OLD.requested_questions_json
            OR NEW.resolved_by IS DISTINCT FROM OLD.resolved_by
@@ -128,13 +146,16 @@ BEGIN
         IF NEW.status <> 'in_review' OR v_actor_role <> 'admin' THEN
             RAISE EXCEPTION 'Resolved escalations are immutable (only admin reopen to in_review is permitted)';
         END IF;
+        IF NEW.resolved_by IS NOT NULL OR NEW.resolved_at IS NOT NULL THEN
+            RAISE EXCEPTION 'Reopening a resolved escalation must clear active resolved_by and resolved_at while preserving decision history';
+        END IF;
     END IF;
 
-    IF OLD.resolved_by IS NOT NULL AND NEW.status = 'resolved' AND (
-        NEW.resolved_by IS DISTINCT FROM OLD.resolved_by
-        OR NEW.resolved_at IS DISTINCT FROM OLD.resolved_at
-    ) THEN
-        RAISE EXCEPTION 'Resolution provenance cannot be overwritten';
+    IF OLD.status <> 'resolved' AND NEW.status <> 'resolved' THEN
+        IF NEW.resolved_by IS DISTINCT FROM OLD.resolved_by
+           OR NEW.resolved_at IS DISTINCT FROM OLD.resolved_at THEN
+            RAISE EXCEPTION 'Resolution provenance can only change during resolution or admin reopen';
+        END IF;
     END IF;
 
     IF NEW.status = 'resolved' AND OLD.status <> 'resolved' THEN
@@ -227,6 +248,60 @@ CREATE TRIGGER trg_escalation_decisions_immutable
 BEFORE UPDATE OR DELETE ON public.escalation_decisions
 FOR EACH ROW EXECUTE FUNCTION public.prevent_escalation_decision_mutation();
 
+CREATE OR REPLACE FUNCTION public.enforce_escalation_decision_provenance()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    v_actor_uid uuid;
+    v_actor_role public.user_role;
+    v_assigned_reviewer uuid;
+BEGIN
+    v_actor_uid := public.current_auth_uid();
+    v_actor_role := public.current_user_role();
+
+    IF v_actor_uid IS NULL OR v_actor_role IS NULL THEN
+        RAISE EXCEPTION 'Authenticated actor provenance required for escalation_decisions';
+    END IF;
+    IF NEW.actor_user_id IS DISTINCT FROM v_actor_uid THEN
+        RAISE EXCEPTION 'Decision actor_user_id must match authenticated caller';
+    END IF;
+    IF NEW.actor_role IS DISTINCT FROM v_actor_role THEN
+        RAISE EXCEPTION 'Decision actor_role must match authenticated caller profile role';
+    END IF;
+
+    IF v_actor_role = 'reviewer' THEN
+        SELECT ec.assigned_reviewer_id INTO v_assigned_reviewer
+        FROM public.escalation_cases ec
+        WHERE ec.id = NEW.escalation_id
+          AND ec.case_id = NEW.case_id;
+        IF NOT FOUND OR v_assigned_reviewer IS DISTINCT FROM v_actor_uid THEN
+            RAISE EXCEPTION 'Reviewers can only record decisions for escalations specifically assigned to them';
+        END IF;
+        IF NEW.action_type NOT IN (
+            'review_started', 'clarification_requested', 'evidence_disposition', 'resolved'
+        ) THEN
+            RAISE EXCEPTION 'Action type % is not permitted for reviewer role', NEW.action_type;
+        END IF;
+    ELSIF v_actor_role = 'msme_applicant' THEN
+        IF NOT public.owns_case(NEW.case_id)
+           OR NEW.action_type NOT IN ('escalated', 'applicant_responded') THEN
+            RAISE EXCEPTION 'Applicants can only record owner escalation or clarification responses';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.enforce_escalation_decision_provenance() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS trg_escalation_decisions_provenance ON public.escalation_decisions;
+CREATE TRIGGER trg_escalation_decisions_provenance
+BEFORE INSERT ON public.escalation_decisions
+FOR EACH ROW EXECUTE FUNCTION public.enforce_escalation_decision_provenance();
+
 ALTER TABLE public.escalation_decisions ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS escalation_decisions_select ON public.escalation_decisions;
@@ -239,10 +314,18 @@ CREATE POLICY escalation_decisions_insert
     ON public.escalation_decisions FOR INSERT TO regready_app_runtime
     WITH CHECK (
         actor_user_id = public.current_auth_uid()
+        AND actor_role = public.current_user_role()
         AND (
             public.current_user_role() = 'admin'
             OR (
-                public.can_review_case(case_id)
+                public.current_user_role() = 'reviewer'
+                AND EXISTS (
+                    SELECT 1
+                    FROM public.escalation_cases ec
+                    WHERE ec.id = escalation_id
+                      AND ec.case_id = escalation_decisions.case_id
+                      AND ec.assigned_reviewer_id = public.current_auth_uid()
+                )
                 AND action_type IN (
                     'review_started',
                     'clarification_requested',
@@ -252,6 +335,7 @@ CREATE POLICY escalation_decisions_insert
             )
             OR (
                 public.owns_case(case_id)
+                AND public.current_user_role() = 'msme_applicant'
                 AND action_type IN ('escalated', 'applicant_responded')
             )
         )
