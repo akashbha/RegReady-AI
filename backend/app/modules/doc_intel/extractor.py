@@ -30,6 +30,7 @@ from app.modules.rules_engine.evaluator import RuleManifest
 from app.modules.vaani_engine.number_normalizer import (
     parse_indian_quantity,
     parse_spoken_boolean,
+    parse_spoken_date,
 )
 
 REQUIRED_FIELDS_BY_DOC_TYPE: dict[str, tuple[str, ...]] = {
@@ -275,6 +276,12 @@ def _normalize_extracted_item(
         if b_val is None:
             return None
         return b_val, None
+    if dt == FactDataType.DATE:
+        parsed_d = parse_spoken_date(hint) or parse_spoken_date(raw_text)
+        if parsed_d is None:
+            return None
+        val, _ = normalize_fact_value(schema, parsed_d)
+        return val, None
     if dt == FactDataType.ENUM and schema.fact_key == "premises_ownership_type":
         low_hint = (hint.strip() or raw_text.strip()).lower()
         alias_map = {
@@ -333,10 +340,32 @@ def _deterministic_regex_extract(
                 re.IGNORECASE,
             ),
         ),
+        (
+            "uses_hazardous_solvents",
+            re.compile(
+                r"(?:uses_hazardous_solvents|hazardous\s+solvents|uses\s+solvents)\s*[:=-]?\s*(true|false|yes|no)",
+                re.IGNORECASE,
+            ),
+        ),
+        (
+            "in_prohibited_heritage_zone",
+            re.compile(
+                r"(?:in_prohibited_heritage_zone|heritage\s+zone)\s*[:=-]?\s*(true|false|yes|no)",
+                re.IGNORECASE,
+            ),
+        ),
+        (
+            "operations_start_date",
+            re.compile(
+                r"(?:operations\s+start\s+date|commencement\s+date|start\s+date)\s*[:=-]?\s*"
+                r"([A-Za-z0-9,/-]+(?:\s+[A-Za-z0-9,/-]+){0,2})",
+                re.IGNORECASE,
+            ),
+        ),
     ]
     for page_no, txt in page_texts:
         for fk, pat in patterns:
-            if fk in found:
+            if fk in found or fk not in manifest.fact_schemas:
                 continue
             m = pat.search(txt)
             if not m:
@@ -523,6 +552,31 @@ async def extract_document_intelligence(
     flagged_injection, _ = screen_prompt_injection(full_text)
     if flagged_injection:
         warnings.append("prompt_injection_pattern_in_document")
+
+    # Detect malformed negative monetary amounts or impossible calendar dates explicitly
+    neg_turn_re = re.compile(
+        r"(?:annual\s+turnover|turnover|revenue|employees|employee\s*count)\s*[:=-]?\s*"
+        r"(?:INR|Rs\.?|₹)?\s*-\s*\d+",
+        re.IGNORECASE,
+    )
+    iso_date_cand_re = re.compile(
+        r"(?:operations\s+start\s+date|commencement\s+date|start\s+date)\s*[:=-]?\s*(\d{4}-\d{2}-\d{2})",
+        re.IGNORECASE,
+    )
+    for pg_no, txt in page_texts:
+        if neg_turn_re.search(txt):
+            validation_errors.append(
+                f"Page {pg_no}: invalid negative monetary or count value detected."
+            )
+            warnings.append("invalid_field_format")
+        for dm in iso_date_cand_re.finditer(txt):
+            try:
+                datetime.strptime(dm.group(1), "%Y-%m-%d")
+            except ValueError:
+                validation_errors.append(
+                    f"Page {pg_no}: invalid calendar date '{dm.group(1)}' detected."
+                )
+                warnings.append("invalid_field_format")
 
     # Category consistency heuristic check
     wrong_cat_warn: str | None = None

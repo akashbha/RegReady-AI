@@ -30,7 +30,7 @@
 | MOD-07 | Regulatory State Ledger | `backend/app/modules/regulatory_ledger/` | `regulatory_state_ledger` | Ph 2 Implemented |
 | MOD-08 | AuthorityBridge | `backend/app/modules/authority_bridge/` | `escalation_cases` | Ph 2 triggers, Ph 6 queue |
 | MOD-09 | Readiness Pack | `backend/app/modules/readiness_pack/` (`pdf_renderer.py`) | `readiness_packs` (`readiness-artifacts` bucket) | Ph 5 Verified (Extended pack + PyMuPDF multi-page watermarked PDF + ACL download) |
-| MOD-10 | Evaluation Harness | `backend/app/modules/evaluation_harness/` | `evaluation_runs`, `evaluation_case_results` | Ph 7 |
+| MOD-10 | Evaluation Harness | `backend/app/modules/evaluation_harness/` (`runner.py`, `regulatory_suite.py`, `retrieval_suite.py`, `docintel_suite.py`, `adversarial_suite.py`, `voice_suite.py`, `pathdelta_mq_suite.py`, `e2e_workflow_suite.py`) | `evaluation_runs`, `evaluation_case_results` | Ph 7 Verified (`249` unified cases, human audio pending) |
 
 ## 3. Required Workflows & Demonstration Scenarios
 
@@ -49,7 +49,7 @@
 | SCN-03 | Ambiguous requirement | `knowledge_engine`, `authority_bridge` | Escalation trigger test | Ph 2, Ph 6 |
 | SCN-04 | Unmet prescribed condition | `regulatory_ledger`, `authority_bridge` | Deterministic rule failure test | Ph 2 |
 | SCN-05 | Case requiring human intervention | `authority_bridge`, Reviewer Workspace | RBAC + escalation resolution E2E | Ph 6 |
-| ADV-01..07 | Stress tests: code-mixed speech, noise, number misrecognition, interrupted session, prompt injection, unauthorized actions, API failures | `vaani_engine`, `security`, `evaluation_harness` | Real adversarial suite execution | Ph 3, Ph 6, Ph 7 |
+| ADV-01..07 | Stress tests: code-mixed speech, noise, number misrecognition, interrupted session, prompt injection, unauthorized actions, API failures | `vaani_engine`, `security`, `evaluation_harness` (`adversarial_suite.py`) | Real adversarial suite execution (`ADV-01..40`: `40/40`) | Ph 3, Ph 6, Ph 7 Verified |
 
 ## 4. UI Views Traceability
 
@@ -66,7 +66,7 @@
 | UI-09 | Mock Escalation | `/escalation` | Applicant, Reviewer | Shell + escalation view | Ph 6 |
 | UI-10 | Reviewer Workspace | `/reviewer` | Reviewer, Admin | Shell + role-restricted badge | Ph 6 |
 | UI-11 | Source Administration | `/sources` | Reviewer, Admin | SourceVault ingest/review/activate/supersede & Hybrid RAG + CitationGuard tester | Ph 4 Stage C Implemented |
-| UI-12 | Real Evaluation Dashboard | `/evaluation` | Admin, Reviewer | Shell + explicit empty-run honest state | Ph 7 |
+| UI-12 | Real Evaluation Dashboard | `/evaluation` | Admin, Reviewer | Shell + explicit empty-run honest state | Ph 7 Verified (`EvaluationDashboardPage.tsx` + role-restricted JSON/CSV exports) |
 | AB-01 | AuthorityBridge Lifecycle & Dossier | `authority_bridge/`, `0009` | Applicant, Reviewer, Admin | Implemented & verified (`open -> in_review -> returned_to_user -> resolved -> reopen`) | Ph 6 |
 | UI-09 | Mock Escalation & Clarification Center | `/escalation` | MSME Applicant | Implemented (`en-IN`/`hi-IN`/`kn-IN`, voice/text response, docs, PDF, resume) | Ph 6 |
 | UI-10 | Reviewer Workspace | `/reviewer` | Assigned Reviewer, Admin | Implemented (scoped queue, filters, dossier, EvidenceGraph, SourceVault resolution) | Ph 6 |

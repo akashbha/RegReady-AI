@@ -22,11 +22,11 @@ _RANGE_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPLICIT_NEGATIVE_RE = re.compile(
-    r"(?:\b(?:no|none|never|not|dont|don't|nahi|nahin|illa|illai|illave|illari)\b|नहीं|नही|नाही|ಇಲ್ಲ|ಬಳಸುವುದಿಲ್ಲ)",
+    r"(?:\b(?:no|none|never|not|false|dont|don't|nahi|nahin|illa|illai|illave|illari)\b|नहीं|नही|नाही|ಇಲ್ಲ|ಬಳಸುವುದಿಲ್ಲ)",
     re.IGNORECASE,
 )
 _POSITIVE_RE = re.compile(
-    r"(?:\b(?:yes|yeah|yep|ha|haan|houdu|howdu|avunu|aama)\b|हाँ|हां|जी हाँ|ಹೌದು)",
+    r"(?:\b(?:yes|yeah|yep|true|ha|haan|houdu|howdu|avunu|aama)\b|हाँ|हां|जी हाँ|ಹೌದು)",
     re.IGNORECASE,
 )
 
@@ -444,7 +444,7 @@ def parse_spoken_boolean(text: str) -> tuple[bool | None, bool]:
 
 
 def parse_spoken_date(text: str) -> str | None:
-    """Normalize ISO, DD/MM/YYYY, or common spoken English month dates to YYYY-MM-DD."""
+    """Normalize ISO, DD/MM/YYYY, or spoken EN/HI/KN dates inside text to YYYY-MM-DD."""
     cleaned = normalize_indic_digits(text).strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned):
         try:
@@ -452,7 +452,14 @@ def parse_spoken_date(text: str) -> str | None:
         except ValueError:
             return None
 
-    m_dmy = re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})", cleaned)
+    m_iso_inline = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", cleaned)
+    if m_iso_inline:
+        try:
+            return date.fromisoformat(m_iso_inline.group(1)).isoformat()
+        except ValueError:
+            return None
+
+    m_dmy = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", cleaned)
     if m_dmy:
         day_s, month_s, year_s = m_dmy.groups()
         try:
@@ -461,33 +468,27 @@ def parse_spoken_date(text: str) -> str | None:
             return None
 
     months = {
-        "january": 1,
-        "jan": 1,
-        "february": 2,
-        "feb": 2,
-        "march": 3,
-        "mar": 3,
-        "april": 4,
-        "apr": 4,
-        "may": 5,
-        "june": 6,
-        "jun": 6,
-        "july": 7,
-        "jul": 7,
-        "august": 8,
-        "aug": 8,
-        "september": 9,
-        "sep": 9,
-        "sept": 9,
-        "october": 10,
-        "oct": 10,
-        "november": 11,
-        "nov": 11,
-        "december": 12,
-        "dec": 12,
+        "january": 1, "jan": 1, "जनवरी": 1, "ಜನವರಿ": 1,
+        "february": 2, "feb": 2, "फरवरी": 2, "ಫೆಬ್ರವರಿ": 2,
+        "march": 3, "mar": 3, "मार्च": 3, "ಮಾರ್ಚ್": 3,
+        "april": 4, "apr": 4, "अप्रैल": 4, "ಏಪ್ರಿಲ್": 4,
+        "may": 5, "मई": 5, "ಮೇ": 5,
+        "june": 6, "jun": 6, "जून": 6, "ಜೂನ್": 6,
+        "july": 7, "jul": 7, "जुलाई": 7, "ಜುಲೈ": 7,
+        "august": 8, "aug": 8, "अगस्त": 8, "ಆಗಸ್ಟ್": 8,
+        "september": 9, "sep": 9, "sept": 9, "सितंबर": 9, "ಸೆಪ್ಟೆಂಬರ್": 9,
+        "october": 10, "oct": 10, "अक्टूबर": 10, "ಅಕ್ಟೋಬರ್": 10,
+        "november": 11, "nov": 11, "नवंबर": 11, "ನವೆಂಬರ್": 11,
+        "december": 12, "dec": 12, "दिसंबर": 12, "ಡಿಸೆಂಬರ್": 12,
     }
-    m_spoken = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?\s+([a-zA-Z]+)\s+(\d{4})", cleaned)
-    if m_spoken:
+    # Match last spoken date so mid-sentence date corrections resolve to corrected date
+    matches = list(
+        re.finditer(
+            r"(\d{1,2})(?:st|nd|rd|th)?\s+([^\s\d.,;!?]+)\s+(\d{4})",
+            cleaned,
+        )
+    )
+    for m_spoken in reversed(matches):
         day_s, mon_s, year_s = m_spoken.groups()
         mon = months.get(mon_s.lower())
         if mon:

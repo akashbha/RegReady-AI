@@ -6,6 +6,7 @@ import {
   type ConfirmationTurnResponse,
   type DocumentExtractionActionResponse,
   type EvaluationDashboardResponse,
+  type EvaluationRunRecord,
   type GenerateReadinessPdfResponse,
   type KnowledgeBenchmarksResponse,
   type KnowledgeQueryResponse,
@@ -42,6 +43,9 @@ interface AppStateContextValue {
   providerStatus: ProviderStatusReport | null;
   manifest: SystemManifestResponse | null;
   evaluationDashboard: EvaluationDashboardResponse | null;
+  evaluationForbidden: boolean;
+  executeEvaluationRun: (payload?: { run_label?: string; suites?: string[] }) => Promise<EvaluationRunRecord | null>;
+  downloadEvaluationReport: (runId: string, format: "json" | "csv") => Promise<void>;
   backendReachable: boolean;
   backendError: string | null;
   refreshBackendState: () => Promise<void>;
@@ -206,6 +210,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [lastWorkflowStep, setLastWorkflowStep] = useState<WorkflowStepResult | null>(null);
   const [evaluationDashboard, setEvaluationDashboard] =
     useState<EvaluationDashboardResponse | null>(null);
+  const [evaluationForbidden, setEvaluationForbidden] = useState(false);
   const [backendReachable, setBackendReachable] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
 
@@ -332,6 +337,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
     setCaseLoading(true);
     setCaseError(null);
+    setEvaluationForbidden(false);
     try {
       const [caseList, scenarioList, ruleset, srcList, ocrRes, benchRes] = await Promise.all([
         regreadyApi.listCases(authToken),
@@ -341,6 +347,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         regreadyApi.getOcrCapabilities(authToken).catch(() => null),
         regreadyApi.getKnowledgeBenchmarks(authToken).catch(() => null),
       ]);
+      try {
+        const authedEval = await regreadyApi.getEvaluationRuns(authToken);
+        setEvaluationDashboard(authedEval);
+        setEvaluationForbidden(false);
+      } catch (evalErr) {
+        if (evalErr instanceof ApiRequestError && evalErr.status === 403) {
+          setEvaluationForbidden(true);
+          setEvaluationDashboard(null);
+        }
+      }
       setCases(caseList);
       setScenarios(scenarioList);
       setRulesetSummary(ruleset);
@@ -1061,6 +1077,44 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const executeEvaluationRun = async (payload?: {
+    run_label?: string;
+    suites?: string[];
+  }): Promise<EvaluationRunRecord | null> => {
+    if (!authToken) return null;
+    setCaseLoading(true);
+    setCaseError(null);
+    try {
+      const created = await regreadyApi.executeEvaluationRun(authToken, payload || {});
+      const refreshed = await regreadyApi.getEvaluationRuns(authToken);
+      setEvaluationDashboard(refreshed);
+      return created;
+    } catch (err) {
+      handleApiFailure(err);
+      return null;
+    } finally {
+      setCaseLoading(false);
+    }
+  };
+
+  const downloadEvaluationReport = async (
+    runId: string,
+    format: "json" | "csv",
+  ): Promise<void> => {
+    if (!authToken) return;
+    try {
+      const blob = await regreadyApi.exportEvaluationRunBlob(authToken, runId, format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `regready-eval-${runId}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      handleApiFailure(err);
+    }
+  };
+
   return (
     <AppStateContext.Provider
       value={{
@@ -1071,6 +1125,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         providerStatus,
         manifest,
         evaluationDashboard,
+        evaluationForbidden,
+        executeEvaluationRun,
+        downloadEvaluationReport,
         backendReachable,
         backendError,
         refreshBackendState,

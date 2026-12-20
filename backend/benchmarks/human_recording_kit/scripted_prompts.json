@@ -1,0 +1,1190 @@
+{
+  "kit_version": "1.0.0",
+  "target_speakers": "10-12",
+  "target_clips": 60,
+  "total_prompts": 66,
+  "prompts": [
+    {
+      "utterance_id": "VB-EN-01",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Our annual turnover is forty two lakh rupees and we have eight employees.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-02",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "We run a manufacturing unit with annual turnover of seventy five lakh rupees.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "7500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-03",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Our turnover is one crore rupees and we employ fifteen workers.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "10000000.00",
+        "employee_count": 15
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-04",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "We do not use any hazardous chemical solvents in production.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-05",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "No, our unit is not in a prohibited heritage zone and premises are owned.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "in_prohibited_heritage_zone": false,
+        "premises_ownership_type": "owned"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-06",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "correction"
+      ],
+      "noisy": false,
+      "reference_transcript": "Sorry, correct my turnover to thirty eight lakh rupees instead.",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "annual_turnover_inr": "3800000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-07",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "numbers",
+        "ambiguous"
+      ],
+      "noisy": false,
+      "reference_transcript": "Our turnover is around forty lakh rupees maybe.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {},
+      "expected_ambiguous": true,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-08",
+      "split": "dev",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "noisy",
+        "numbers"
+      ],
+      "noisy": true,
+      "reference_transcript": "Our service business operates on leased industrial premises with twelve employees.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "service",
+        "premises_ownership_type": "leased_industrial",
+        "employee_count": 12
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-09",
+      "split": "held_out",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Total annual turnover is fifty lakh rupees and ten employees work here.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "5000000.00",
+        "employee_count": 10
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-EN-10",
+      "split": "held_out",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "noisy",
+        "negation"
+      ],
+      "noisy": true,
+      "reference_transcript": "We operate a trading business at home and do not use automated machinery.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "trading",
+        "premises_ownership_type": "home_based",
+        "uses_automated_machinery": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-01",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारा सालाना टर्नओवर बयालीस लाख रुपये है और आठ कर्मचारी काम करते हैं।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-02",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारी मैन्युफैक्चरिंग इकाई का टर्नओवर पचहत्तर लाख रुपये है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "7500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-03",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारा वार्षिक कारोबार एक करोड़ रुपये है और पंद्रह कर्मचारी हैं।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "10000000.00",
+        "employee_count": 15
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-04",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "नहीं, हम किसी भी खतरनाक केमिकल सॉल्वेंट का उपयोग नहीं करते हैं।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-05",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारी दुकान प्रतिबंधित विरासत क्षेत्र में नहीं है और परिसर स्वयं का है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "in_prohibited_heritage_zone": false,
+        "premises_ownership_type": "owned"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-06",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "correction"
+      ],
+      "noisy": false,
+      "reference_transcript": "माफ़ कीजिए, कर्मचारी संख्या सुधार कर नौ कर दीजिए।",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "employee_count": 9
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-07",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "ambiguous",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारा टर्नओवर लगभग चालीस लाख रुपये के आसपास है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {},
+      "expected_ambiguous": true,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-08",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "noisy"
+      ],
+      "noisy": true,
+      "reference_transcript": "हमारा ट्रेडिंग व्यवसाय किराए के औद्योगिक परिसर में चलता है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "trading",
+        "premises_ownership_type": "leased_industrial"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-09",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi"
+      ],
+      "noisy": false,
+      "reference_transcript": "हम हाइब्रिड आर्टिसनल डिजिटल इकाई चलाते हैं और स्वचालित मशीनें उपयोग करते हैं।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "uses_automated_machinery": true
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-10",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारे कारखाने में बारह कामगार हैं और सालाना बिक्री साठ लाख रुपये है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "employee_count": 12,
+        "annual_turnover_inr": "6000000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-11",
+      "split": "held_out",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारी सर्विस कंपनी का टर्नओवर पचास लाख रुपये और दस कर्मचारी हैं।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "5000000.00",
+        "employee_count": 10
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HI-12",
+      "split": "held_out",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "noisy",
+        "negation"
+      ],
+      "noisy": true,
+      "reference_transcript": "नहीं, यह घर आधारित इकाई है और केमिकल सॉल्वेंट नहीं हैं।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "premises_ownership_type": "home_based",
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-01",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ವಾರ್ಷಿಕ ವಹಿವಾಟು ನಲವತ್ತೆರಡು ಲಕ್ಷ ರೂಪಾಯಿ ಮತ್ತು ಎಂಟು ಉದ್ಯೋಗಿಗಳು ಇದ್ದಾರೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-02",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ಉತ್ಪಾದನಾ ಘಟಕದ ವಾರ್ಷಿಕ ವಹಿವಾಟು ಎಪ್ಪತ್ತೈದು ಲಕ್ಷ ರೂಪಾಯಿ ಆಗಿದೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "7500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-03",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ವ್ಯವಹಾರದ ವಹಿವಾಟು ಒಂದು ಕೋಟಿ ರೂಪಾಯಿ ಮತ್ತು ಹದಿನೈದು ಜನರು ಕೆಲಸ ಮಾಡುತ್ತಾರೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "10000000.00",
+        "employee_count": 15
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-04",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "ಇಲ್ಲ, ನಾವು ಯಾವುದೇ ಅಪಾಯಕಾರಿ ರಾಸಾಯನಿಕ ದ್ರಾವಕಗಳನ್ನು ಬಳಸುವುದಿಲ್ಲ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-05",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ಘಟಕ ನಿಷೇಧಿತ ಪರಂಪರೆ ವಲಯದಲ್ಲಿಲ್ಲ ಮತ್ತು ಸ್ವಂತ ಸ್ಥಳದಲ್ಲಿದೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "in_prohibited_heritage_zone": false,
+        "premises_ownership_type": "owned"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-06",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "correction"
+      ],
+      "noisy": false,
+      "reference_transcript": "ಕ್ಷಮಿಸಿ, ಉದ್ಯೋಗಿಗಳ ಸಂಖ್ಯೆಯನ್ನು ಒಂಬತ್ತು ಎಂದು ತಿದ್ದುಪಡಿ ಮಾಡಿ.",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "employee_count": 9
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-07",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "ambiguous",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ವಾರ್ಷಿಕ ವಹಿವಾಟು ಸುಮಾರು ನಲವತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ ಇರಬಹುದು.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {},
+      "expected_ambiguous": true,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-08",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "noisy"
+      ],
+      "noisy": true,
+      "reference_transcript": "ನಮ್ಮ ವ್ಯಾಪಾರ ಘಟಕವು ಬಾಡಿಗೆ ಕೈಗಾರಿಕಾ ಸ್ಥಳದಲ್ಲಿ ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತದೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "trading",
+        "premises_ownership_type": "leased_industrial"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-09",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಾವು ಹೈಬ್ರಿಡ್ ಕುಶಲಕರ್ಮಿ ಡಿಜಿಟಲ್ ಘಟಕದಲ್ಲಿ ಸ್ವಯಂಚಾಲಿತ ಯಂತ್ರಗಳನ್ನು ಬಳಸುತ್ತೇವೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "uses_automated_machinery": true
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-10",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ಸೇವಾ ಘಟಕದಲ್ಲಿ ಹನ್ನೆರಡು ಸಿಬ್ಬಂದಿ ಮತ್ತು ಅರವತ್ತು ಲಕ್ಷ ವಹಿವಾಟು ಇದೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "service",
+        "employee_count": 12,
+        "annual_turnover_inr": "6000000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-11",
+      "split": "held_out",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ವಾರ್ಷಿಕ ವಹಿವಾಟು ಐವತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ ಮತ್ತು ಹತ್ತು ಉದ್ಯೋಗಿಗಳು ಇದ್ದಾರೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "5000000.00",
+        "employee_count": 10
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KN-12",
+      "split": "held_out",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "noisy",
+        "negation"
+      ],
+      "noisy": true,
+      "reference_transcript": "ಇಲ್ಲ, ಇದು ಮನೆ ಆಧಾರಿತ ಘಟಕವಾಗಿದೆ ಮತ್ತು ರಾಸಾಯನಿಕ ದ್ರಾವಕಗಳು ಇಲ್ಲ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "premises_ownership_type": "home_based",
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-01",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Hamara manufacturing unit ka annual turnover 42 lakh hai aur 8 workers hain.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-02",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Turnover ab 75 lakh ho gaya hai aur leased industrial premises hai.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "7500000.00",
+        "premises_ownership_type": "leased_industrial"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-03",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Mera trading business 1 crore turnover karta hai with 15 employees.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "10000000.00",
+        "employee_count": 15
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-04",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "Nahi bhai, hum hazardous solvents use nahi karte.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-05",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "Unit heritage zone mein nahi hai aur owned premises hai.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "in_prohibited_heritage_zone": false,
+        "premises_ownership_type": "owned"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-06",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "correction"
+      ],
+      "noisy": false,
+      "reference_transcript": "Sorry turnover 42 lakh nahi, 55 lakh update kar dijiye.",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "annual_turnover_inr": "5500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-07",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "ambiguous",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Turnover lagbhag 40 ya 50 lakh ke beech hoga.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {},
+      "expected_ambiguous": true,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-08",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "noisy"
+      ],
+      "noisy": true,
+      "reference_transcript": "Hum service business chalate hain with 12 staff at home based office.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "service",
+        "employee_count": 12,
+        "premises_ownership_type": "home_based"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-09",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Employee count 10 hai aur turnover 35 lakh INR hai.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "employee_count": 10,
+        "annual_turnover_inr": "3500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-10",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english"
+      ],
+      "noisy": false,
+      "reference_transcript": "Humara unit hybrid artisanal digital hai aur automated machinery use hoti hai.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "uses_automated_machinery": true
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-11",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "noisy",
+        "numbers"
+      ],
+      "noisy": true,
+      "reference_transcript": "Factory mein 18 workers hain aur annual turnover 85 lakh rupees hai.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "employee_count": 18,
+        "annual_turnover_inr": "8500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-12",
+      "split": "held_out",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Turnover 52 lakh rupees hai aur hum hazardous solvents use karte hain.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "5200000.00",
+        "uses_hazardous_solvents": true
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-HING-13",
+      "split": "held_out",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "correction",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "Galat likha gaya, 18 nahi sirf 9 employees hain.",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "employee_count": 9
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-01",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Namma manufacturing unit turnover 42 lakh ide mattu 8 employees iddare.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-02",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Turnover 75 lakh aagide mattu leased industrial shed ide.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "7500000.00",
+        "premises_ownership_type": "leased_industrial"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-03",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Namma trading unit 1 crore turnover maadutte with 15 workers.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "10000000.00",
+        "employee_count": 15
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-04",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "Illa, naavu hazardous chemical solvents use maadolla.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "uses_hazardous_solvents": false
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-05",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "Unit prohibited heritage zone alli illa, own premises ide.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "in_prohibited_heritage_zone": false,
+        "premises_ownership_type": "owned"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-06",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "correction"
+      ],
+      "noisy": false,
+      "reference_transcript": "Sorry turnover 42 lakh alla, 65 lakh maadi.",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "annual_turnover_inr": "6500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-07",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "ambiguous",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Turnover sumaru 40 to 50 lakh irabahudu.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {},
+      "expected_ambiguous": true,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-08",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "noisy"
+      ],
+      "noisy": true,
+      "reference_transcript": "Namma service office home based ide mattu 12 staff iddare.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "service",
+        "premises_ownership_type": "home_based",
+        "employee_count": 12
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-09",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Namma unit alli 10 employees iddare mattu turnover 48 lakh ide.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "employee_count": 10,
+        "annual_turnover_inr": "4800000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-10",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english"
+      ],
+      "noisy": false,
+      "reference_transcript": "Namma unit hybrid artisanal digital mattu automated machinery use maadutte.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "uses_automated_machinery": true
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-11",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "noisy",
+        "numbers"
+      ],
+      "noisy": true,
+      "reference_transcript": "Factory alli 14 workers iddare mattu turnover 90 lakh rupees ide.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "employee_count": 14,
+        "annual_turnover_inr": "9000000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-12",
+      "split": "held_out",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "numbers"
+      ],
+      "noisy": false,
+      "reference_transcript": "Annual turnover 51 lakh rupees ide mattu hazardous solvents use maadteevi.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "5100000.00",
+        "uses_hazardous_solvents": true
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-KANG-13",
+      "split": "held_out",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "correction",
+        "negation"
+      ],
+      "noisy": false,
+      "reference_transcript": "Wrong entry aagide, 18 alla only 9 employees iddare.",
+      "expected_intent": "correct_fact",
+      "expected_facts": {
+        "employee_count": 9
+      },
+      "expected_ambiguous": false,
+      "notes": ""
+    },
+    {
+      "utterance_id": "VB-DATE-01",
+      "split": "held_out",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "dates"
+      ],
+      "noisy": false,
+      "reference_transcript": "Our manufacturing unit started operations on 15 August 2023 with twelve employees.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "manufacturing",
+        "operations_start_date": "2023-08-15",
+        "employee_count": 12
+      },
+      "expected_ambiguous": false,
+      "notes": "Spoken English date extraction"
+    },
+    {
+      "utterance_id": "VB-DATE-02",
+      "split": "held_out",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi",
+        "dates"
+      ],
+      "noisy": false,
+      "reference_transcript": "हमारी इकाई ने 1 अप्रैल 2024 से काम शुरू किया और सालाना टर्नओवर 45 लाख रुपये है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "operations_start_date": "2024-04-01",
+        "annual_turnover_inr": "4500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": "Spoken Hindi date + lakhs"
+    },
+    {
+      "utterance_id": "VB-DATE-03",
+      "split": "held_out",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada",
+        "dates"
+      ],
+      "noisy": false,
+      "reference_transcript": "ನಮ್ಮ ಘಟಕವು 10 ಜನವರಿ 2025 ರಂದು ಪ್ರಾರಂಭವಾಯಿತು ಮತ್ತು ಒಂಬತ್ತು ನೌಕರರು ಇದ್ದಾರೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "operations_start_date": "2025-01-10",
+        "employee_count": 9
+      },
+      "expected_ambiguous": false,
+      "notes": "Spoken Kannada date + headcount"
+    },
+    {
+      "utterance_id": "VB-DATE-04",
+      "split": "dev",
+      "language_code": "hi-IN",
+      "categories": [
+        "hindi_english",
+        "dates",
+        "correction"
+      ],
+      "noisy": false,
+      "reference_transcript": "Unit 12 March 2023 को नहीं बल्कि 18 June 2024 को शुरू हुई थी, turnover 35 lakh है।",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "operations_start_date": "2024-06-18",
+        "annual_turnover_inr": "3500000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": "Code-mixed Hinglish corrected date"
+    },
+    {
+      "utterance_id": "VB-DATE-05",
+      "split": "dev",
+      "language_code": "kn-IN",
+      "categories": [
+        "kannada_english",
+        "dates",
+        "noisy"
+      ],
+      "noisy": true,
+      "reference_transcript": "ನಮ್ಮ trading business 05 November 2022 ರಂದು start ಆಯಿತು, turnover 60 lakh ಇದೆ.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "enterprise_sector": "trading",
+        "operations_start_date": "2022-11-05",
+        "annual_turnover_inr": "6000000.00"
+      },
+      "expected_ambiguous": false,
+      "notes": "Kanglish noisy date + turnover"
+    },
+    {
+      "utterance_id": "VB-DATE-06",
+      "split": "held_out",
+      "language_code": "en-IN",
+      "categories": [
+        "english",
+        "dates",
+        "ambiguous"
+      ],
+      "noisy": false,
+      "reference_transcript": "We began operations sometime in mid 2023, maybe around forty lakh turnover.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {},
+      "expected_ambiguous": true,
+      "notes": "Ambiguous approximate date and turnover"
+    }
+  ]
+}

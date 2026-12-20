@@ -1,0 +1,1703 @@
+{
+  "dataset_id": "SYNTHETIC-MSME-REG-2026-REGULATORY-55",
+  "dataset_version": "1.0.0-synthetic",
+  "disclaimer": "Synthetic independently authored fixtures only. Not official Indian regulations.",
+  "scenario_count": 55,
+  "scenarios": [
+    {
+      "scenario_code": "REG-01",
+      "category": "complete_micro",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "2400000.00",
+        "employee_count": 5,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Complete trading micro unit owned premises"
+    },
+    {
+      "scenario_code": "REG-02",
+      "category": "complete_micro",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4800000.00",
+        "employee_count": 9,
+        "premises_ownership_type": "home_based",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Complete manufacturing micro home-based unit"
+    },
+    {
+      "scenario_code": "REG-03",
+      "category": "complete_standard",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "8500000.00",
+        "employee_count": 16,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Complete standard manufacturing owned"
+    },
+    {
+      "scenario_code": "REG-04",
+      "category": "complete_service",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "3200000.00",
+        "employee_count": 6,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Complete Kannada service micro unit"
+    },
+    {
+      "scenario_code": "REG-05",
+      "category": "complete_high_impact",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "65000000.00",
+        "employee_count": 42,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_audit_attestation",
+        "synthetic_safety_plan"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Complete high-impact unit (RULE-SYN-LEASED-PREMISES depends on STANDARD)"
+    },
+    {
+      "scenario_code": "REG-06",
+      "category": "incomplete_info",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "3500000.00"
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "missing_information",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Missing zone, premises, employee_count -> zone prerequisite & pathways unresolved"
+    },
+    {
+      "scenario_code": "REG-07",
+      "category": "incomplete_info",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "trading"
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "missing_information",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Only sector known"
+    },
+    {
+      "scenario_code": "REG-08",
+      "category": "incomplete_info",
+      "language": "kn-IN",
+      "facts": {},
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "missing_information",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Zero facts entered"
+    },
+    {
+      "scenario_code": "REG-09",
+      "category": "boundary_below",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "4999999.99",
+        "employee_count": 10,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "1 paise below 50L and exactly 10 emp -> micro exempt"
+    },
+    {
+      "scenario_code": "REG-10",
+      "category": "boundary_exact",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "5000000.00",
+        "employee_count": 10,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Inclusive exact 50,00,000.00 & 10 emp -> micro exempt"
+    },
+    {
+      "scenario_code": "REG-11",
+      "category": "boundary_above_turnover",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "5000000.01",
+        "employee_count": 10,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "1 paise above 50L flips micro -> standard"
+    },
+    {
+      "scenario_code": "REG-12",
+      "category": "boundary_above_employees",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "3000000.00",
+        "employee_count": 11,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "11 employees despite 30L turnover flips micro -> standard"
+    },
+    {
+      "scenario_code": "REG-13",
+      "category": "boundary_emp_20",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4000000.00",
+        "employee_count": 20,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "20 emp (>10) -> standard"
+    },
+    {
+      "scenario_code": "REG-14",
+      "category": "boundary_high_impact_exact",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "50000000.00",
+        "employee_count": 25,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Exact 5Cr stays standard (high-impact is > 5Cr)"
+    },
+    {
+      "scenario_code": "REG-15",
+      "category": "boundary_high_impact_above",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "50000000.01",
+        "employee_count": 25,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_audit_attestation"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "5Cr + 1 paise flips to high-impact permit"
+    },
+    {
+      "scenario_code": "REG-16",
+      "category": "boundary_service_standard",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "20000000.00",
+        "employee_count": 18,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Service 2Cr enters standard registration"
+    },
+    {
+      "scenario_code": "REG-17",
+      "category": "boundary_service_high",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "51000000.00",
+        "employee_count": 18,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_audit_attestation"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Service >5Cr enters high-impact permit"
+    },
+    {
+      "scenario_code": "REG-18",
+      "category": "boundary_zero_turnover",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "0.00",
+        "employee_count": 1,
+        "premises_ownership_type": "home_based",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Zero turnover valid integer minor units"
+    },
+    {
+      "scenario_code": "REG-19",
+      "category": "explicit_negative",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4500000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Explicit False on solvents & heritage keeps exempt"
+    },
+    {
+      "scenario_code": "REG-20",
+      "category": "explicit_negative_solvents_true",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4500000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_safety_plan"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Solvent safety plan satisfied"
+    },
+    {
+      "scenario_code": "REG-21",
+      "category": "explicit_null_turnover",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [
+        "annual_turnover_inr"
+      ],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "needs_clarification",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Explicit null turnover distinct from zero"
+    },
+    {
+      "scenario_code": "REG-22",
+      "category": "explicit_null_employees",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "3000000.00",
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [
+        "employee_count"
+      ],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "needs_clarification",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Explicit null employee_count"
+    },
+    {
+      "scenario_code": "REG-23",
+      "category": "explicit_null_premises",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "6000000.00",
+        "employee_count": 12,
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [
+        "premises_ownership_type"
+      ],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Null premises keeps RULE-SYN-ZONE-PREREQ unresolved"
+    },
+    {
+      "scenario_code": "REG-24",
+      "category": "service_leased_requires_noc",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "7500000.00",
+        "employee_count": 12,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_lease_noc"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Standard leased premises requires lease NOC"
+    },
+    {
+      "scenario_code": "REG-25",
+      "category": "conflicting_facts",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false,
+        "employee_count": 9
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {
+        "annual_turnover_inr": [
+          "4200000.00",
+          "7500000.00"
+        ]
+      },
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Turnover conflict spans 50L boundary"
+    },
+    {
+      "scenario_code": "REG-26",
+      "category": "conflicting_employees",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "3000000.00",
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {
+        "employee_count": [
+          8,
+          16
+        ]
+      },
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Employee count conflict spans 10 boundary"
+    },
+    {
+      "scenario_code": "REG-27",
+      "category": "conflicting_doc_submission",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "9000000.00",
+        "employee_count": 14,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [
+        "synthetic_lease_noc"
+      ],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "conflicting_evidence",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Submitted lease NOC is marked conflicting"
+    },
+    {
+      "scenario_code": "REG-28",
+      "category": "unconfirmed_candidate_block",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {
+        "annual_turnover_inr": "4000000.00",
+        "employee_count": 8
+      },
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "needs_clarification",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Unconfirmed LLM candidates require explicit confirmation & must not grant pathway"
+    },
+    {
+      "scenario_code": "REG-29",
+      "category": "unconfirmed_override_attempt",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4000000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {
+        "annual_turnover_inr": "9000000.00"
+      },
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Pending voice candidate not yet merged into BusinessContext must not alter confirmed 40L"
+    },
+    {
+      "scenario_code": "REG-30",
+      "category": "ambiguous_hybrid_unit",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "annual_turnover_inr": "3800000.00",
+        "employee_count": 7,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false,
+        "uses_automated_machinery": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "human_clarification_required",
+        "missing_evidence_types": [],
+        "escalation_required": true
+      },
+      "notes": "Hybrid artisanal-digital triggers AuthorityBridge"
+    },
+    {
+      "scenario_code": "REG-31",
+      "category": "ambiguous_hybrid_no_automation",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "annual_turnover_inr": "3800000.00",
+        "employee_count": 7,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false,
+        "uses_automated_machinery": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Hybrid without automated machinery skips ambiguous clause cleanly"
+    },
+    {
+      "scenario_code": "REG-32",
+      "category": "conflicting_solvents_bool",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "3500000.00",
+        "employee_count": 7,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {
+        "uses_hazardous_solvents": [
+          false,
+          true
+        ]
+      },
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "conflicting_evidence",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Conflicting hazardous solvent flag"
+    },
+    {
+      "scenario_code": "REG-33",
+      "category": "missing_docs",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_identity_declaration"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Missing core identity proof"
+    },
+    {
+      "scenario_code": "REG-34",
+      "category": "missing_docs",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "8500000.00",
+        "employee_count": 15,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_lease_noc",
+          "synthetic_safety_plan",
+          "synthetic_turnover_ledger"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Standard manufacturing leased + solvents missing 3 docs"
+    },
+    {
+      "scenario_code": "REG-35",
+      "category": "missing_docs",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "6500000.00",
+        "employee_count": 12,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_lease_noc"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Missing lease NOC only"
+    },
+    {
+      "scenario_code": "REG-36",
+      "category": "missing_docs",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "75000000.00",
+        "employee_count": 50,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_audit_attestation"
+        ],
+        "escalation_required": false
+      },
+      "notes": "High-impact missing audit attestation"
+    },
+    {
+      "scenario_code": "REG-37",
+      "category": "missing_docs",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "1500000.00",
+        "employee_count": 4,
+        "premises_ownership_type": "home_based",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_identity_declaration"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Micro service missing identity"
+    },
+    {
+      "scenario_code": "REG-38",
+      "category": "missing_docs",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "2200000.00",
+        "employee_count": 5,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_safety_plan"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Micro manufacturing using solvents missing safety plan"
+    },
+    {
+      "scenario_code": "REG-39",
+      "category": "unmet_condition",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "residential_heritage_zone",
+        "in_prohibited_heritage_zone": true,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Prohibited heritage zone true fails prerequisite"
+    },
+    {
+      "scenario_code": "REG-40",
+      "category": "unmet_condition",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "1800000.00",
+        "employee_count": 3,
+        "premises_ownership_type": "residential_heritage_zone",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Premises in residential_heritage_zone violates NEQ prerequisite"
+    },
+    {
+      "scenario_code": "REG-41",
+      "category": "unmet_condition",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "90000000.00",
+        "employee_count": 60,
+        "premises_ownership_type": "residential_heritage_zone",
+        "in_prohibited_heritage_zone": true,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_audit_attestation"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "All docs present but heritage zone blocker fails prerequisite"
+    },
+    {
+      "scenario_code": "REG-42",
+      "category": "unmet_plus_missing",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "8000000.00",
+        "employee_count": 15,
+        "premises_ownership_type": "residential_heritage_zone",
+        "in_prohibited_heritage_zone": true,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Unmet disqualifier blocks dependent rules & readiness"
+    },
+    {
+      "scenario_code": "REG-43",
+      "category": "fact_correction",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "7200000.00",
+        "employee_count": 9,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 9,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Corrected turnover 42L -> 72L transitions micro -> standard"
+    },
+    {
+      "scenario_code": "REG-44",
+      "category": "fact_correction_downward",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "4100000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "6800000.00",
+        "employee_count": 8,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Corrected downward 68L -> 41L removes turnover ledger requirement"
+    },
+    {
+      "scenario_code": "REG-45",
+      "category": "multi_change",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "55000000.00",
+        "employee_count": 30,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_audit_attestation",
+        "synthetic_safety_plan"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "2000000.00",
+        "employee_count": 5,
+        "premises_ownership_type": "home_based",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Simultaneous sector+turnover+emp+premises+solvent change"
+    },
+    {
+      "scenario_code": "REG-46",
+      "category": "heritage_clearance_corrected",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "3600000.00",
+        "employee_count": 6,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "3600000.00",
+        "employee_count": 6,
+        "premises_ownership_type": "residential_heritage_zone",
+        "in_prohibited_heritage_zone": true,
+        "uses_hazardous_solvents": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Relocated outside heritage zone resolves disqualifier"
+    },
+    {
+      "scenario_code": "REG-47",
+      "category": "sector_to_hybrid_escalation",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "annual_turnover_inr": "3500000.00",
+        "employee_count": 7,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false,
+        "uses_automated_machinery": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "3500000.00",
+        "employee_count": 7,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false,
+        "uses_automated_machinery": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "human_clarification_required",
+        "missing_evidence_types": [],
+        "escalation_required": true
+      },
+      "notes": "Correction switches clean micro into AuthorityBridge escalation"
+    },
+    {
+      "scenario_code": "REG-48",
+      "category": "multi_change_missing",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "8200000.00",
+        "employee_count": 22,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "3000000.00",
+        "employee_count": 5,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_lease_noc",
+          "synthetic_safety_plan",
+          "synthetic_turnover_ledger"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Multi-change creates 3 newly missing docs"
+    },
+    {
+      "scenario_code": "REG-49",
+      "category": "employee_correction_cross",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "2800000.00",
+        "employee_count": 12,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_lease_noc"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "2800000.00",
+        "employee_count": 9,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "9->12 emp crosses micro threshold"
+    },
+    {
+      "scenario_code": "REG-50",
+      "category": "stale_source_version",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "2500000.00",
+        "employee_count": 4,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": true,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "SourceVault activation flags prior readiness pack invalidated cleanly"
+    },
+    {
+      "scenario_code": "REG-51",
+      "category": "stale_source_standard",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "9500000.00",
+        "employee_count": 18,
+        "premises_ownership_type": "owned",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": true,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Stale pack invalidation when underlying source changes"
+    },
+    {
+      "scenario_code": "REG-52",
+      "category": "mixed_lang_hinglish",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "manufacturing",
+        "annual_turnover_inr": "4750000.00",
+        "employee_count": 10,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_safety_plan"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Hinglish manufacturing micro leased (lease NOC applies only under standard)"
+    },
+    {
+      "scenario_code": "REG-53",
+      "category": "mixed_lang_kanglish",
+      "language": "kn-IN",
+      "facts": {
+        "enterprise_sector": "service",
+        "annual_turnover_inr": "19500000.00",
+        "employee_count": 14,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "missing_documents",
+        "missing_evidence_types": [
+          "synthetic_lease_noc"
+        ],
+        "escalation_required": false
+      },
+      "notes": "Kanglish standard service leased missing lease NOC"
+    },
+    {
+      "scenario_code": "REG-54",
+      "category": "escalation_unmet_plus_hybrid",
+      "language": "en-IN",
+      "facts": {
+        "enterprise_sector": "hybrid_artisanal_digital",
+        "annual_turnover_inr": "6200000.00",
+        "employee_count": 15,
+        "premises_ownership_type": "residential_heritage_zone",
+        "in_prohibited_heritage_zone": true,
+        "uses_hazardous_solvents": false,
+        "uses_automated_machinery": true
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Disqualifying heritage prerequisite blocks hybrid escalation branch"
+    },
+    {
+      "scenario_code": "REG-55",
+      "category": "complete_high_impact_trading",
+      "language": "hi-IN",
+      "facts": {
+        "enterprise_sector": "trading",
+        "annual_turnover_inr": "120000000.00",
+        "employee_count": 80,
+        "premises_ownership_type": "leased_industrial",
+        "in_prohibited_heritage_zone": false,
+        "uses_hazardous_solvents": false
+      },
+      "unconfirmed_facts": {},
+      "conflicting_facts": {},
+      "explicit_nulls": [],
+      "verified_docs": [
+        "synthetic_identity_declaration",
+        "synthetic_turnover_ledger",
+        "synthetic_audit_attestation"
+      ],
+      "conflicting_docs": [],
+      "stale_source_flag": false,
+      "prior_facts": {},
+      "expected": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation",
+        "missing_evidence_types": [],
+        "escalation_required": false
+      },
+      "notes": "Trading high-impact 12Cr without chemical solvents"
+    }
+  ]
+}

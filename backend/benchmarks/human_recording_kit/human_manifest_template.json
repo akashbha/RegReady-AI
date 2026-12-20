@@ -1,0 +1,31 @@
+{
+  "manifest_version": "1.1.0",
+  "dataset_id": "RegReady-Human-Voice-Consent-Cohort-V1",
+  "audio_origin": "human_recorded",
+  "privacy_notice": "Private local manifest only (gitignored). Contains anonymized speaker IDs and consent attestation references; zero real Aadhaar, PAN, GSTIN, or PII.",
+  "target_speakers": "10-12 consenting adults",
+  "target_clips": 60,
+  "utterances": [
+    {
+      "utterance_id": "VB-EN-01",
+      "split": "held_out",
+      "audio_origin": "human_recorded",
+      "speaker_label": "SPK-01",
+      "consent_record_id": "CONSENT-SPK-01-YYYYMMDD",
+      "language_code": "en-IN",
+      "acoustic_condition": "quiet",
+      "noisy": false,
+      "audio_file": "human_audio/SPK-01_VB-EN-01.wav",
+      "reference_transcript": "Our annual turnover is forty two lakh rupees and we have eight employees.",
+      "expected_intent": "provide_facts",
+      "expected_facts": {
+        "annual_turnover_inr": "4200000.00",
+        "employee_count": 8
+      },
+      "expected_ambiguous": false,
+      "categories": ["english", "numbers"],
+      "audio_sha256": "<computed-on-import>",
+      "decoded_duration_seconds": 0.0
+    }
+  ]
+}

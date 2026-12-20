@@ -2190,6 +2190,12 @@ class DeterministicCaseService:
             elif latest_pack:
                 pack_source_ids = {c.source_id for c in latest_pack.cited_sources}
                 cited_sources_verified = all(sid in pack_source_ids for sid in source_ids)
+            if not cited_sources_verified:
+                raise DomainValidationError(
+                    "One or more cited_source_ids are not active, approved, or permitted for "
+                    "this journey and environment.",
+                    code="unsupported_reviewer_resolution",
+                )
         elif (
             require_source_support
             and knowledge_repo is None

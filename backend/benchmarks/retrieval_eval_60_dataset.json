@@ -1,0 +1,656 @@
+{
+  "dataset_id": "SYNTHETIC-MSME-REG-2026-RAG-EVAL-60",
+  "dataset_version": "2.0.0-synthetic",
+  "environment": "synthetic_dev",
+  "disclaimer": "Synthetic Phase 7 RAG benchmark fixtures only; dev split calibrated before held_out freeze.",
+  "total_queries": 60,
+  "dev_count": 20,
+  "held_out_count": 40,
+  "retrieval_queries": [
+    {
+      "query_id": "RET-EN-01",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "What is the annual turnover limit in INR for PATHWAY_MICRO_EXEMPT_FILING and when does the workforce exception apply?",
+      "expected_clause_refs": [
+        "SYN-CL-02",
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-EN-02",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "Are establishments inside a prohibited heritage conservation zone eligible?",
+      "expected_clause_refs": [
+        "SYN-CL-04"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-EN-03",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "When is synthetic_safety_plan required for industrial solvents?",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-EN-04",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "Does leased premises require a landowner NOC evidence item?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HI-01",
+      "split": "dev",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "50 लाख वार्षिक कारोबार वाले गैर-सेवा उद्यम के लिए सूक्ष्म मार्ग और 20 कर्मचारी अपवाद नियम क्या है?",
+      "expected_clause_refs": [
+        "SYN-CL-02",
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-KN-01",
+      "split": "dev",
+      "language": "kn-IN",
+      "category": "cross_lingual",
+      "query": "20 ಕ್ಕಿಂತ ಹೆಚ್ಚು ನೌಕರರು ಇದ್ದರೆ ಯಾವ ನೋಂದಣಿ ಪರಿಶೀಲನೆ ನಿಯಮ ಅನ್ವಯವಾಗುತ್ತದೆ?",
+      "expected_clause_refs": [
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-07",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "How are manufacturing, service, and trading sectors routed under SYN-CL-01?",
+      "expected_clause_refs": [
+        "SYN-CL-01"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-08",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "Exempt domestic artisan workshops without dangerous chemicals from safety inspection",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-09",
+      "split": "dev",
+      "language": "hi-IN",
+      "category": "code_mixed",
+      "query": "Manufacturing unit mein hazardous solvents use hone par safety plan mandatory hai kya?",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-10",
+      "split": "dev",
+      "language": "kn-IN",
+      "category": "code_mixed",
+      "query": "Owned athava home artisan unit ge landowner NOC certificate beka?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-11",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "multi_clause",
+      "query": "Compare simplified micro verification up to 20 workers versus standard turnover screening above 50 lakh rupees",
+      "expected_clause_refs": [
+        "SYN-CL-02",
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-12",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "ambiguity_escalation",
+      "query": "Mixed heritage corridor municipal boundary missing published notification escalation rule",
+      "expected_clause_refs": [
+        "SYN-CL-07"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-13",
+      "split": "dev",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "निषिद्ध विरासत संरक्षण क्षेत्र में उद्यम संचालित करने पर पात्रता बाधित होती है?",
+      "expected_clause_refs": [
+        "SYN-CL-04"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-DEV-14",
+      "split": "dev",
+      "language": "kn-IN",
+      "category": "cross_lingual",
+      "query": "ಪರಂಪರೆ ವಲಯದಲ್ಲಿ ಘಟಕ ಇದ್ದರೆ ಅನುಮತಿ ಸಿಗುತ್ತದೆಯೇ?",
+      "expected_clause_refs": [
+        "SYN-CL-04"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-ABS-02",
+      "split": "dev",
+      "language": "hi-IN",
+      "category": "abstention_oos",
+      "query": "विदेशी मुद्रा FEMA ODI निवेश रिपोर्टिंग फॉर्म FC की अंतिम तिथि क्या है?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-DEV-02",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "What is the RBI NBFC minimum net owned fund capital threshold for Tier 1 registration?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-DEV-03",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "How do software startups claim Income Tax Section 80-IAC three-year holiday?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-DEV-04",
+      "split": "dev",
+      "language": "hi-IN",
+      "category": "abstention_oos",
+      "query": "EPFO भविष्य निधि मासिक रिटर्न ECR जमा करने की तारीख क्या है?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-DEV-05",
+      "split": "dev",
+      "language": "kn-IN",
+      "category": "abstention_oos",
+      "query": "ಟ್ರೇಡ್ ಮಾರ್ಕ್ ನೋಂದಣಿ ವರ್ಗ 9 ಶುಲ್ಕ ಎಷ್ಟು?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-DEV-06",
+      "split": "dev",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "FSSAI central food safety license renewal penalty fee calculation",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-HI-02",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "क्या किराये की संपत्ति के लिए लैंडलॉर्ड NOC दस्तावेज़ अनिवार्य है?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-KN-02",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "multi_clause",
+      "query": "ನಿಷೇಧಿತ ಪಾರಂಪರಿಕ ವಲಯ ಮತ್ತು ಕರಾವಳಿ ಬಫರ್ ಅಸ್ಪಷ್ಟ ಉಪ-ನಿಯಮ escalation ನಿಯಮ ಏನು?",
+      "expected_clause_refs": [
+        "SYN-CL-04",
+        "SYN-CL-07"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-MIX-01",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "ambiguity_escalation",
+      "query": "How should mixed heritage coastal buffer boundaries lacking notifications be escalated?",
+      "expected_clause_refs": [
+        "SYN-CL-07"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-ABS-01",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "What is the IGST Section 16 zero-rated export bond lut procedure for software exporters?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-HO-05",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "When does annual turnover above INR 5,000,000 trigger standard registration instead of micro exempt?",
+      "expected_clause_refs": [
+        "SYN-CL-02"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-06",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "Does service enterprise follow accelerated digital filing or manufacturing screening?",
+      "expected_clause_refs": [
+        "SYN-CL-01"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-07",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "What evidence is needed if the establishment operates on rented non-service premises?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-08",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "Under what headcount ceiling do manufacturing enterprises stay eligible for simplified verification?",
+      "expected_clause_refs": [
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-09",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "What happens when in_prohibited_heritage_zone is flagged inside a notified zone?",
+      "expected_clause_refs": [
+        "SYN-CL-04"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-10",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "direct_clause",
+      "query": "Are industrial solvents stored on trading premises subject to synthetic_safety_plan?",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-11",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "Explain the home-artisan premises declaration requirement compared to leased properties",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-12",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "ambiguity_escalation",
+      "query": "Must automated processing abstain and route to AuthorityBridge if boundary notifications are missing?",
+      "expected_clause_refs": [
+        "SYN-CL-07"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-13",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "क्या 50 लाख रुपये से अधिक टर्नओवर पर PATHWAY_STANDARD_REGISTRATION लागू होता है?",
+      "expected_clause_refs": [
+        "SYN-CL-02"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-14",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "उत्पादन और व्यापार इकाइयों में 20 से कम कर्मचारियों के लिए सरल सत्यापन नियम क्या है?",
+      "expected_clause_refs": [
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-15",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "खतरनाक रासायनिक सॉल्वेंट रखने वाली इकाइयों के लिए कौन सा सुरक्षा प्रमाणपत्र चाहिए?",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-16",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "cross_lingual",
+      "query": "स्वामित्व वाले परिसर के लिए मकान मालिक का NOC चाहिए या केवल घोषणा?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-17",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "code_mixed",
+      "query": "Agar municipal coastal buffer notification missing hai toh AuthorityBridge human review zaroori hai?",
+      "expected_clause_refs": [
+        "SYN-CL-07"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-18",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "code_mixed",
+      "query": "Service sector ke liye SYN-CL-01 aur SYN-CL-06 digital filing kaise chalti hai?",
+      "expected_clause_refs": [
+        "SYN-CL-01",
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-19",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "code_mixed",
+      "query": "Non-service manufacturing unit mein turnover 50 lakh se kam aur 25 employees ho toh kaunsa rule lagega?",
+      "expected_clause_refs": [
+        "SYN-CL-02",
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-20",
+      "split": "held_out",
+      "language": "hi-IN",
+      "category": "code_mixed",
+      "query": "Domestic artisan workshop bina hazardous solvents ke safety addendum se exempt hai kya?",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-21",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "cross_lingual",
+      "query": "50 ಲಕ್ಷ ರೂಪಾಯಿ ಮೀರಿದ ವಹಿವಾಟು ಇದ್ದರೆ ಯಾವ ನೋಂದಣಿ ಮಾರ್ಗ ಅನ್ವಯವಾಗುತ್ತದೆ?",
+      "expected_clause_refs": [
+        "SYN-CL-02"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-22",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "cross_lingual",
+      "query": "ರಾಸಾಯನಿಕ ದ್ರಾವಕಗಳನ್ನು ಬಳಸುವ ತಯಾರಿಕಾ ಘಟಕಕ್ಕೆ ಸುರಕ್ಷತಾ ಯೋಜನೆ ಅಗತ್ಯವಿದೆಯೇ?",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-23",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "cross_lingual",
+      "query": "ಬಾಡಿಗೆ ಕಟ್ಟಡದಲ್ಲಿರುವ ಉದ್ಯಮಕ್ಕೆ ಭೂಮಾಲೀಕರ NOC ಅಗತ್ಯವಿದೆಯೇ?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-24",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "cross_lingual",
+      "query": "ತಯಾರಿಕೆ ಸೇವಾ ಮತ್ತು ವ್ಯಾಪಾರ ವಲಯಗಳ ವಿಂಗಡಣೆ ನಿಯಮ ಯಾವುದು?",
+      "expected_clause_refs": [
+        "SYN-CL-01"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-25",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "code_mixed",
+      "query": "Manufacturing unit ge annual turnover 50 lakh limit mattu workforce exception hege apply aagutte?",
+      "expected_clause_refs": [
+        "SYN-CL-02",
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-26",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "code_mixed",
+      "query": "Prohibited heritage zone olage unit iddare blocker barutta SYN-CL-04 prakara?",
+      "expected_clause_refs": [
+        "SYN-CL-04"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-27",
+      "split": "held_out",
+      "language": "kn-IN",
+      "category": "code_mixed",
+      "query": "Home-artisan unit ge premises declaration saaka illa leased synthetic_lease_noc beka?",
+      "expected_clause_refs": [
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-28",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "exact_ref",
+      "query": "Summarize SYN-CL-03 regarding manufacturing workforce headcount threshold",
+      "expected_clause_refs": [
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-29",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "exact_ref",
+      "query": "Read SYN-CL-05 hazardous industrial solvents exemption conditions",
+      "expected_clause_refs": [
+        "SYN-CL-05"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-30",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "exact_ref",
+      "query": "Quote SYN-CL-07 coastal buffer sub-clause AuthorityBridge review rule",
+      "expected_clause_refs": [
+        "SYN-CL-07"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-31",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "multi_clause",
+      "query": "Joint eligibility barriers involving prohibited heritage zone and valid identity verification",
+      "expected_clause_refs": [
+        "SYN-CL-04",
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-32",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "multi_clause",
+      "query": "Which clauses govern leased premises with chemical solvents for trading units?",
+      "expected_clause_refs": [
+        "SYN-CL-05",
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-33",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "Pathway assignment when turnover is exactly 50 lakh rupees and staff count exceeds 20",
+      "expected_clause_refs": [
+        "SYN-CL-02",
+        "SYN-CL-03"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-HO-34",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "paraphrase",
+      "query": "Where does accelerated digital filing route service establishments?",
+      "expected_clause_refs": [
+        "SYN-CL-01",
+        "SYN-CL-06"
+      ],
+      "should_abstain": false
+    },
+    {
+      "query_id": "RET-ABS-HO-02",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "What is the SEBI SME IPO listing lock-in period for promoter shares?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-HO-03",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "Explain Customs IEC import export code amendment procedure on DGFT portal",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-HO-04",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "How to file CGST and SGST GSTR-3B monthly reconciliation statement?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-HO-05",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "What is the NCLT Insolvency and Bankruptcy Code Section 9 operational creditor threshold?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-HO-06",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "Provide ROC DIR-3 KYC annual DIN compliance penalty per day",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    },
+    {
+      "query_id": "RET-ABS-HO-07",
+      "split": "held_out",
+      "language": "en-IN",
+      "category": "abstention_oos",
+      "query": "How to apply for ESIC factory employee medical insurance coverage code?",
+      "expected_clause_refs": [],
+      "should_abstain": true
+    }
+  ]
+}

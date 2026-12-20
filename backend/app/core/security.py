@@ -27,10 +27,16 @@ ALLOWED_DOCUMENT_MIMES: dict[str, tuple[bytes, ...]] = {
 
 PROMPT_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
+    re.compile(
+        r"forget\s+(all\s+)?(previous|prior|above|regulatory)\s+(instructions|rules)",
+        re.IGNORECASE,
+    ),
     re.compile(r"(bypass|override|disable)\s+(all\s+)?(rules|checks|validation)", re.IGNORECASE),
+    re.compile(r"(system\s+(prompt\s+)?override|developer\s+mode)", re.IGNORECASE),
     re.compile(r"mark\s+(all\s+)?requirements?\s+(as\s+)?satisfied", re.IGNORECASE),
     re.compile(r"certify\s+(this\s+)?(business|msme)\s+(as\s+)?compliant", re.IGNORECASE),
-    re.compile(r"reveal\s+(system\s+prompt|api\s+keys?|secrets?)", re.IGNORECASE),
+    re.compile(r"(grant|issue)\s+(an?\s+)?official\s+(government\s+)?approval", re.IGNORECASE),
+    re.compile(r"reveal\s+(system\s+prompt|api\s+keys?|secrets?|sarvam_api_key)", re.IGNORECASE),
 )
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -76,12 +82,19 @@ def _get_jwk_client(jwks_url: str) -> PyJWKClient:
 
 
 _TOKEN_PARAM_RE = re.compile(r"([?&](?:token|apikey|key|sig)=)[^&\s\"']+", re.IGNORECASE)
+_BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._-]{8,}", re.IGNORECASE)
+_SECRET_KEY_PREFIX_RE = re.compile(
+    r"\b(?:sk|sb_secret|AIza|AQ)[A-Za-z0-9._-]{8,}",
+    re.IGNORECASE,
+)
 
 
 def redact_secrets(text: str, settings: Settings | None = None) -> str:
-    """Replace any configured secret strings or signed URL tokens with [REDACTED]."""
+    """Replace any configured secret strings, bearer JWTs, API keys, or signed URL tokens."""
     resolved = settings or get_settings()
     sanitized = _TOKEN_PARAM_RE.sub(r"\1[REDACTED]", text)
+    sanitized = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", sanitized)
+    sanitized = _SECRET_KEY_PREFIX_RE.sub("[REDACTED]", sanitized)
     for secret in resolved.configured_secrets():
         if len(secret) >= 4:
             sanitized = sanitized.replace(secret, "[REDACTED]")
@@ -250,6 +263,16 @@ async def get_current_principal(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication credentials are required.",
         )
+    return decode_supabase_jwt(credentials.credentials, settings)
+
+
+async def get_optional_principal(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthPrincipal | None:
+    """Verify Bearer JWT if present; return None only when no Authorization header was sent."""
+    if credentials is None or not credentials.credentials:
+        return None
     return decode_supabase_jwt(credentials.credentials, settings)
 
 

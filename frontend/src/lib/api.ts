@@ -67,20 +67,47 @@ export interface SystemManifestResponse {
   source_manifest: SourceManifestEntry[];
 }
 
+export interface EvaluationCaseOutcome {
+  case_result_id?: string | null;
+  scenario_code: string;
+  scenario_category: string;
+  passed: boolean;
+  status: "passed" | "failed" | "skipped" | "pending" | "provider_error";
+  latency_ms: number | null;
+  token_usage: Record<string, unknown>;
+  estimated_cost_usd?: number | null;
+  actual_output: Record<string, unknown>;
+  failure_reason?: string | null;
+}
+
 export interface EvaluationRunRecord {
   run_id: string;
   run_label: string;
   suite_name: string;
+  execution_mode?: string;
+  dataset_version?: string | null;
+  dataset_sha256?: string | null;
+  git_commit_sha?: string | null;
+  provider_config?: Record<string, unknown>;
   total_cases: number;
   passed_cases: number;
   failed_cases: number;
+  skipped_cases?: number;
+  pending_cases?: number;
+  provider_error_cases?: number;
   metrics: Record<string, unknown>;
+  case_results?: EvaluationCaseOutcome[];
   started_at: string;
   completed_at: string | null;
+  triggered_by?: string | null;
 }
 
 export interface EvaluationDashboardResponse {
   metrics_available: boolean;
+  environment?: string;
+  organizer_journey_confirmed?: boolean;
+  human_voice_recordings_count?: number;
+  human_voice_evaluation_status?: string;
   status_note: string;
   runs: EvaluationRunRecord[];
 }
@@ -1124,7 +1151,32 @@ export const regreadyApi = {
     }),
   getLanguages: () => requestJson<LanguageOption[]>("/api/v1/languages"),
   getSystemManifest: () => requestJson<SystemManifestResponse>("/api/v1/system/manifest"),
-  getEvaluationRuns: () => requestJson<EvaluationDashboardResponse>("/api/v1/evaluation/runs"),
+  getEvaluationRuns: (token?: string) =>
+    requestJson<EvaluationDashboardResponse>("/api/v1/evaluation/runs", { token }),
+  getEvaluationRunDetail: (token: string, runId: string) =>
+    requestJson<EvaluationRunRecord>(`/api/v1/evaluation/runs/${runId}`, { token }),
+  executeEvaluationRun: (
+    token: string,
+    payload: { run_label?: string; suites?: string[] } = {},
+  ) =>
+    requestJson<EvaluationRunRecord>("/api/v1/evaluation/runs/execute", {
+      method: "POST",
+      token,
+      body: payload,
+    }),
+  exportEvaluationRunBlob: async (
+    token: string,
+    runId: string,
+    format: "json" | "csv",
+  ): Promise<Blob> => {
+    const res = await fetch(`${API_BASE}/api/v1/evaluation/runs/${runId}/export?format=${format}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new ApiRequestError(res.status, `http_${res.status}`, `Export failed (${res.status})`);
+    }
+    return res.blob();
+  },
 
   listCases: (token: string) => requestJson<CaseSummaryResponse[]>("/api/v1/cases", { token }),
   createCase: (token: string, business_name: string, preferred_language: string) =>

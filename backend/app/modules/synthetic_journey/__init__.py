@@ -137,6 +137,13 @@ def build_synthetic_fact_schemas() -> dict[str, FactSchemaDefinition]:
             data_type=FactDataType.STRING,
             is_decision_critical=False,
         ),
+        "operations_start_date": FactSchemaDefinition(
+            fact_key="operations_start_date",
+            label="Unit operations commencement date (optional)",
+            data_type=FactDataType.DATE,
+            is_decision_critical=False,
+            description="Normalized ISO YYYY-MM-DD commencement date for extraction benchmarks.",
+        ),
     }
 
 

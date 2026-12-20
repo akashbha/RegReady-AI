@@ -1401,6 +1401,12 @@ class RegReadyWorkflowGraph:
                 cp_sum.stale_reason or "Workflow checkpoint is stale; start a new workflow turn.",
                 code="stale_workflow_checkpoint",
             )
+        if cp_sum.workflow_status not in {"awaiting_confirmation", "interrupted"}:
+            raise DomainValidationError(
+                "Workflow checkpoint is not awaiting confirmation/resume; "
+                "start a new workflow turn.",
+                code="checkpoint_not_resumable",
+            )
 
         if aggregate.case_revision != expected_revision:
             raise RevisionConflictError(expected_revision, aggregate.case_revision)

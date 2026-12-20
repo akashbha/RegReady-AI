@@ -26,24 +26,165 @@ _MULTILINGUAL_TERM_CROSSWALK: tuple[tuple[str, str], ...] = (
     ("ಲಕ್ಷ", "lakh"),
     ("ಕೋಟಿ", "crore"),
     ("ಉದ್ಯೋಗಿಗಳು", "employees"),
+    ("ನೌಕರರು", "employees"),
     ("ಪರಂಪರೆ", "heritage zone"),
+    ("ಪಾರಂಪರಿಕ", "heritage zone"),
     ("ರಾಸಾಯನಿಕ", "hazardous solvents"),
+    ("ಅಪಾಯಕಾರಿ", "hazardous solvents"),
     ("ಬಾಡಿಗೆ", "leased premises"),
+    ("ಪಟ್ಟಾ", "leased premises"),
     ("ಸ್ವಂತ", "owned premises"),
+    ("ತಯಾರಿಕೆ", "manufacturing"),
+    ("ತಯಾರಿಕಾ", "manufacturing"),
+    ("ಸೇವಾ", "service"),
+    ("ವ್ಯಾಪಾರ", "trading"),
+    ("ದ್ರಾವಕ", "solvents"),
+    ("ಸುರಕ್ಷತಾ", "safety plan"),
+    ("ಭೂಮಾಲೀಕರ", "landowner noc"),
     ("टर्नओवर", "turnover"),
+    ("कारोबार", "turnover"),
     ("लाख", "lakh"),
     ("करोड़", "crore"),
     ("कर्मचारी", "employees"),
+    ("कर्मचारियों", "employees"),
     ("विरासत", "heritage zone"),
+    ("परंपरा", "heritage zone"),
+    ("निषिद्ध", "prohibited"),
     ("खतरनाक", "hazardous solvents"),
+    ("रासायनिक", "hazardous solvents"),
+    ("सॉल्वेंट", "solvents"),
+    ("सुरक्षा", "safety plan"),
     ("किराए", "leased premises"),
+    ("किराये", "leased premises"),
+    ("मकान", "landowner"),
+    ("स्वामित्व", "owned"),
+    ("पट्टा", "leased premises"),
     ("उत्पादन", "manufacturing"),
+    ("विनिर्माण", "manufacturing"),
+    ("व्यापार", "trading"),
 )
 _DIGIT_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
+# Stopwords and generic statutory scaffolding filtered out before meaningful lexical scoring
+_GENERIC_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "are",
+        "when",
+        "does",
+        "what",
+        "how",
+        "why",
+        "where",
+        "which",
+        "with",
+        "into",
+        "from",
+        "that",
+        "this",
+        "they",
+        "their",
+        "only",
+        "also",
+        "should",
+        "must",
+        "need",
+        "under",
+        "about",
+        "section",
+        "clause",
+        "rule",
+        "rules",
+        "act",
+        "procedure",
+        "policy",
+        "requirement",
+        "requirements",
+        "eligible",
+        "eligibility",
+        "required",
+        "require",
+        "requires",
+        "unit",
+        "units",
+        "synthetic",
+        "filing",
+        "registration",
+        "apply",
+        "applies",
+        "क्या",
+        "है",
+        "हैं",
+        "के",
+        "लिए",
+        "में",
+        "और",
+        "का",
+        "की",
+        "नियम",
+        "प्रक्रिया",
+        "अनिवार्य",
+        "अंतिम",
+        "ತಿಳಿಸಿ",
+        "ಏನು",
+        "ಯಾವ",
+        "ನಿಯಮ",
+        "ಇದ್ದರೆ",
+        "ಅನ್ವಯವಾಗುತ್ತದೆ",
+    }
+)
+
+# Explicit out-of-scope domain markers unrelated to SYNTHETIC-MSME-REG-2026 fixture clauses
+_OUT_OF_SCOPE_MARKERS: frozenset[str] = frozenset(
+    {
+        "igst",
+        "cgst",
+        "sgst",
+        "gst",
+        "fema",
+        "odi",
+        "lut",
+        "rbi",
+        "sebi",
+        "customs",
+        "exporter",
+        "exporters",
+        "export",
+        "trademark",
+        "patent",
+        "copyright",
+        "epfo",
+        "esic",
+        "fssai",
+        "tds",
+        "roc",
+        "din",
+        "llpin",
+        "bankruptcy",
+        "ibc",
+        "nclt",
+        "विदेशी",
+        "मुद्रा",
+        "पेटेंट",
+        "कॉपीराइट",
+        "निधि",
+        "ಪೇಟೆಂಟ್",
+        "ಟ್ರೇಡ್",
+        "ಮಾಲಿನ್ಯ",
+        "spcb",
+        "dgft",
+        "gstr",
+        "gstr-3b",
+        "dir-3",
+        "80-iac",
+    }
+)
+
 
 class RetrievalMode(StrEnum):
-    """Comparable retrieval configurations for Phase 4 ablation evaluation."""
+    """Comparable retrieval configurations for Phase 4/7 ablation evaluation."""
 
     HYBRID = "hybrid"
     KEYWORD_ONLY = "keyword_only"
@@ -60,7 +201,10 @@ class RetrievalQueryFilter(BaseModel):
     required_source_version: str | None = None
     top_k: int = Field(default=5, ge=1, le=20)
     min_vector_similarity: float = 0.62
-    min_keyword_score: float = 0.35
+    min_keyword_score: float = 0.38
+    min_meaningful_coverage: float = 0.18
+    min_hybrid_vector_floor: float = 0.48
+    bypass_abstention_gate: bool = False
 
 
 class RetrievedClauseItem(BaseModel):
@@ -203,16 +347,28 @@ class LocalHybridRetriever:
                 retrieval_latency_ms=round((time.perf_counter_ns() - started_ns) / 1_000_000.0, 3),
             )
 
-        q_tokens = _tokenize_for_fts(norm_q)
-        q_set = set(q_tokens)
-        # Document frequency for simple BM25/IDF lexical weighting
+        raw_q_tokens = _tokenize_for_fts(norm_q)
+        meaningful_q_tokens = [t for t in raw_q_tokens if t not in _GENERIC_STOPWORDS]
+        q_set = set(meaningful_q_tokens) if meaningful_q_tokens else set(raw_q_tokens)
+
+        # Detect out-of-scope statutory regimes absent from the active corpus
+        corpus_all_tokens: set[str] = set()
         df: dict[str, int] = {}
         doc_tokens: dict[str, list[str]] = {}
         for ch, _ in eligible_pairs:
-            toks = _tokenize_for_fts(f"{ch.clause_ref} {ch.section_title} {ch.clause_text}")
+            toks = [
+                t
+                for t in _tokenize_for_fts(f"{ch.clause_ref} {ch.section_title} {ch.clause_text}")
+                if t not in _GENERIC_STOPWORDS
+            ]
             doc_tokens[ch.clause_id] = toks
-            for t in set(toks):
+            tok_set = set(toks)
+            corpus_all_tokens.update(tok_set)
+            for t in tok_set:
                 df[t] = df.get(t, 0) + 1
+
+        raw_lower_tokens = set(_tokenize_for_fts(orig_q))
+        oos_hits = {t for t in raw_lower_tokens if t in _OUT_OF_SCOPE_MARKERS} - corpus_all_tokens
 
         n_docs = len(eligible_pairs)
         avg_dl = sum(len(v) for v in doc_tokens.values()) / max(1, n_docs)
@@ -222,15 +378,20 @@ class LocalHybridRetriever:
             toks = doc_tokens[ch.clause_id]
             dl = max(1, len(toks))
             kw_score = 0.0
+            matched_q = 0
             for q_tok in q_set:
                 tf = sum(1 for t in toks if t == q_tok)
                 if tf > 0:
+                    matched_q += 1
                     doc_freq = df.get(q_tok, 0)
                     idf = math.log(1.0 + (n_docs - doc_freq + 0.5) / (doc_freq + 0.5))
                     norm_len = 0.25 + 0.75 * dl / max(1.0, avg_dl)
                     kw_score += idf * (tf * 2.2) / (tf + 1.2 * norm_len)
-            if q_set and ch.clause_ref.lower() in norm_q.lower():
+            exact_clause_hit = bool(q_set and ch.clause_ref.lower() in norm_q.lower())
+            if exact_clause_hit:
                 kw_score += 2.0
+                matched_q = max(matched_q, len(q_set))
+            coverage = matched_q / max(1, len(q_set))
             # Normalize keyword score softly into [0, 1+) scale for threshold readability
             norm_kw = kw_score / (kw_score + 1.5) if kw_score > 0 else 0.0
 
@@ -241,6 +402,8 @@ class LocalHybridRetriever:
                     "source": src,
                     "kw": norm_kw,
                     "vec": vec_score,
+                    "coverage": coverage,
+                    "exact_clause_hit": exact_clause_hit,
                 }
             )
 
@@ -285,21 +448,47 @@ class LocalHybridRetriever:
         ranked_items.sort(key=lambda x: (-x["fused"], -x["vec"], -x["kw"]))
         top_items = ranked_items[: flt.top_k]
 
-        # Abstain honestly when top candidates lack genuine lexical OR semantic support
+        # Calibrated relevance & answerability abstention gate
         max_kw = max((x["kw"] for x in top_items), default=0.0)
         max_vec = max((x["vec"] for x in top_items), default=0.0)
+        max_cov = max((x["coverage"] for x in top_items), default=0.0)
+        has_exact_clause = any(bool(x["exact_clause_hit"]) for x in top_items)
+        cov_ok = (max_cov >= flt.min_meaningful_coverage) or len(q_set) <= 2 or has_exact_clause
+
         sufficient = False
         if mode == RetrievalMode.KEYWORD_ONLY:
-            sufficient = max_kw >= flt.min_keyword_score
-        elif mode == RetrievalMode.VECTOR_ONLY:
-            sufficient = max_vec >= flt.min_vector_similarity
-        else:
-            sufficient = (max_vec >= flt.min_vector_similarity) or (
-                max_kw >= flt.min_keyword_score and bool(top_items)
+            sufficient = (not oos_hits or has_exact_clause) and (
+                (max_kw >= flt.min_keyword_score and cov_ok) or has_exact_clause
             )
+        elif mode == RetrievalMode.VECTOR_ONLY:
+            sufficient = (not oos_hits or max_vec >= 0.72) and (
+                max_vec >= flt.min_vector_similarity
+            )
+        else:
+            vec_available = query_embedding is not None and any(
+                ch.embedding is not None for ch, _ in eligible_pairs
+            )
+            if oos_hits and not has_exact_clause:
+                sufficient = False
+            elif vec_available:
+                # Joint answerability: high semantic similarity or lexical + vector floor
+                sufficient = (max_vec >= flt.min_vector_similarity) or (
+                    max_kw >= flt.min_keyword_score
+                    and cov_ok
+                    and max_vec >= flt.min_hybrid_vector_floor
+                )
+            else:
+                sufficient = (max_kw >= flt.min_keyword_score and cov_ok) or has_exact_clause
 
         elapsed_ms = round((time.perf_counter_ns() - started_ns) / 1_000_000.0, 3)
-        if not sufficient or not top_items:
+        if not flt.bypass_abstention_gate and (not sufficient or not top_items):
+            reason = (
+                f"Out-of-scope statutory terms detected ({', '.join(sorted(oos_hits))}); "
+                "system abstained rather than extrapolating unsupported requirements."
+                if oos_hits
+                else "No retrieved clause cleared minimum lexical, coverage, or vector similarity "
+                "support; system abstained rather than extrapolating unsupported requirements."
+            )
             return RetrievalResponse(
                 query_original=orig_q,
                 query_normalized=norm_q,
@@ -307,10 +496,7 @@ class LocalHybridRetriever:
                 mode=mode,
                 results=[],
                 abstained=True,
-                abstention_reason=(
-                    "No retrieved clause cleared minimum lexical or vector similarity support; "
-                    "system abstained rather than extrapolating unsupported requirements."
-                ),
+                abstention_reason=reason,
                 filtered_out_count=filtered_out,
                 candidate_pool_size=len(eligible_pairs),
                 retrieval_latency_ms=elapsed_ms,

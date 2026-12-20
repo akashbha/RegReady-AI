@@ -36,6 +36,7 @@ from app.modules.business_context import (
     FactVerificationStatus,
 )
 from app.modules.doc_intel import DocumentExtractionRecord
+from app.modules.evaluation_harness import EvaluationCaseOutcome, EvaluationRunRecord
 from app.modules.evidence_graph import EvidenceGraphSnapshot
 from app.modules.minimum_question import QuestionPlanResult
 from app.modules.path_delta import (
@@ -129,9 +130,7 @@ class PostgresCaseRepository:
             "SELECT id, external_turn_id FROM public.conversation_turns WHERE case_id = %s",
             (case_uuid,),
         )
-        existing_turn_ids = {
-            str(r["id"]) for r in cur.fetchall()
-        }
+        existing_turn_ids = {str(r["id"]) for r in cur.fetchall()}
         for turn in aggregate.conversation_turns:
             turn_uuid = _to_uuid(turn.turn_id)
             if turn_uuid in existing_turn_ids:
@@ -1576,8 +1575,7 @@ class PostgresCaseRepository:
             (case_uuid,),
         )
         eval_history = [
-            EvaluationSnapshot.model_validate(er["outcome_summary_json"])
-            for er in cur.fetchall()
+            EvaluationSnapshot.model_validate(er["outcome_summary_json"]) for er in cur.fetchall()
         ]
         latest_eval = eval_history[-1] if eval_history else None
 
@@ -2436,3 +2434,215 @@ class PostgresCaseRepository:
                 if not row:
                     return None
                 return UserRole(str(row["role"]))
+
+    def save_evaluation_run(
+        self,
+        run: EvaluationRunRecord,
+        *,
+        principal: AuthPrincipal,
+    ) -> EvaluationRunRecord:
+        """Persist an immutable Phase 7 evaluation run and its case outcomes."""
+        actor = _require_principal(principal)
+        if actor.role != UserRole.ADMIN:
+            raise UnauthorizedActionError("Only administrators may record evaluation runs.")
+        run_uuid = _to_uuid(run.run_id)
+        metrics_bundle = {
+            **run.metrics,
+            "execution_mode": run.execution_mode,
+            "dataset_version": run.dataset_version,
+            "dataset_sha256": run.dataset_sha256,
+            "git_commit_sha": run.git_commit_sha,
+            "skipped_cases": run.skipped_cases,
+            "pending_cases": run.pending_cases,
+            "provider_error_cases": run.provider_error_cases,
+        }
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                self._ensure_self_profile(cur, actor)
+                cur.execute(
+                    """
+                    INSERT INTO public.evaluation_runs (
+                        id, run_label, suite_name, provider_config_json,
+                        total_cases, passed_cases, failed_cases, metrics_json,
+                        started_at, completed_at, triggered_by
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        run_uuid,
+                        run.run_label,
+                        run.suite_name,
+                        Jsonb(run.provider_config),
+                        run.total_cases,
+                        run.passed_cases,
+                        run.failed_cases,
+                        Jsonb(metrics_bundle),
+                        run.started_at,
+                        run.completed_at,
+                        _to_uuid(actor.user_id),
+                    ),
+                )
+                for item in run.case_results:
+                    case_res_uuid = _to_uuid(item.case_result_id or str(uuid.uuid4()))
+                    actual_payload = {
+                        "eval_status": item.status,
+                        **item.actual_output,
+                    }
+                    cur.execute(
+                        """
+                        INSERT INTO public.evaluation_case_results (
+                            id, run_id, scenario_code, scenario_category,
+                            passed, latency_ms, token_usage_json,
+                            estimated_cost_usd, actual_output_json, failure_reason
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            case_res_uuid,
+                            run_uuid,
+                            item.scenario_code,
+                            item.scenario_category,
+                            item.passed,
+                            item.latency_ms,
+                            Jsonb(item.token_usage),
+                            item.estimated_cost_usd,
+                            Jsonb(actual_payload),
+                            item.failure_reason,
+                        ),
+                    )
+        return self.get_evaluation_run(run.run_id, principal=actor)
+
+    @staticmethod
+    def _hydrate_eval_run(
+        row: dict[str, Any],
+        case_rows: list[dict[str, Any]],
+    ) -> EvaluationRunRecord:
+        metrics_raw = dict(row.get("metrics_json") or {})
+        outcomes: list[EvaluationCaseOutcome] = []
+        for cr in case_rows:
+            actual_raw = dict(cr.get("actual_output_json") or {})
+            status_val = str(actual_raw.pop("eval_status", "passed" if cr["passed"] else "failed"))
+            outcomes.append(
+                EvaluationCaseOutcome(
+                    case_result_id=str(cr["id"]),
+                    scenario_code=str(cr["scenario_code"]),
+                    scenario_category=str(cr["scenario_category"]),
+                    passed=bool(cr["passed"]),
+                    status=status_val,
+                    latency_ms=cr.get("latency_ms"),
+                    token_usage=dict(cr.get("token_usage_json") or {}),
+                    estimated_cost_usd=(
+                        float(cr["estimated_cost_usd"])
+                        if cr.get("estimated_cost_usd") is not None
+                        else None
+                    ),
+                    actual_output=actual_raw,
+                    failure_reason=cr.get("failure_reason"),
+                )
+            )
+        return EvaluationRunRecord(
+            run_id=str(row["id"]),
+            run_label=str(row["run_label"]),
+            suite_name=str(row["suite_name"]),
+            execution_mode=str(metrics_raw.get("execution_mode", "offline_deterministic")),
+            dataset_version=metrics_raw.get("dataset_version"),
+            dataset_sha256=metrics_raw.get("dataset_sha256"),
+            git_commit_sha=metrics_raw.get("git_commit_sha"),
+            provider_config=dict(row.get("provider_config_json") or {}),
+            total_cases=int(row["total_cases"]),
+            passed_cases=int(row["passed_cases"]),
+            failed_cases=int(row["failed_cases"]),
+            skipped_cases=int(metrics_raw.get("skipped_cases", 0)),
+            pending_cases=int(metrics_raw.get("pending_cases", 0)),
+            provider_error_cases=int(metrics_raw.get("provider_error_cases", 0)),
+            metrics=metrics_raw,
+            case_results=outcomes,
+            started_at=row["started_at"],
+            completed_at=row.get("completed_at"),
+            triggered_by=str(row["triggered_by"]) if row.get("triggered_by") else None,
+        )
+
+    def list_evaluation_runs(
+        self,
+        *,
+        principal: AuthPrincipal,
+        limit: int = 25,
+    ) -> list[EvaluationRunRecord]:
+        """List persisted evaluation runs strictly for authorized reviewer/admin roles."""
+        actor = _require_principal(principal)
+        if actor.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only reviewers and administrators may view evaluation runs."
+            )
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM public.evaluation_runs
+                    ORDER BY started_at DESC
+                    LIMIT %s
+                    """,
+                    (max(1, min(100, int(limit))),),
+                )
+                run_rows = cur.fetchall()
+                results: list[EvaluationRunRecord] = []
+                for rr in run_rows:
+                    cur.execute(
+                        """
+                        SELECT * FROM public.evaluation_case_results
+                        WHERE run_id = %s
+                        ORDER BY created_at ASC, scenario_code ASC
+                        """,
+                        (rr["id"],),
+                    )
+                    case_rows = cur.fetchall()
+                    results.append(self._hydrate_eval_run(rr, case_rows))
+                return results
+
+    def get_evaluation_run(
+        self,
+        run_id: str,
+        *,
+        principal: AuthPrincipal,
+    ) -> EvaluationRunRecord:
+        """Fetch one persisted evaluation run including per-case outcomes."""
+        actor = _require_principal(principal)
+        if actor.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only reviewers and administrators may inspect evaluation runs."
+            )
+        run_uuid = _to_uuid(run_id)
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=actor.user_id,
+                role_claim="authenticated",
+                app_role=actor.role.value,
+            ) as cur:
+                cur.execute(
+                    "SELECT * FROM public.evaluation_runs WHERE id = %s",
+                    (run_uuid,),
+                )
+                rr = cur.fetchone()
+                if not rr:
+                    raise NotFoundDomainError(f"Evaluation run '{run_id}' was not found.")
+                cur.execute(
+                    """
+                    SELECT * FROM public.evaluation_case_results
+                    WHERE run_id = %s
+                    ORDER BY created_at ASC, scenario_code ASC
+                    """,
+                    (run_uuid,),
+                )
+                case_rows = cur.fetchall()
+                return self._hydrate_eval_run(rr, case_rows)

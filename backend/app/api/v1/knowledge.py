@@ -258,12 +258,14 @@ async def resolve_case_document_extraction(
 
 
 @router.get("/evaluation/knowledge-benchmarks")
-async def get_recorded_knowledge_benchmarks(principal: PrincipalDep) -> dict[str, Any]:
-    """Return genuinely recorded Phase 3/4 benchmark JSON files (never fabricated)."""
+async def get_recorded_knowledge_benchmarks(principal: ReviewerOrAdminDep) -> dict[str, Any]:
+    """Return genuinely recorded Phase 3/4/7 benchmark JSON artifacts (Reviewer/Admin only)."""
     _ = principal
     bench_dir = Path(__file__).resolve().parents[3] / "benchmarks"
     retrieval_file = bench_dir / "latest_retrieval_eval_results.json"
     voice_file = bench_dir / "latest_voice_benchmark_results.json"
+    phase7_file = bench_dir / "latest_phase7_evaluation_report.json"
+    human_manifest_file = bench_dir / "human_benchmark_manifest.json"
 
     import json
 
@@ -277,10 +279,26 @@ async def get_recorded_knowledge_benchmarks(principal: PrincipalDep) -> dict[str
         if voice_file.exists()
         else None
     )
+    phase7_data = (
+        json.loads(phase7_file.read_text(encoding="utf-8"))
+        if phase7_file.exists()
+        else None
+    )
+    human_count = 0
+    if human_manifest_file.is_file():
+        h_raw = json.loads(human_manifest_file.read_text(encoding="utf-8"))
+        human_count = sum(
+            1
+            for item in h_raw.get("utterances", [])
+            if item.get("audio_origin") == "human_recorded"
+        )
     return {
-        "metrics_available": bool(retrieval_data or voice_data),
+        "metrics_available": bool(retrieval_data or voice_data or phase7_data),
         "retrieval_benchmark": retrieval_data,
         "voice_benchmark": voice_data,
-        "human_voice_recordings_count": 0,
-        "human_voice_evaluation_status": "pending_consenting_speakers",
+        "phase7_latest_report": phase7_data,
+        "human_voice_recordings_count": human_count,
+        "human_voice_evaluation_status": (
+            "completed" if human_count > 0 else "pending_consenting_speakers"
+        ),
     }

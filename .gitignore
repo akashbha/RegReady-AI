@@ -31,3 +31,6 @@ frontend/blob-report/
 .DS_Store
 Thumbs.db
 backend/benchmarks/tts_audio/
+backend/benchmarks/human_audio/
+backend/benchmarks/human_consent_records/
+backend/benchmarks/human_benchmark_manifest.json

@@ -20,6 +20,7 @@ from app.core.security import AuthPrincipal, UserRole
 from app.modules.authority_bridge import EscalationSummary, EscalationTriggerReason
 from app.modules.business_context import BusinessFactRecord
 from app.modules.doc_intel import DocumentExtractionRecord
+from app.modules.evaluation_harness import EvaluationRunRecord
 from app.modules.evidence_graph import EvidenceGraphSnapshot
 from app.modules.minimum_question import QuestionPlanResult
 from app.modules.path_delta import (
@@ -216,12 +217,40 @@ class CaseRepository(Protocol):
         """List escalations strictly within caller's RBAC/RLS scope."""
         ...
 
+    def save_evaluation_run(
+        self,
+        run: EvaluationRunRecord,
+        *,
+        principal: AuthPrincipal,
+    ) -> EvaluationRunRecord:
+        """Persist an immutable Phase 7 evaluation run and its case outcomes."""
+        ...
+
+    def list_evaluation_runs(
+        self,
+        *,
+        principal: AuthPrincipal,
+        limit: int = 25,
+    ) -> list[EvaluationRunRecord]:
+        """List persisted evaluation runs strictly for authorized reviewer/admin roles."""
+        ...
+
+    def get_evaluation_run(
+        self,
+        run_id: str,
+        *,
+        principal: AuthPrincipal,
+    ) -> EvaluationRunRecord:
+        """Fetch one persisted evaluation run including per-case results."""
+        ...
+
 
 class InMemoryDevCaseRepository:
     """Explicitly labeled development/test in-memory repository (never used in production)."""
 
     def __init__(self) -> None:
         self._cases: dict[str, BusinessCaseAggregate] = {}
+        self._evaluation_runs: dict[str, EvaluationRunRecord] = {}
 
     def create_case(
         self,
@@ -345,6 +374,52 @@ class InMemoryDevCaseRepository:
         items.sort(key=lambda i: i.updated_at, reverse=True)
         return items
 
+    def save_evaluation_run(
+        self,
+        run: EvaluationRunRecord,
+        *,
+        principal: AuthPrincipal,
+    ) -> EvaluationRunRecord:
+        if principal.role != UserRole.ADMIN:
+            raise UnauthorizedActionError("Only administrators may record evaluation runs.")
+        if run.run_id in self._evaluation_runs:
+            raise RevisionConflictError(0, 1)
+        stored = run.model_copy(deep=True)
+        self._evaluation_runs[stored.run_id] = stored
+        return stored.model_copy(deep=True)
+
+    def list_evaluation_runs(
+        self,
+        *,
+        principal: AuthPrincipal,
+        limit: int = 25,
+    ) -> list[EvaluationRunRecord]:
+        if principal.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only reviewers and administrators may view evaluation runs."
+            )
+        runs = sorted(
+            self._evaluation_runs.values(),
+            key=lambda r: r.started_at,
+            reverse=True,
+        )
+        return [r.model_copy(deep=True) for r in runs[: max(1, limit)]]
+
+    def get_evaluation_run(
+        self,
+        run_id: str,
+        *,
+        principal: AuthPrincipal,
+    ) -> EvaluationRunRecord:
+        if principal.role not in {UserRole.REVIEWER, UserRole.ADMIN}:
+            raise UnauthorizedActionError(
+                "Only reviewers and administrators may inspect evaluation runs."
+            )
+        found = self._evaluation_runs.get(run_id)
+        if found is None:
+            raise NotFoundDomainError(f"Evaluation run '{run_id}' was not found.")
+        return found.model_copy(deep=True)
+
 
 _DEV_MEMORY_REPO = InMemoryDevCaseRepository()
 
@@ -381,6 +456,7 @@ def get_case_repository(settings: Settings) -> CaseRepository:
 def reset_dev_memory_repository() -> None:
     """Clear dev in-memory store strictly for test isolation."""
     _DEV_MEMORY_REPO._cases.clear()
+    _DEV_MEMORY_REPO._evaluation_runs.clear()
     from app.orchestration.checkpointer import reset_dev_memory_checkpoints
 
     reset_dev_memory_checkpoints()

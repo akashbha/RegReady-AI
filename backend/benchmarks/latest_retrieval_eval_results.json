@@ -1,26 +1,26 @@
 {
-  "benchmark_timestamp_utc": "2026-12-14T01:10:30.749208+00:00",
+  "benchmark_timestamp_utc": "2026-12-20T08:24:01.741581+00:00",
   "mode": "live_provider",
   "is_synthetic_fixture_eval": true,
   "dataset_id": "SYNTHETIC-MSME-REG-2026-RAG-EVAL-V1",
   "embedding_model": "gemini-embedding-2",
   "embedding_dimension": 1536,
-  "embedding_batch_latency_ms": 3577.51,
+  "embedding_batch_latency_ms": 2926.28,
   "estimated_cost_note": "Gemini free/standard tier calls metered per request; exact rupee invoice not queried.",
   "retrieval_comparison": {
     "keyword_only": {
       "answerable_queries": 9,
       "abstention_queries": 2,
-      "recall_at_1": 1.0,
+      "recall_at_1": 0.8889,
       "recall_at_3": 1.0,
-      "mrr": 1.0,
+      "mrr": 0.9444,
       "citation_validity_rate": 1.0,
       "citation_support_accuracy": 1.0,
       "unsupported_answer_rate": 0.0,
-      "abstention_accuracy": 0.5,
+      "abstention_accuracy": 1.0,
       "cross_env_or_superseded_leak_count": 0,
-      "median_retrieval_latency_ms": 1.599,
-      "p95_retrieval_latency_ms": 1.897,
+      "median_retrieval_latency_ms": 1.523,
+      "p95_retrieval_latency_ms": 1.793,
       "per_query": [
         {
           "query_id": "RET-EN-01",
@@ -43,8 +43,8 @@
           "abstained": false,
           "returned_refs": [
             "SYN-CL-04",
-            "SYN-CL-03",
-            "SYN-CL-07"
+            "SYN-CL-07",
+            "SYN-CL-03"
           ],
           "numeric_tokens_preserved": true
         },
@@ -55,8 +55,7 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-05",
-            "SYN-CL-03"
+            "SYN-CL-05"
           ],
           "numeric_tokens_preserved": true
         },
@@ -79,8 +78,8 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-03",
-            "SYN-CL-02"
+            "SYN-CL-02",
+            "SYN-CL-03"
           ],
           "numeric_tokens_preserved": true
         },
@@ -91,7 +90,8 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-06"
+            "SYN-CL-06",
+            "SYN-CL-05"
           ],
           "numeric_tokens_preserved": true
         },
@@ -102,8 +102,8 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-03",
-            "SYN-CL-02"
+            "SYN-CL-02",
+            "SYN-CL-03"
           ],
           "numeric_tokens_preserved": true
         },
@@ -114,6 +114,7 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
+            "SYN-CL-04",
             "SYN-CL-07"
           ],
           "numeric_tokens_preserved": true
@@ -135,10 +136,8 @@
           "split": "held_out",
           "language": "en-IN",
           "should_abstain": true,
-          "abstained": false,
-          "returned_refs": [
-            "SYN-CL-03"
-          ],
+          "abstained": true,
+          "returned_refs": [],
           "numeric_tokens_preserved": true
         },
         {
@@ -163,8 +162,8 @@
       "unsupported_answer_rate": 0.0,
       "abstention_accuracy": 1.0,
       "cross_env_or_superseded_leak_count": 0,
-      "median_retrieval_latency_ms": 1.572,
-      "p95_retrieval_latency_ms": 1.702,
+      "median_retrieval_latency_ms": 1.5,
+      "p95_retrieval_latency_ms": 1.598,
       "per_query": [
         {
           "query_id": "RET-EN-01",
@@ -306,16 +305,16 @@
     "hybrid": {
       "answerable_queries": 9,
       "abstention_queries": 2,
-      "recall_at_1": 1.0,
+      "recall_at_1": 0.8889,
       "recall_at_3": 1.0,
-      "mrr": 1.0,
+      "mrr": 0.9444,
       "citation_validity_rate": 1.0,
       "citation_support_accuracy": 1.0,
       "unsupported_answer_rate": 0.0,
-      "abstention_accuracy": 0.5,
+      "abstention_accuracy": 1.0,
       "cross_env_or_superseded_leak_count": 0,
-      "median_retrieval_latency_ms": 1.542,
-      "p95_retrieval_latency_ms": 1.633,
+      "median_retrieval_latency_ms": 1.503,
+      "p95_retrieval_latency_ms": 1.552,
       "per_query": [
         {
           "query_id": "RET-EN-01",
@@ -351,8 +350,8 @@
           "abstained": false,
           "returned_refs": [
             "SYN-CL-05",
-            "SYN-CL-03",
-            "SYN-CL-01"
+            "SYN-CL-01",
+            "SYN-CL-03"
           ],
           "numeric_tokens_preserved": true
         },
@@ -376,8 +375,8 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-03",
             "SYN-CL-02",
+            "SYN-CL-03",
             "PAGE-1-INTRO"
           ],
           "numeric_tokens_preserved": true
@@ -390,8 +389,8 @@
           "abstained": false,
           "returned_refs": [
             "SYN-CL-06",
-            "SYN-CL-02",
-            "PAGE-1-INTRO"
+            "SYN-CL-05",
+            "SYN-CL-02"
           ],
           "numeric_tokens_preserved": true
         },
@@ -402,8 +401,8 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-03",
             "SYN-CL-02",
+            "SYN-CL-03",
             "PAGE-1-INTRO"
           ],
           "numeric_tokens_preserved": true
@@ -415,8 +414,8 @@
           "should_abstain": false,
           "abstained": false,
           "returned_refs": [
-            "SYN-CL-07",
             "SYN-CL-04",
+            "SYN-CL-07",
             "SYN-CL-03"
           ],
           "numeric_tokens_preserved": true
@@ -439,12 +438,8 @@
           "split": "held_out",
           "language": "en-IN",
           "should_abstain": true,
-          "abstained": false,
-          "returned_refs": [
-            "SYN-CL-03",
-            "SYN-CL-02",
-            "PAGE-1-INTRO"
-          ],
+          "abstained": true,
+          "returned_refs": [],
           "numeric_tokens_preserved": true
         },
         {
@@ -465,7 +460,7 @@
     "missing_field_detection_accuracy": 1.0,
     "contradiction_detection_accuracy": 1.0,
     "end_to_end_traceability_rate": 1.0,
-    "mean_ocr_cer": 0.0187,
+    "mean_ocr_cer": 0.0093,
     "cases": [
       {
         "doc_case_id": "DOC-PDF-CLEAN-01",
@@ -495,7 +490,7 @@
         "discrepancies": [
           "annual_turnover_inr"
         ],
-        "ocr_cer": 0.0187,
+        "ocr_cer": 0.0093,
         "provider": "gemini_vision:gemini-3.5-flash-lite+gemini-3.5-flash-lite"
       }
     ]
