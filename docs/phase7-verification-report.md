@@ -17,7 +17,7 @@
 | **Docker Compose Validation** | `docker compose config -q` | **Exit code `0`** |
 | **Live Phase 7 Integration & DB Persistence** | `pytest tests/live/test_phase7_live.py -v -s` (`regready-ai`) | **`1 passed in 69.61s`** (live `gemini-embedding-2` + `GeminiVisionOCRBackend` + persisted `249` cases + cross-role RLS) |
 | **Full Live Suite (Host Clock Caveat)** | `pytest tests/live -v -s` (`17` live tests) | **`13 passed, 4 failed in 308.48s`** (see Section 2 for host Windows UTC 5h30m skew causing `HTTP 401` on 4 HTTP JWT tests) |
-| **Isolated PG17 + `pgvector` CI (`postgres-17-migration-verify`)** | `.github/workflows/ci.yml` (includes `test_postgres17_phase7_evaluation_runs.py`) | *Pending GitHub Actions verification upon Phase 7 commit push* |
+| **Isolated PG17 + `pgvector` CI (`postgres-17-migration-verify`)** | `.github/workflows/ci.yml` on commit `3153584f137cf79cc540f5b49ca749491d942d16` ([CI Run #40](https://github.com/akashbha/RegReady-AI/actions/runs/50634617062)) | **`3/3` jobs passed** (`backend-verify`, `frontend-verify`, `postgres-17-migration-verify`: **`19/19`** PG17 tests passed incl. `test_postgres17_phase7_evaluation_runs.py` with `sslmode=verify-full`) |
 
 ---
 
