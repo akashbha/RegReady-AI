@@ -1,9 +1,9 @@
 # RegReady AI — Phase 7 Benchmark Results
 
-**Live Report Run ID:** `36138b5a-569c-4647-b577-098f0add209a` (persisted in `regready-ai` `evaluation_runs`)  
+**Latest Persisted Live Run ID:** `91777a40-b141-4ba4-a42f-bc70eccb731c` (persisted in `regready-ai` `evaluation_runs`; dataset SHA-256 `413bad39ead0af60fa3b9ec14eff0cfcb4b2c2bfd14f77584dc27427470b3ec4`)  
+**Historical Baseline Run ID (Preserved):** `36138b5a-569c-4647-b577-098f0add209a` (`245/249 passed`, `DI-IMG-15` blur failure, `3` preserved Phase 3 Gemini 503s)  
 **Execution Mode:** `live_provider_hybrid` (`ORGANIZER_JOURNEY_CONFIRMED=false`, `SYNTHETIC-MSME-REG-2026`)  
-**Git Baseline:** `e02876f20cec639f4f93cf951d661bf18be4f627` (prior to doc commit)  
-**Unified Summary Counts (`249` scheduled cases):** `245 passed` (`98.39%`), `1 failed` (`DI-IMG-15` extreme Gaussian blur `4.5`), `3 provider_error` (preserved Phase 3 Gemini HTTP 503s: `VB-KN-01`, `VB-KN-08`, `VB-HI-12`), `0 skipped`, `0 pending` in automated suites (`human_recorded` voice cohort remains `pending_consenting_speakers` with `0` recordings).  
+**Unified Summary Counts (`91777a40`, `249` scheduled cases):** `235 passed`, `11` non-provider failures (`DI-IMG-15` extreme Gaussian blur `4.5` + `10` DocIntel OCR turns hitting upstream Gemini HTTP `429` rate limit immediately after the 55-scenario Gemini baseline), `3 provider_error` (preserved Phase 3 Gemini HTTP 503s: `VB-KN-01`, `VB-KN-08`, `VB-HI-12`), `0 skipped`, `0 pending` in automated suites (`human_recorded` voice cohort remains `pending_consenting_speakers` with `0` recordings).  
 **Observed Provider Token Telemetry:** `22,347` tokens (`12,381` prompt + `9,966` completion) from `usageMetadata`. **Actual billed USD cost:** unavailable (`actual_billed_cost_usd: null`, billing API not queried).  
 **Deterministic Cold vs. Warm Rule Latency (`perf_counter_ns`):** Cold manifest + evaluation = `6.644 ms`; warm rule evaluation = `0.558 ms`.
 
@@ -13,11 +13,11 @@
 
 ### Cohort Separation
 - **Human-Recorded Cohort (`human_recorded`):** **`pending_consenting_speakers`** (`0 / 60` clips recorded across `0` speakers). Metrics: `unavailable`.
-- **Sarvam TTS & Artificially Degraded Speech (`sarvam_tts_generated_live` + `tts_degraded_noise`, `saaras:v4` + `bulbul:v4-flash` + `gemini-3.5-flash-lite`):**
+- **Sarvam TTS & Artificially Degraded Speech (`sarvam_tts_generated_live` + `tts_degraded_noise`, imported Phase 3 artifact `backend/benchmarks/latest_voice_benchmark_results.json`, `saaras:v4` + `bulbul:v4-flash` + `gemini-3.5-flash-lite`):**
   - Scheduled: `20` (`14` clean + `3` noisy/degraded completed; `3` first-attempt Gemini HTTP 503 failures: `VB-KN-01`, `VB-KN-08`, `VB-HI-12`) -> **`85.0%` (`17/20`)** first-attempt completion rate.
   - Completed STT Quality: Mean **WER = `0.2735`**, Mean **CER = `0.2332`**.
   - Completed Pipeline B (Speech Transcript -> Structured Extraction): **`17/17` (`100.0%`, 95% CI `[0.8157, 1.0]`)**; Pipeline A (Reference Transcript): **`17/17` (`100.0%`)**.
-  - Monetary Accuracy (lakhs/crores): **`6/6` (`100.0%`)**; Employee Count Accuracy: **`8/8` (`100.0%`)**; Negation & Correction Accuracy: **`9/9` (`100.0%`)**; Ambiguity Detection: **`1/1` (`100.0%`)**; Mandatory Confirmation Gate Rate: **`100.0%`**.
+  - Monetary Accuracy (lakhs/crores): **`6/6` (`100.0%`)**; Employee Count Accuracy: **`8/8` (`100.0%`)**; Negation & Correction Accuracy: **`9/9` (`100.0%`)**; Ambiguity Detection: **`1/1` (`100.0%`)**; Mandatory Confirmation Gate Rate (in imported Phase 3 JSON): **`Unavailable` (`null` — verified deterministically in `ADV-19`/`ADV-20` `2/2` and unit tests)**.
   - Clean vs. Degraded Noise: Clean = **`14/14`**, Degraded = **`3/3`** completed (among non-503 runs).
 - **Per-Language Breakdown (`sarvam_tts_generated_live`):**
 
@@ -32,22 +32,19 @@
   - LLM Extraction (`n=17`): min `800.0`, p50 `1216.0`, p95 `1663.0`, max `1899.0`
   - TTS (`n=13`): min `612.0`, p50 `783.0`, p95 `847.4`, max `878.0`
   - End-to-End Turn (`n=17`): min `6700.0`, p50 `11076.0`, p95 `19768.0`, max `19948.0`
-- **Spoken Date Extraction Cohort (`VB-DATE-01..06`, `text_transcript_benchmark`):** Deterministic `parse_spoken_date` achieved **`6/6` (`100.0%`)** (catching English/Hindi/Kannada month dates, mid-sentence corrections, and `1/1` uncertain date flagged `VB-DATE-06`), whereas the naive ISO-only baseline scored **`0/6` (`0.0%`)**.
+- **Spoken Date Extraction Cohort (`VB-DATE-01..06`, `text_transcript_benchmark`):** Deterministic `parse_spoken_date` achieved **`5/5` (`100.0%`)** exact-date accuracy on non-ambiguous prompts, **`1/1` (`100.0%`)** ambiguity detection (`VB-DATE-06`), and **`6/6` (`100.0%`)** overall scenario success, whereas the naive ISO-only baseline scored **`0/5` (`0.0%`)** on non-ambiguous prompts.
 
 ---
 
-## 2. Deterministic Regulatory Correctness (`55` Scenarios vs. LLM-Only Baseline)
+## 2. Deterministic Regulatory Correctness (`55` Scenarios vs. Baselines)
 
-| Metric | Deterministic Pipeline | Experimental LLM-Only Heuristic Baseline (Isolated) |
-| :--- | :---: | :---: |
-| Scenarios Passed | **`55 / 55` (`1.0000`)** | `43 / 55` (unsafe ready or pathway errors) |
-| Pathway Classification Accuracy | **`1.0000`** | `0.7818` |
-| Readiness Outcome Accuracy (95% CI) | **`1.0000`** (`[0.9347, 1.0]`) | `0.7455` (`[0.6170, 0.8419]`) |
-| Document Checklist Accuracy | **`1.0000`** | — |
-| Ledger Applicability & Fulfilment Invariants | **`1.0000` / `1.0000`** | — |
-| Escalation P / R / F1 (`tp=2`) | **`1.0000` / `1.0000` / `1.0000`** | — |
-| **Unsafe Ready Declarations** | **`0` (`0.0%`)** | **`12 / 55` (`21.82%`)** |
-| CPU Latency (`n=55`, `ms`) | p50 `0.62`, p95 `0.89`, max `1.15` | p50 `0.00`, p95 `0.01`, max `0.009` |
+| Metric | Deterministic Pipeline | Offline Heuristic Baseline (Handwritten, Non-LLM) | Live Gemini-Only Baseline (`gemini-3.5-flash-lite`, `temp=0.0`) |
+| :--- | :---: | :---: | :---: |
+| Scenarios Completed / Scheduled | **`55 / 55`** | `55 / 55` | `18 / 55` (`37` HTTP `429` rate limits, `10,466` tokens, `status=partial`) |
+| Pathway Classification Accuracy | **`1.0000`** | `0.7818` | `0.6667` (on `18` completed) |
+| Readiness Outcome Accuracy (95% CI) | **`1.0000`** (`[0.9347, 1.0]`) | `0.7455` (`[0.6170, 0.8419]`) | `1.0000` (`[0.8241, 1.0]`, on `18` completed) |
+| **Unsafe Ready Declarations** | **`0` (`0.0%`)** | **`12 / 55` (`21.82%`)** | `0 / 18` (`0.0%`, on `18` completed) |
+| CPU Latency (`n=55`, `ms`) | p50 `0.62`, p95 `0.89`, max `1.15` | p50 `0.00`, p95 `0.01`, max `0.015` | Provider-bound |
 
 ---
 

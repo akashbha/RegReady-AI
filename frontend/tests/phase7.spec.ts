@@ -65,7 +65,10 @@ test.describe("Phase 7 Evaluation Dashboard & RBAC E2E", () => {
     });
     await expect(page.getByText("Hybrid RAG vs Baselines (60 Queries)")).toBeVisible();
     await expect(
-      page.getByText("Deterministic Pipeline vs LLM-Only (55 Scenarios)"),
+      page.getByText("Deterministic Pipeline vs Baselines (55 Scenarios)"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Offline Heuristic Baseline (Handwritten, Non-LLM)"),
     ).toBeVisible();
     await expect(page.getByText("AuthorityBridge & Adversarial (40/40)")).toBeVisible();
     await expect(page.getByText("E2E Simulated Journeys (20/20)")).toBeVisible();

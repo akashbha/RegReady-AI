@@ -91,3 +91,32 @@ def current_git_commit_sha(repo_root: Path | None = None) -> str:
         return out.strip()
     except Exception:
         return "unknown"
+
+
+def git_worktree_provenance(repo_root: Path | None = None) -> dict[str, Any]:
+    """Capture exact git HEAD SHA and dirty-worktree snapshot hash for reproducibility."""
+    root = repo_root or Path(__file__).resolve().parents[4]
+    sha = current_git_commit_sha(root)
+    try:
+        git_exe = shutil.which("git")
+        if not git_exe:
+            return {"commit_sha": sha, "is_dirty": None, "dirty_snapshot_sha256": None}
+        status_out = subprocess.check_output(  # noqa: S603
+            [git_exe, "status", "--porcelain"],
+            cwd=str(root),
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        ).strip()
+        if not status_out:
+            return {"commit_sha": sha, "is_dirty": False, "dirty_snapshot_sha256": None}
+        diff_out = subprocess.check_output(  # noqa: S603
+            [git_exe, "diff", "HEAD"],
+            cwd=str(root),
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        snap = hashlib.sha256(status_out.encode("utf-8") + b"\n" + diff_out).hexdigest()
+        return {"commit_sha": sha, "is_dirty": True, "dirty_snapshot_sha256": snap}
+    except Exception:
+        return {"commit_sha": sha, "is_dirty": None, "dirty_snapshot_sha256": None}

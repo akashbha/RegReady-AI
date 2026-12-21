@@ -293,10 +293,17 @@ export function EvaluationDashboardPage() {
                       </p>
                     </div>
                     <div className="rounded-md border border-hairline bg-ivory p-3">
-                      <p className="font-semibold text-ink">Sarvam TTS Cohort (17/20 + 3 503s)</p>
+                      <p className="font-semibold text-ink">
+                        Imported Phase 3 Sarvam TTS Cohort (17/20 + 3 503s)
+                      </p>
                       <p className="mt-1 font-mono text-ink-muted">
                         WER: {ttsVoice?.mean_wer ?? "N/A"} · CER: {ttsVoice?.mean_cer ?? "N/A"} ·
-                        Dates: {pct(dateVoice?.deterministic_date_accuracy)}
+                        Dates:{" "}
+                        {pct(
+                          dateVoice?.non_ambiguous_exact_date_accuracy ??
+                            dateVoice?.deterministic_date_accuracy,
+                        )}{" "}
+                        (Ambig: {dateVoice?.ambiguous_date_flagged ?? "0/0"})
                       </p>
                     </div>
                   </div>
@@ -323,7 +330,8 @@ export function EvaluationDashboardPage() {
                   <CardTitle>Hybrid RAG vs Baselines ({ragSuite.total_queries} Queries)</CardTitle>
                   <CardDescription>
                     Backend: <span className="font-mono">{ragSuite.vector_backend}</span> ·{" "}
-                    {ragSuite.passed_queries}/{ragSuite.total_queries} guarded queries passed
+                    {ragSuite.passed_queries}/{ragSuite.total_queries} guarded queries passed ·
+                    Scope: <span className="font-mono">{ragSuite.grounding_scope || "retrieved_spans"}</span>
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -342,12 +350,12 @@ export function EvaluationDashboardPage() {
               </Card>
             )}
 
-            {/* LLM-Only Baseline vs Deterministic Engine */}
+            {/* Deterministic Pipeline vs Baselines */}
             {regSuite && (
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    Deterministic Pipeline vs LLM-Only ({regSuite.total_scenarios} Scenarios)
+                    Deterministic Pipeline vs Baselines ({regSuite.total_scenarios} Scenarios)
                   </CardTitle>
                   <CardDescription>
                     Independently authored threshold, null, conflict &amp; escalation suite.
@@ -365,15 +373,32 @@ export function EvaluationDashboardPage() {
                         detail: `${pct(regSuite.deterministic_pipeline?.readiness_outcome_accuracy)} (0 unsafe)`,
                       },
                       {
-                        label: "Isolated LLM-Only Experimental Baseline",
+                        label: "Offline Heuristic Baseline (Handwritten, Non-LLM)",
                         valuePct:
                           Number(
-                            regSuite.experimental_llm_only_baseline?.readiness_outcome_accuracy ||
-                              0,
+                            (
+                              regSuite.offline_heuristic_baseline ||
+                              regSuite.experimental_llm_only_baseline
+                            )?.readiness_outcome_accuracy || 0,
                           ) * 100,
-                        detail: `${pct(regSuite.experimental_llm_only_baseline?.readiness_outcome_accuracy)} (${regSuite.experimental_llm_only_baseline?.unsafe_ready_declarations ?? 0} unsafe ready)`,
+                        detail: `${pct((regSuite.offline_heuristic_baseline || regSuite.experimental_llm_only_baseline)?.readiness_outcome_accuracy)} (${(regSuite.offline_heuristic_baseline || regSuite.experimental_llm_only_baseline)?.unsafe_ready_declarations ?? 0} unsafe ready)`,
                         tone: "crimson",
                       },
+                      ...(regSuite.live_gemini_only_baseline &&
+                      typeof regSuite.live_gemini_only_baseline.readiness_outcome_accuracy ===
+                        "number"
+                        ? [
+                            {
+                              label: `Live Gemini-Only Baseline (${regSuite.live_gemini_only_baseline.model || "gemini"})`,
+                              valuePct:
+                                Number(
+                                  regSuite.live_gemini_only_baseline.readiness_outcome_accuracy,
+                                ) * 100,
+                              detail: `${pct(regSuite.live_gemini_only_baseline.readiness_outcome_accuracy)} (${regSuite.live_gemini_only_baseline.unsafe_ready_declarations ?? 0} unsafe ready, ${regSuite.live_gemini_only_baseline.completed_scenarios}/${regSuite.live_gemini_only_baseline.scheduled_scenarios})`,
+                              tone: "amber" as const,
+                            },
+                          ]
+                        : []),
                     ]}
                   />
                 </CardContent>

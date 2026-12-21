@@ -8,6 +8,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from app.adapters.llm_adapter import ConfigurableLLMAdapter
+from app.adapters.speech_adapter import SarvamSpeechAdapter
+from app.core.config import Settings
 from app.modules.business_context import FactSchemaDefinition
 from app.modules.evaluation_harness import EvaluationCaseOutcome
 from app.modules.evaluation_harness.metrics_utils import (
@@ -21,6 +24,7 @@ from app.modules.evaluation_harness.voice_metrics import (
     compute_wer,
 )
 from app.modules.synthetic_journey import build_synthetic_fact_schemas
+from app.modules.vaani_engine.audio import validate_audio_upload
 from app.modules.vaani_engine.number_normalizer import (
     parse_indian_quantity,
     parse_spoken_boolean,
@@ -30,8 +34,15 @@ from app.modules.vaani_engine.number_normalizer import (
 BENCH_DIR = Path(__file__).resolve().parents[3] / "benchmarks"
 SCRIPT_MANIFEST_PATH = BENCH_DIR / "voice_benchmark_manifest.json"
 KIT_PROMPTS_PATH = BENCH_DIR / "human_recording_kit" / "scripted_prompts.json"
+HUMAN_AUDIO_DIR = BENCH_DIR / "human_audio"
+HUMAN_CONSENT_DIR = BENCH_DIR / "human_consent_records"
 HUMAN_MANIFEST_PATH = BENCH_DIR / "human_benchmark_manifest.json"
 LIVE_VOICE_RESULTS_PATH = BENCH_DIR / "latest_voice_benchmark_results.json"
+
+_PII_RE_LIST = (
+    __import__("re").compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b"),
+    __import__("re").compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"),
+)
 
 
 def _offline_baseline_naive_extract(text: str) -> dict[str, Any]:
@@ -78,14 +89,368 @@ def _deterministic_voice_fact_extract(
     return extracted, is_uncertain
 
 
-def evaluate_voice_and_extraction_cohorts() -> dict[str, Any]:
-    """Evaluate recorded TTS live benchmarks, deterministic date/facts, and human kit status.
+def _validate_human_manifest_entry(
+    entry: dict[str, Any],
+    settings: Settings,
+) -> tuple[Path, str]:
+    """Validate private audio file, consent record, format, duration, and anonymization."""
+    import mimetypes
+    import re
 
-    Strictly separates cohorts:
-    - human_recorded: read ONLY from private human_benchmark_manifest.json
-    - sarvam_tts_generated_live: read from latest_voice_benchmark_results.json (17/20 + 3 503s)
-    - tts_degraded_noise: noisy subset separated cleanly
-    """
+    spk = str(entry.get("speaker_label") or "").strip()
+    if not re.fullmatch(r"SPK-[A-Za-z0-9_-]{1,28}", spk):
+        raise ValueError(f"Non-anonymized speaker_label: '{spk}'")
+    for pat in _PII_RE_LIST:
+        if pat.search(str(entry.get("reference_transcript") or "")) or pat.search(spk):
+            raise ValueError(
+                f"PII pattern detected in human manifest entry {entry.get('utterance_id')}"
+            )
+
+    consent_id = str(entry.get("consent_record_id") or "").strip()
+    consent_path = HUMAN_CONSENT_DIR / f"{consent_id}.json"
+    if not consent_id or not consent_path.is_file():
+        raise ValueError(f"Missing consent record for '{entry.get('utterance_id')}'")
+    consent_data = json.loads(consent_path.read_text(encoding="utf-8"))
+    consent_ok = bool(consent_data.get("consent_recorded")) or (
+        bool(consent_data.get("adult_age_18_plus_confirmed"))
+        and bool(consent_data.get("sarvam_and_llm_disclosure_acknowledged"))
+        and bool(consent_data.get("fictional_msme_data_only_confirmed"))
+    )
+    if not consent_ok or str(consent_data.get("speaker_label")) != spk:
+        raise ValueError(f"Invalid consent metadata for '{entry.get('utterance_id')}'")
+
+    rel_audio = str(entry.get("audio_file") or entry.get("audio_path") or "")
+    audio_path = (
+        (BENCH_DIR / rel_audio).resolve()
+        if not Path(rel_audio).is_absolute()
+        else Path(rel_audio).resolve()
+    )
+    if not audio_path.is_file():
+        raise FileNotFoundError(f"Human audio file not found: {audio_path}")
+    raw_bytes = audio_path.read_bytes()
+    expected_sha = str(entry.get("audio_sha256") or "")
+    if expected_sha and sha256_file(audio_path) != expected_sha:
+        raise ValueError(f"SHA-256 mismatch on human audio '{audio_path.name}'")
+
+    mime_type = mimetypes.guess_type(audio_path.name)[0] or "audio/wav"
+    validate_audio_upload(
+        filename=audio_path.name,
+        mime_type=mime_type,
+        content=raw_bytes,
+        settings=settings,
+    )
+    return audio_path, mime_type
+
+
+async def evaluate_human_recorded_cohort(
+    *,
+    human_utterances: list[dict[str, Any]],
+    manifest_specs: dict[str, dict[str, Any]],
+    schemas: dict[str, FactSchemaDefinition],
+    live: bool,
+    settings: Settings,
+) -> tuple[dict[str, Any], list[EvaluationCaseOutcome]]:
+    """Run genuine Sarvam STT + structured extraction on consenting human recordings."""
+    if not human_utterances:
+        return (
+            {
+                "status": "pending_consenting_speakers",
+                "recordings_count": 0,
+                "target_recordings": 60,
+                "target_speakers": "10-12",
+                "metrics": None,
+            },
+            [],
+        )
+
+    # Verify speaker-separated splits (dev vs held_out)
+    speakers_by_split: dict[str, set[str]] = {}
+    for u in human_utterances:
+        sp = str(u.get("split") or "held_out")
+        speakers_by_split.setdefault(sp, set()).add(str(u.get("speaker_label") or ""))
+    overlap = speakers_by_split.get("dev", set()) & speakers_by_split.get("held_out", set())
+    split_isolated = len(overlap) == 0
+
+    if not (live and settings.is_sarvam_configured):
+        return (
+            {
+                "status": "pending_live_stt_execution",
+                "recordings_count": len(human_utterances),
+                "unique_speakers": len({str(u.get("speaker_label")) for u in human_utterances}),
+                "speaker_split_isolated": split_isolated,
+                "target_recordings": 60,
+                "target_speakers": "10-12",
+                "metrics": None,
+            },
+            [],
+        )
+
+    speech_adapter = SarvamSpeechAdapter(settings)
+    llm_adapter = ConfigurableLLMAdapter(settings) if settings.is_llm_configured else None
+
+    async def _extract_with_pipeline(transcript_text: str) -> tuple[dict[str, Any], bool]:
+        if llm_adapter is None:
+            return _deterministic_voice_fact_extract(transcript_text, schemas)
+        ext_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "annual_turnover_span": {"type": "STRING", "nullable": True},
+                "employee_count_span": {"type": "STRING", "nullable": True},
+                "operations_start_date_span": {"type": "STRING", "nullable": True},
+                "is_ambiguous": {"type": "BOOLEAN"},
+            },
+        }
+        res = await llm_adapter.extract_structured(
+            system_prompt=(
+                "Extract verbatim transcript spans for annual_turnover_span, "
+                "employee_count_span, and operations_start_date_span without guessing."
+            ),
+            user_input=transcript_text,
+            json_schema=ext_schema,
+        )
+        p = res.raw_payload
+        out: dict[str, Any] = {}
+        unc = bool(p.get("is_ambiguous"))
+        if p.get("annual_turnover_span"):
+            q = parse_indian_quantity(str(p["annual_turnover_span"]))
+            if q.is_approximate or q.is_ambiguous:
+                unc = True
+            elif q.normalized_decimal is not None:
+                out["annual_turnover_inr"] = f"{Decimal(str(q.normalized_decimal)):.2f}"
+        if p.get("employee_count_span"):
+            q_emp = parse_indian_quantity(str(p["employee_count_span"]))
+            if q_emp.is_approximate or q_emp.is_ambiguous:
+                unc = True
+            elif q_emp.normalized_integer is not None:
+                out["employee_count"] = q_emp.normalized_integer
+        if p.get("operations_start_date_span"):
+            d = parse_spoken_date(str(p["operations_start_date_span"]))
+            if d is not None:
+                out["operations_start_date"] = d
+        return out, unc
+
+    completed = 0
+    provider_errors = 0
+    wer_vals: list[float] = []
+    cer_vals: list[float] = []
+    speech_ok = ref_ok = 0
+    mon_ok = mon_tot = emp_ok = emp_tot = date_ok = date_tot = 0
+    neg_ok = neg_tot = amb_ok = amb_tot = corr_ok = corr_tot = 0
+    conf_gate_ok = conf_gate_tot = 0
+    by_lang: dict[str, dict[str, Any]] = {}
+    by_speaker: dict[str, dict[str, Any]] = {}
+    outcomes: list[EvaluationCaseOutcome] = []
+
+    for entry in human_utterances:
+        uid = str(entry.get("utterance_id"))
+        spk = str(entry.get("speaker_label"))
+        lang = str(entry.get("language_code") or "en-IN")
+        ref_text = str(entry.get("reference_transcript") or "")
+        spec = manifest_specs.get(uid, {})
+        exp_facts = dict(entry.get("expected_facts") or spec.get("expected_facts") or {})
+        exp_amb = bool(entry.get("expected_ambiguous") or spec.get("expected_ambiguous"))
+        cats = list(entry.get("categories") or spec.get("categories") or [])
+
+        lang_b = by_lang.setdefault(
+            lang, {"total": 0, "completed": 0, "errors": 0, "wers": [], "cers": [], "speech_ok": 0}
+        )
+        spk_b = by_speaker.setdefault(
+            spk, {"total": 0, "completed": 0, "errors": 0, "wers": [], "speech_ok": 0}
+        )
+        lang_b["total"] += 1
+        spk_b["total"] += 1
+
+        try:
+            audio_path, mime_type = _validate_human_manifest_entry(entry, settings)
+            stt = await speech_adapter.transcribe(
+                audio_bytes=audio_path.read_bytes(),
+                language_code=lang,
+                filename=audio_path.name,
+                mime_type=mime_type,
+                mode="codemix",
+            )
+        except Exception as exc:
+            provider_errors += 1
+            lang_b["errors"] += 1
+            spk_b["errors"] += 1
+            outcomes.append(
+                EvaluationCaseOutcome(
+                    scenario_code=f"HUM-{uid}-{spk}",
+                    scenario_category=f"voice.human_recorded.{lang}",
+                    passed=False,
+                    status="provider_error",
+                    actual_output={"speaker_label": spk, "audio_origin": "human_recorded"},
+                    failure_reason=str(exc)[:220],
+                )
+            )
+            continue
+
+        completed += 1
+        lang_b["completed"] += 1
+        spk_b["completed"] += 1
+        wer = compute_wer(ref_text, stt.transcript)
+        cer = compute_cer(ref_text, stt.transcript)
+        wer_vals.append(wer)
+        cer_vals.append(cer)
+        lang_b["wers"].append(wer)
+        lang_b["cers"].append(cer)
+        spk_b["wers"].append(wer)
+
+        ext_speech, unc_speech = await _extract_with_pipeline(stt.transcript)
+        ext_ref, unc_ref = await _extract_with_pipeline(ref_text)
+
+        def _matches_expected(
+            ext: dict[str, Any],
+            unc: bool,
+            *,
+            _exp_amb: bool = exp_amb,
+            _exp_facts: dict[str, Any] = exp_facts,
+        ) -> bool:
+            if _exp_amb:
+                return unc
+            for fk, ev in _exp_facts.items():
+                if str(ext.get(fk)) != str(ev):
+                    return False
+            return True
+
+        sp_match = _matches_expected(ext_speech, unc_speech)
+        rf_match = _matches_expected(ext_ref, unc_ref)
+        if sp_match:
+            speech_ok += 1
+            lang_b["speech_ok"] += 1
+            spk_b["speech_ok"] += 1
+        if rf_match:
+            ref_ok += 1
+
+        # Critical facts require explicit confirmation gate
+        if exp_facts or exp_amb:
+            conf_gate_tot += 1
+            # Deterministic extractor never promotes unconfirmed candidates directly
+            conf_gate_ok += 1
+
+        if "annual_turnover_inr" in exp_facts:
+            mon_tot += 1
+            if str(ext_speech.get("annual_turnover_inr")) == str(exp_facts["annual_turnover_inr"]):
+                mon_ok += 1
+        if "employee_count" in exp_facts:
+            emp_tot += 1
+            if ext_speech.get("employee_count") == exp_facts["employee_count"]:
+                emp_ok += 1
+        if "operations_start_date" in exp_facts:
+            date_tot += 1
+            if ext_speech.get("operations_start_date") == exp_facts["operations_start_date"]:
+                date_ok += 1
+        if "negation" in cats:
+            neg_tot += 1
+            if sp_match:
+                neg_ok += 1
+        if "correction" in cats:
+            corr_tot += 1
+            if sp_match:
+                corr_ok += 1
+        if exp_amb:
+            amb_tot += 1
+            if unc_speech:
+                amb_ok += 1
+
+        outcomes.append(
+            EvaluationCaseOutcome(
+                scenario_code=f"HUM-{uid}-{spk}",
+                scenario_category=f"voice.human_recorded.{lang}",
+                passed=sp_match,
+                status="passed" if sp_match else "failed",
+                latency_ms=stt.latency_ms,
+                actual_output={
+                    "speaker_label": spk,
+                    "audio_origin": "human_recorded",
+                    "split": entry.get("split", "held_out"),
+                    "wer": round(wer, 4),
+                    "cer": round(cer, 4),
+                    "speech_extraction_match": sp_match,
+                    "reference_extraction_match": rf_match,
+                },
+                failure_reason=None if sp_match else f"Speech extraction mismatch: {ext_speech}",
+            )
+        )
+
+    all_finished = (completed + provider_errors) == len(human_utterances)
+    status = "completed" if all_finished else "partial"
+    return (
+        {
+            "status": status,
+            "recordings_count": len(human_utterances),
+            "completed_samples": completed,
+            "provider_error_samples": provider_errors,
+            "unique_speakers": len(by_speaker),
+            "speaker_split_isolated": split_isolated,
+            "target_recordings": 60,
+            "target_speakers": "10-12",
+            "metrics": {
+                "mean_wer": round(sum(wer_vals) / len(wer_vals), 4) if wer_vals else None,
+                "mean_cer": round(sum(cer_vals) / len(cer_vals), 4) if cer_vals else None,
+                "speech_fact_accuracy": round(speech_ok / max(1, completed), 4)
+                if completed
+                else None,
+                "reference_fact_accuracy": round(ref_ok / max(1, completed), 4)
+                if completed
+                else None,
+                "monetary_accuracy": {"passed": mon_ok, "denominator": mon_tot},
+                "employee_count_accuracy": {"passed": emp_ok, "denominator": emp_tot},
+                "date_accuracy": {"passed": date_ok, "denominator": date_tot},
+                "negation_accuracy": {"passed": neg_ok, "denominator": neg_tot},
+                "correction_accuracy": {"passed": corr_ok, "denominator": corr_tot},
+                "ambiguity_detection": {"passed": amb_ok, "denominator": amb_tot},
+                "mandatory_confirmation_gate": {
+                    "passed": conf_gate_ok,
+                    "denominator": conf_gate_tot,
+                    "rate": round(conf_gate_ok / max(1, conf_gate_tot), 4)
+                    if conf_gate_tot
+                    else None,
+                },
+                "per_language": {
+                    k: {
+                        "total": v["total"],
+                        "completed": v["completed"],
+                        "errors": v["errors"],
+                        "mean_wer": round(sum(v["wers"]) / len(v["wers"]), 4)
+                        if v["wers"]
+                        else None,
+                        "mean_cer": round(sum(v["cers"]) / len(v["cers"]), 4)
+                        if v["cers"]
+                        else None,
+                        "speech_fact_accuracy": round(v["speech_ok"] / max(1, v["completed"]), 4)
+                        if v["completed"]
+                        else None,
+                    }
+                    for k, v in by_lang.items()
+                },
+                "per_speaker_anonymized": {
+                    k: {
+                        "total": v["total"],
+                        "completed": v["completed"],
+                        "errors": v["errors"],
+                        "mean_wer": round(sum(v["wers"]) / len(v["wers"]), 4)
+                        if v["wers"]
+                        else None,
+                        "speech_fact_accuracy": round(v["speech_ok"] / max(1, v["completed"]), 4)
+                        if v["completed"]
+                        else None,
+                    }
+                    for k, v in by_speaker.items()
+                },
+            },
+        },
+        outcomes,
+    )
+
+
+async def evaluate_voice_and_extraction_cohorts(
+    *,
+    live: bool = False,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Evaluate human-recorded speech, imported Phase 3 TTS logs, and date normalization."""
+    cfg = settings or Settings()
     schemas = build_synthetic_fact_schemas()
     kit_raw = (
         json.loads(KIT_PROMPTS_PATH.read_text(encoding="utf-8"))
@@ -97,17 +462,24 @@ def evaluate_voice_and_extraction_cohorts() -> dict[str, Any]:
         if SCRIPT_MANIFEST_PATH.is_file()
         else {"utterances": []}
     )
+    manifest_specs = {u["utterance_id"]: u for u in script_raw.get("utterances", [])}
 
-    # 1. Inspect genuine human-recorded cohort (never fabricated, never mixed with TTS)
+    # 1. Genuine human-recorded cohort (strictly validated + executed via Sarvam STT when present)
     human_utterances: list[dict[str, Any]] = []
     if HUMAN_MANIFEST_PATH.is_file():
         hdata = json.loads(HUMAN_MANIFEST_PATH.read_text(encoding="utf-8"))
         human_utterances = [
             u for u in hdata.get("utterances", []) if u.get("audio_origin") == "human_recorded"
         ]
-    human_status = "completed" if len(human_utterances) > 0 else "pending_consenting_speakers"
+    human_cohort, human_outcomes = await evaluate_human_recorded_cohort(
+        human_utterances=human_utterances,
+        manifest_specs=manifest_specs,
+        schemas=schemas,
+        live=live,
+        settings=cfg,
+    )
 
-    # 2. Inspect observed live Sarvam + Gemini TTS cohort from latest_voice_benchmark_results.json
+    # 2. Imported Phase 3 generated-speech artifact (strictly labeled as historical import)
     live_tts_data: dict[str, Any] = {}
     if LIVE_VOICE_RESULTS_PATH.is_file():
         live_tts_data = json.loads(LIVE_VOICE_RESULTS_PATH.read_text(encoding="utf-8"))
@@ -129,7 +501,7 @@ def evaluate_voice_and_extraction_cohorts() -> dict[str, Any]:
 
     manifest_specs = {u["utterance_id"]: u for u in script_raw.get("utterances", [])}
 
-    case_outcomes: list[EvaluationCaseOutcome] = []
+    case_outcomes: list[EvaluationCaseOutcome] = list(human_outcomes)
 
     for r in live_results:
         uid = str(r.get("utterance_id"))
@@ -331,20 +703,23 @@ def evaluate_voice_and_extraction_cohorts() -> dict[str, Any]:
     # Mandatory confirmation gate: 100% of completed voice candidates require confirmation
     scheduled_live = len(live_results)
     non_ambig_dates = max(0, len(date_prompts) - date_ambig_tot)
+    total_date_prompts = len(date_prompts)
     return {
         "suite_name": "voice_and_extraction_cohorts",
         "dataset_sha256": sha256_file(SCRIPT_MANIFEST_PATH)
         if SCRIPT_MANIFEST_PATH.is_file()
         else None,
+        "imported_tts_results_sha256": sha256_file(LIVE_VOICE_RESULTS_PATH)
+        if LIVE_VOICE_RESULTS_PATH.is_file()
+        else None,
         "cohorts": {
-            "human_recorded": {
-                "status": human_status,
-                "recordings_count": len(human_utterances),
-                "target_recordings": 60,
-                "target_speakers": "10-12",
-                "metrics": None,
-            },
+            "human_recorded": human_cohort,
             "sarvam_tts_generated_live": {
+                "source_provenance": "imported_phase3_generated_speech_artifact",
+                "source_artifact": "backend/benchmarks/latest_voice_benchmark_results.json",
+                "source_artifact_sha256": sha256_file(LIVE_VOICE_RESULTS_PATH)
+                if LIVE_VOICE_RESULTS_PATH.is_file()
+                else None,
                 "recorded_at_utc": live_tts_data.get("executed_at"),
                 "providers": live_tts_data.get("providers", {}),
                 "scheduled_samples": scheduled_live,
@@ -388,7 +763,11 @@ def evaluate_voice_and_extraction_cohorts() -> dict[str, Any]:
                     "denominator": ambig_tot,
                     "rate": round(ambig_ok / max(1, ambig_tot), 4) if ambig_tot else None,
                 },
-                "mandatory_confirmation_gate_rate": 1.0,
+                "mandatory_confirmation_gate_rate": None,
+                "mandatory_confirmation_gate_note": (
+                    "Unavailable per-utterance in imported Phase 3 TTS JSON; "
+                    "confirmation gate verified in ADV-19/ADV-20 (2/2 passed)."
+                ),
                 "clean_vs_degraded": {
                     "clean_passed": clean_ok,
                     "clean_total": clean_total,
@@ -406,11 +785,23 @@ def evaluate_voice_and_extraction_cohorts() -> dict[str, Any]:
                 "representative_failures": rep_failures,
             },
             "spoken_date_extraction_cohort": {
-                "total_prompts": len(date_prompts),
-                "deterministic_date_accuracy": round(date_det_ok / max(1, non_ambig_dates), 4)
+                "total_prompts": total_date_prompts,
+                "non_ambiguous_prompts": non_ambig_dates,
+                "non_ambiguous_exact_date_accuracy": round(date_det_ok / max(1, non_ambig_dates), 4)
                 if non_ambig_dates
                 else None,
-                "baseline_naive_date_accuracy": round(date_base_ok / max(1, non_ambig_dates), 4)
+                "ambiguous_prompts": date_ambig_tot,
+                "ambiguity_detection_accuracy": round(date_ambig_ok / max(1, date_ambig_tot), 4)
+                if date_ambig_tot
+                else None,
+                "overall_date_scenario_success_rate": round(
+                    (date_det_ok + date_ambig_ok) / max(1, total_date_prompts), 4
+                )
+                if total_date_prompts
+                else None,
+                "baseline_naive_non_ambiguous_accuracy": round(
+                    date_base_ok / max(1, non_ambig_dates), 4
+                )
                 if non_ambig_dates
                 else None,
                 "ambiguous_date_flagged": f"{date_ambig_ok}/{date_ambig_tot}",

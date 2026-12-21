@@ -11,26 +11,23 @@
 | Check | Exact Scope & Command | Observed Result |
 | :--- | :--- | :--- |
 | **Ruff Lint** | `ruff check app tests scripts` | **`All checks passed!`** (`0` errors) |
-| **Offline Pytest Suite** | `pytest tests --ignore=tests/live --ignore=tests/db_integration -q` | **`123 passed, 1 warning in 23.01s`** (includes `test_phase7_evaluation_harness.py`) |
-| **Frontend Typecheck & Vite Build** | `npm run typecheck; npm run build` | **`✓ built in 3.87s`** (`dist/assets/index-DYt7QxNs.js 406.43 kB`) |
-| **Playwright Desktop & Mobile E2E** | `npx playwright test --reporter=list` | **`28 passed (1.0m)`** (`14` Desktop Chromium + `14` Pixel 7 Mobile Chromium, incl. `phase7.spec.ts`) |
+| **Offline Pytest Suite** | `pytest tests --ignore=tests/live --ignore=tests/db_integration -q` | **`124 passed, 1 warning in 21.04s`** (includes `test_phase7_evaluation_harness.py` & `test_phase7_human_voice_evaluator_executes_sarvam_stt_and_metrics`) |
+| **Frontend Typecheck & Vite Build** | `npm run typecheck; npm run build` | **`✓ built in 4.65s`** (`dist/assets/index-CXyq51Td.js 407.31 kB`) |
+| **Playwright Desktop & Mobile E2E** | `npx playwright test --reporter=list` | **`28 passed (1.2m)`** (`14` Desktop Chromium + `14` Pixel 7 Mobile Chromium, incl. `phase7.spec.ts`) |
 | **Docker Compose Validation** | `docker compose config -q` | **Exit code `0`** |
-| **Live Phase 7 Integration & DB Persistence** | `pytest tests/live/test_phase7_live.py -v -s` (`regready-ai`) | **`1 passed in 69.61s`** (live `gemini-embedding-2` + `GeminiVisionOCRBackend` + persisted `249` cases + cross-role RLS) |
-| **Full Live Suite (Host Clock Caveat)** | `pytest tests/live -v -s` (`17` live tests) | **`13 passed, 4 failed in 308.48s`** (see Section 2 for host Windows UTC 5h30m skew causing `HTTP 401` on 4 HTTP JWT tests) |
+| **Live Phase 7 Integration & DB Persistence** | `pytest tests/live/test_phase7_live.py -v -s` (`regready-ai`) | **`1 passed`** (live `gemini-embedding-2` + `GeminiVisionOCRBackend` + persisted `249` cases + cross-role RLS) |
+| **4 Re-Run JWT Live Tests (Post-Clock Sync)** | `test_phase5_live`, `test_phase6_live`, `test_step7`, `test_step8_and_step9` | **`4 passed in 406.22s`** (host UTC skew `0.54s` vs Supabase) |
+| **Uninterrupted Full Live Suite (Post-Clock Sync)** | `pytest tests/live -v -s` (`17` live tests) | **`17 passed in 613.76s (0:10:13)`** (historical pre-sync run: `13 passed, 4 failed` preserved in Section 2) |
 | **Isolated PG17 + `pgvector` CI (`postgres-17-migration-verify`)** | `.github/workflows/ci.yml` on commit `3153584f137cf79cc540f5b49ca749491d942d16` ([CI Run #40](https://github.com/akashbha/RegReady-AI/actions/runs/50634617062)) | **`3/3` jobs passed** (`backend-verify`, `frontend-verify`, `postgres-17-migration-verify`: **`19/19`** PG17 tests passed incl. `test_postgres17_phase7_evaluation_runs.py` with `sslmode=verify-full`) |
 
 ---
 
-## 2. Live Suite Diagnostic (`13 passed, 4 failed`)
+## 2. Live Suite Resolution (`17/17 Passed` Post-Sync; Historical `13/17` Preserved)
 
-All non-JWT and direct-service live tests passed (`13/13`), including all 4 live Sarvam/Gemini voice tests, both Stage C RAG/DocIntel live tests, Phase 5 SourceVault/CitationGuard & reviewer disposition tests, both Stage A private Storage tests, Stage A RLS/pool reuse & private bucket probes, and `test_phase7_live_rag_docintel_and_postgres_eval_persistence`.
-
-The 4 failures (`test_phase5_live_langgraph_restart_abstention_and_pdf_storage`, `test_phase6_live_authority_bridge_end_to_end_and_restart`, `test_step7_real_supabase_es256_jwt_claims_and_rejections`, `test_step8_and_step9_persistent_api_isolation_reviewer_and_real_server_restart`) returned `HTTP 401: Invalid or expired authentication token.` due strictly to a **5-hour-30-minute host Windows UTC clock discrepancy** observed during the run:
-- Host Python UTC: `2026-12-20T08:29:36.359776+00:00`
-- Remote Supabase Server Header: `Sun, 20 Dec 2026 13:59:37 GMT`
-- `w32time` Windows Time service could not be started without Administrator UAC privileges.
-
-Per security rules, PyJWT `iat`/`exp` validation and `leeway=10s` were **not weakened or bypassed**. Clicking Windows **Settings -> Time & language -> Date & time -> Sync now** restores UTC alignment so those 4 JWT tests can execute normally.
+After synchronizing the host Windows clock (`Local UTC: 2026-12-21T11:37:58.540424+00:00` vs. Supabase UTC `2026-12-21T11:37:58+00:00`, skew `0.54s`) without modifying JWT signature, `iss`, `aud`, `iat`, `exp`, or `leeway=10s` checks:
+- Re-running the 4 previously failed JWT tests passed **`4 / 4` in `406.22s`**.
+- Re-running the uninterrupted full 17-test live suite (`pytest tests/live -v -s`) passed **`17 / 17` in `613.76s`**.
+- Historical pre-sync evidence (`13 passed, 4 failed` due to `5h30m` host Windows UTC skew) is preserved transparently for audit continuity.
 
 ---
 

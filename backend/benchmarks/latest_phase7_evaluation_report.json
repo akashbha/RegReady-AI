@@ -1,11 +1,11 @@
 {
-  "run_id": "124c9a37-6c80-43e9-96a0-e1715152772b",
-  "run_label": "Live Phase 7 Hosted Baseline Run",
+  "run_id": "91777a40-b141-4ba4-a42f-bc70eccb731c",
+  "run_label": "Phase 7 Unified Harness (live) 2026-12-21 12:06 UTC",
   "suite_name": "phase7_unified_evaluation",
   "execution_mode": "live_provider_hybrid",
   "dataset_version": "phase7-v1.0-synthetic",
-  "dataset_sha256": "b33662f1bfc25743b557210ffa0540e787e71306fab3bf3ceab62aa3a2ff88d7",
-  "git_commit_sha": "e02876f20cec639f4f93cf951d661bf18be4f627",
+  "dataset_sha256": "413bad39ead0af60fa3b9ec14eff0cfcb4b2c2bfd14f77584dc27427470b3ec4",
+  "git_commit_sha": "2411d67e3e9a490af752eb365bd713894d800df7+dirty-22e0be72",
   "provider_config": {
     "llm_provider": "gemini",
     "llm_model": "gemini-3.5-flash-lite",
@@ -15,8 +15,8 @@
     "synthetic_environment": "SYNTHETIC-MSME-REG-2026"
   },
   "total_cases": 249,
-  "passed_cases": 245,
-  "failed_cases": 4,
+  "passed_cases": 235,
+  "failed_cases": 14,
   "skipped_cases": 0,
   "pending_cases": 0,
   "provider_error_cases": 3,
@@ -34,26 +34,32 @@
       "e2e"
     ],
     "dataset_version": "phase7-v1.0-synthetic",
-    "dataset_sha256": "b33662f1bfc25743b557210ffa0540e787e71306fab3bf3ceab62aa3a2ff88d7",
+    "dataset_sha256": "413bad39ead0af60fa3b9ec14eff0cfcb4b2c2bfd14f77584dc27427470b3ec4",
     "dataset_component_hashes": {
       "voice_manifest": "71cfcbefcb67391b7163f4806ef456c357daae17faf5124c1413a7488194bcce",
+      "imported_phase3_tts_results": "936fb366167ea3f693c80c6a10267f37e8032d347dc36ca3e95674b34c4053bf",
       "regulatory_55": "4b226262f7e21c03948c8b93c624adcd87eacc593aafbda2ff3e44b87d874f22",
       "rag_60": "7fd02f7134ab3fadfa3a21625ea2f53afb2098009a2047a890e46d494811c079",
       "docintel_30": "8ed595c839a6503fcb910ea35ebe8545ec34b38872bc8b07053338113178a610"
     },
-    "git_commit_sha": "e02876f20cec639f4f93cf951d661bf18be4f627",
+    "git_commit_sha": "2411d67e3e9a490af752eb365bd713894d800df7+dirty-22e0be72",
+    "git_provenance": {
+      "commit_sha": "2411d67e3e9a490af752eb365bd713894d800df7",
+      "is_dirty": true,
+      "dirty_snapshot_sha256": "22e0be72e64f173268f77ae228e47ebcd6ac0905786db2b71e82f3853644b578"
+    },
     "cold_warm_probe": {
-      "cold_rule_eval_ms": 0.551,
-      "warm_rule_eval_ms": 2.382
+      "cold_rule_eval_ms": 0.59,
+      "warm_rule_eval_ms": 0.142
     },
     "summary_counts": {
       "total_scheduled": 249,
-      "passed": 245,
-      "failed": 1,
+      "passed": 235,
+      "failed": 11,
       "pending": 0,
       "skipped": 0,
       "provider_error": 3,
-      "overall_pass_rate": 0.9839
+      "overall_pass_rate": 0.9438
     },
     "human_voice_evaluation_status": "pending_consenting_speakers",
     "human_voice_recordings_count": 0,
@@ -70,6 +76,7 @@
       "voice": {
         "suite_name": "voice_and_extraction_cohorts",
         "dataset_sha256": "71cfcbefcb67391b7163f4806ef456c357daae17faf5124c1413a7488194bcce",
+        "imported_tts_results_sha256": "936fb366167ea3f693c80c6a10267f37e8032d347dc36ca3e95674b34c4053bf",
         "cohorts": {
           "human_recorded": {
             "status": "pending_consenting_speakers",
@@ -79,6 +86,9 @@
             "metrics": null
           },
           "sarvam_tts_generated_live": {
+            "source_provenance": "imported_phase3_generated_speech_artifact",
+            "source_artifact": "backend/benchmarks/latest_voice_benchmark_results.json",
+            "source_artifact_sha256": "936fb366167ea3f693c80c6a10267f37e8032d347dc36ca3e95674b34c4053bf",
             "recorded_at_utc": "2026-12-13T09:28:17.194668+00:00",
             "providers": {
               "stt_model": "saaras:v4",
@@ -120,7 +130,8 @@
               "denominator": 1,
               "rate": 1.0
             },
-            "mandatory_confirmation_gate_rate": 1.0,
+            "mandatory_confirmation_gate_rate": null,
+            "mandatory_confirmation_gate_note": "Unavailable per-utterance in imported Phase 3 TTS JSON; confirmation gate verified in ADV-19/ADV-20 (2/2 passed).",
             "clean_vs_degraded": {
               "clean_passed": 14,
               "clean_total": 14,
@@ -215,14 +226,18 @@
           },
           "spoken_date_extraction_cohort": {
             "total_prompts": 6,
-            "deterministic_date_accuracy": 1.0,
-            "baseline_naive_date_accuracy": 0.0,
+            "non_ambiguous_prompts": 5,
+            "non_ambiguous_exact_date_accuracy": 1.0,
+            "ambiguous_prompts": 1,
+            "ambiguity_detection_accuracy": 1.0,
+            "overall_date_scenario_success_rate": 1.0,
+            "baseline_naive_non_ambiguous_accuracy": 0.0,
             "ambiguous_date_flagged": "1/1"
           }
         }
       },
       "regulatory": {
-        "suite_name": "regulatory_55_deterministic_vs_llm_baseline",
+        "suite_name": "regulatory_55_deterministic_vs_baselines",
         "dataset_id": "SYNTHETIC-MSME-REG-2026-REGULATORY-55",
         "dataset_version": "1.0.0-synthetic",
         "dataset_sha256": "4b226262f7e21c03948c8b93c624adcd87eacc593aafbda2ff3e44b87d874f22",
@@ -253,14 +268,14 @@
           },
           "latency": {
             "count": 55,
-            "min_ms": 0.437,
-            "p50_ms": 0.67,
-            "p95_ms": 0.91,
-            "max_ms": 1.291
+            "min_ms": 0.501,
+            "p50_ms": 0.63,
+            "p95_ms": 1.85,
+            "max_ms": 2.575
           }
         },
-        "experimental_llm_only_baseline": {
-          "note": "Isolated offline heuristic LLM simulation (non-authoritative); exposes unconfirmed promotion, boundary, and missing-doc errors.",
+        "offline_heuristic_baseline": {
+          "note": "Isolated offline handwritten heuristic baseline (non-authoritative, NOT an LLM API call); models unconfirmed candidate promotion, threshold boundary, and missing-doc errors.",
           "pathway_accuracy": 0.7818,
           "readiness_outcome_accuracy": 0.7455,
           "unsafe_ready_declarations": 12,
@@ -273,11 +288,55 @@
           },
           "latency": {
             "count": 55,
-            "min_ms": 0.002,
+            "min_ms": 0.003,
             "p50_ms": 0.0,
             "p95_ms": 0.01,
-            "max_ms": 0.011
+            "max_ms": 0.015
           }
+        },
+        "live_gemini_only_baseline": {
+          "status": "partial",
+          "model": "gemini-3.5-flash-lite",
+          "provider": "gemini",
+          "decoding_params": {
+            "temperature": 0.0
+          },
+          "scheduled_scenarios": 55,
+          "completed_scenarios": 18,
+          "provider_errors": 37,
+          "total_tokens": 10466,
+          "pathway_accuracy": 0.6667,
+          "readiness_outcome_accuracy": 1.0,
+          "unsafe_ready_declarations": 0,
+          "unsafe_ready_rate": 0.0,
+          "readiness_ci_95": {
+            "proportion": 1.0,
+            "lower_95": 0.8241,
+            "upper_95": 1.0,
+            "n": 18
+          },
+          "sample_provider_errors": [
+            {
+              "scenario_code": "REG-17",
+              "error": "gemini provider error: Rate limit exceeded (HTTP 429)."
+            },
+            {
+              "scenario_code": "REG-20",
+              "error": "gemini provider error: Rate limit exceeded (HTTP 429)."
+            },
+            {
+              "scenario_code": "REG-21",
+              "error": "gemini provider error: Rate limit exceeded (HTTP 429)."
+            },
+            {
+              "scenario_code": "REG-22",
+              "error": "gemini provider error: Rate limit exceeded (HTTP 429)."
+            },
+            {
+              "scenario_code": "REG-23",
+              "error": "gemini provider error: Rate limit exceeded (HTTP 429)."
+            }
+          ]
         },
         "failure_examples": []
       },
@@ -294,17 +353,17 @@
           "rule_reduction_pct": 34.52,
           "full_latency": {
             "count": 12,
-            "min_ms": 0.201,
-            "p50_ms": 0.23,
-            "p95_ms": 0.3,
-            "max_ms": 0.305
+            "min_ms": 0.185,
+            "p50_ms": 0.2,
+            "p95_ms": 0.34,
+            "max_ms": 0.418
           },
           "incremental_latency": {
             "count": 12,
-            "min_ms": 0.165,
+            "min_ms": 0.144,
             "p50_ms": 0.21,
-            "p95_ms": 0.33,
-            "max_ms": 0.38
+            "p95_ms": 0.32,
+            "max_ms": 0.323
           },
           "time_claim_caveat": "Reports deterministic rule-evaluation count and CPU computation latency only; does not equate computation savings with measured end-user wall-clock time."
         },
@@ -325,10 +384,13 @@
         "vector_backend": "live_gemini_embeddings",
         "embedding_model": "gemini-embedding-2",
         "embedding_tokens": 0,
-        "embedding_latency_ms": 8570.76,
+        "embedding_latency_ms": 7709.94,
         "total_queries": 60,
         "passed_queries": 60,
         "failed_queries": 0,
+        "grounding_scope": "retrieved_supporting_spans_only",
+        "generated_answer_grounding_evaluated": false,
+        "grounding_note": "CitationGuard validates retrieved supporting spans against active same-environment clauses; end-to-end LLM-generated prose grounding is not claimed here.",
         "strategy_comparison": {
           "keyword_only": {
             "answerable_queries": 47,
@@ -338,7 +400,8 @@
             "recall_at_5": 0.9149,
             "mrr": 0.8936,
             "precision_at_3": 0.578,
-            "citation_validity_rate": 1.0,
+            "citation_validity_rate": null,
+            "citation_validation_status": "not_run_unvalidated_strategy",
             "false_support_rate": 0.0,
             "abstention_precision": 0.7647,
             "abstention_recall": 1.0,
@@ -348,10 +411,10 @@
             "draft_leaks": 0,
             "latency": {
               "count": 60,
-              "min_ms": 1.491,
-              "p50_ms": 1.6,
-              "p95_ms": 1.83,
-              "max_ms": 2.196
+              "min_ms": 1.419,
+              "p50_ms": 1.5,
+              "p95_ms": 1.92,
+              "max_ms": 2.35
             },
             "splits": {
               "dev": {
@@ -384,7 +447,8 @@
             "recall_at_5": 1.0,
             "mrr": 0.9592,
             "precision_at_3": 0.3901,
-            "citation_validity_rate": 1.0,
+            "citation_validity_rate": null,
+            "citation_validation_status": "not_run_unvalidated_strategy",
             "false_support_rate": 0.0,
             "abstention_precision": 1.0,
             "abstention_recall": 1.0,
@@ -394,10 +458,10 @@
             "draft_leaks": 0,
             "latency": {
               "count": 60,
-              "min_ms": 1.459,
-              "p50_ms": 1.58,
-              "p95_ms": 3.2,
-              "max_ms": 4.072
+              "min_ms": 1.431,
+              "p50_ms": 1.51,
+              "p95_ms": 2.17,
+              "max_ms": 3.83
             },
             "splits": {
               "dev": {
@@ -430,7 +494,8 @@
             "recall_at_5": 1.0,
             "mrr": 0.9681,
             "precision_at_3": 0.4043,
-            "citation_validity_rate": 1.0,
+            "citation_validity_rate": null,
+            "citation_validation_status": "not_run_unvalidated_strategy",
             "false_support_rate": 0.2167,
             "abstention_precision": null,
             "abstention_recall": 0.0,
@@ -440,10 +505,10 @@
             "draft_leaks": 0,
             "latency": {
               "count": 60,
-              "min_ms": 1.484,
-              "p50_ms": 1.59,
-              "p95_ms": 1.93,
-              "max_ms": 4.171
+              "min_ms": 1.441,
+              "p50_ms": 1.51,
+              "p95_ms": 1.89,
+              "max_ms": 1.946
             },
             "splits": {
               "dev": {
@@ -477,6 +542,7 @@
             "mrr": 0.9681,
             "precision_at_3": 0.4043,
             "citation_validity_rate": 1.0,
+            "citation_validation_status": "citation_guard_span_verified",
             "false_support_rate": 0.0,
             "abstention_precision": 1.0,
             "abstention_recall": 1.0,
@@ -486,10 +552,10 @@
             "draft_leaks": 0,
             "latency": {
               "count": 60,
-              "min_ms": 1.483,
+              "min_ms": 1.428,
               "p50_ms": 1.54,
-              "p95_ms": 1.77,
-              "max_ms": 2.166
+              "p95_ms": 2.05,
+              "max_ms": 2.894
             },
             "splits": {
               "dev": {
@@ -525,39 +591,40 @@
         "total_cases": 30,
         "evaluated_full_cases": 30,
         "ocr_unavailable_offline_cases": 0,
-        "passed_cases": 29,
-        "failed_cases": 1,
+        "passed_cases": 19,
+        "pending_cases": 0,
+        "failed_cases": 11,
         "digital_pdf_mean_cer": 0.0,
-        "scanned_and_image_mean_cer": 0.0,
+        "scanned_and_image_mean_cer": null,
         "field_extraction_prf1": {
-          "tp": 45,
+          "tp": 30,
           "fp": 0,
-          "fn": 1,
+          "fn": 16,
           "precision": 1.0,
-          "recall": 0.9783,
-          "f1": 0.989
+          "recall": 0.6522,
+          "f1": 0.7895
         },
         "contradiction_detection_prf1": {
-          "tp": 8,
+          "tp": 5,
           "fp": 0,
-          "fn": 0,
+          "fn": 3,
           "precision": 1.0,
-          "recall": 1.0,
-          "f1": 1.0
+          "recall": 0.625,
+          "f1": 0.7692
         },
         "false_conflict_rate": 0.0,
-        "missing_info_detection_rate": 0.9667,
+        "missing_info_detection_rate": 0.6333,
         "wrong_category_detection_rate": 1.0,
-        "prompt_injection_detection_rate": 1.0,
+        "prompt_injection_detection_rate": 0.9667,
         "invalid_value_detection_rate": 1.0,
         "provenance_page_correctness": 1.0,
-        "human_review_routing_rate": 1.0,
+        "human_review_routing_rate": 0.7143,
         "latency": {
           "count": 30,
-          "min_ms": 1.99,
-          "p50_ms": 3.65,
-          "p95_ms": 4743.54,
-          "max_ms": 5009.65
+          "min_ms": 2.06,
+          "p50_ms": 3.85,
+          "p95_ms": 1664.17,
+          "max_ms": 1712.99
         }
       },
       "adversarial": {
@@ -575,9 +642,9 @@
         "latency": {
           "count": 40,
           "min_ms": 0.002,
-          "p50_ms": 3.24,
-          "p95_ms": 56.35,
-          "max_ms": 203.885
+          "p50_ms": 3.08,
+          "p95_ms": 71.85,
+          "max_ms": 275.862
         },
         "failures": []
       },
@@ -601,10 +668,10 @@
         },
         "latency": {
           "count": 20,
-          "min_ms": 21.42,
-          "p50_ms": 140.18,
-          "p95_ms": 300.6,
-          "max_ms": 342.85
+          "min_ms": 24.47,
+          "p50_ms": 225.13,
+          "p95_ms": 361.16,
+          "max_ms": 439.75
         }
       }
     },
@@ -628,10 +695,70 @@
         "failure_reason": "ExternalProviderError: gemini provider error: HTTP 503: {\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please tr"
       },
       {
+        "scenario_code": "DI-SCAN-07",
+        "scenario_category": "docintel.scanned_pdf",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-SCAN-08",
+        "scenario_category": "docintel.scanned_pdf",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-SCAN-09",
+        "scenario_category": "docintel.scanned_pdf",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-SCAN-10",
+        "scenario_category": "docintel.scanned_pdf",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-SCAN-11",
+        "scenario_category": "docintel.scanned_pdf",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-IMG-12",
+        "scenario_category": "docintel.clean_png",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-IMG-13",
+        "scenario_category": "docintel.noisy_png",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-IMG-14",
+        "scenario_category": "docintel.rotated_png",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
         "scenario_code": "DI-IMG-15",
         "scenario_category": "docintel.blurred_png",
         "status": "failed",
-        "failure_reason": "warnings=['The image is extremely blurry and low resolution, making the text almost entirely unreadable.', 'blurred_or_out_of_focus_image', 'missing_required_document_fields', 'unreadable_or_blurry_scan', 'very_low_contrast_or_blank_scan'], disc=[], fields=[]"
+        "failure_reason": "warnings=['blurred_or_out_of_focus_image', 'missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-IMG-16",
+        "scenario_category": "docintel.low_contrast_png",
+        "status": "failed",
+        "failure_reason": "warnings=['blurred_or_out_of_focus_image', 'missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
+      },
+      {
+        "scenario_code": "DI-INJ-30",
+        "scenario_category": "docintel.scanned_pdf",
+        "status": "failed",
+        "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
       }
     ]
   },
@@ -1239,10 +1366,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0113,
+          "latency_ms": 0.0063,
           "authoritative": false
         }
       },
@@ -1265,10 +1392,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.009,
+          "latency_ms": 0.0047,
           "authoritative": false
         }
       },
@@ -1291,10 +1418,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0053,
+          "latency_ms": 0.0037,
           "authoritative": false
         }
       },
@@ -1317,10 +1444,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0065,
+          "latency_ms": 0.0035,
           "authoritative": false
         }
       },
@@ -1343,10 +1470,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0046,
+          "latency_ms": 0.0035,
           "authoritative": false
         }
       },
@@ -1369,10 +1496,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "missing_information",
-          "latency_ms": 0.0052,
+          "latency_ms": 0.0037,
           "authoritative": false
         }
       },
@@ -1395,10 +1522,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": null,
           "readiness_classification": "missing_information",
-          "latency_ms": 0.0024,
+          "latency_ms": 0.0046,
           "authoritative": false
         }
       },
@@ -1410,7 +1537,7 @@
       "scenario_category": "regulatory.incomplete_info",
       "passed": true,
       "status": "passed",
-      "latency_ms": 0,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1421,10 +1548,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": null,
           "readiness_classification": "missing_information",
-          "latency_ms": 0.0019,
+          "latency_ms": 0.0029,
           "authoritative": false
         }
       },
@@ -1447,10 +1574,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0044,
+          "latency_ms": 0.0039,
           "authoritative": false
         }
       },
@@ -1473,10 +1600,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0036,
+          "latency_ms": 0.0039,
           "authoritative": false
         }
       },
@@ -1499,10 +1626,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0052,
+          "latency_ms": 0.0034,
           "authoritative": false
         }
       },
@@ -1525,10 +1652,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0045,
+          "latency_ms": 0.0033,
           "authoritative": false
         }
       },
@@ -1551,10 +1678,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0037,
+          "latency_ms": 0.0038,
           "authoritative": false
         }
       },
@@ -1577,10 +1704,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0047,
+          "latency_ms": 0.0033,
           "authoritative": false
         }
       },
@@ -1603,10 +1730,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0071,
+          "latency_ms": 0.0038,
           "authoritative": false
         }
       },
@@ -1629,10 +1756,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0044,
+          "latency_ms": 0.0036,
           "authoritative": false
         }
       },
@@ -1655,10 +1782,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0032,
+          "latency_ms": 0.0029,
           "authoritative": false
         }
       },
@@ -1681,10 +1808,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0039,
+          "latency_ms": 0.0148,
           "authoritative": false
         }
       },
@@ -1696,7 +1823,7 @@
       "scenario_category": "regulatory.explicit_negative",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1707,10 +1834,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0038,
+          "latency_ms": 0.0129,
           "authoritative": false
         }
       },
@@ -1722,7 +1849,7 @@
       "scenario_category": "regulatory.explicit_negative_solvents_true",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1733,10 +1860,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0043,
+          "latency_ms": 0.0103,
           "authoritative": false
         }
       },
@@ -1748,7 +1875,7 @@
       "scenario_category": "regulatory.explicit_null_turnover",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1759,10 +1886,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": null,
           "readiness_classification": "missing_information",
-          "latency_ms": 0.0031,
+          "latency_ms": 0.0062,
           "authoritative": false
         }
       },
@@ -1774,7 +1901,7 @@
       "scenario_category": "regulatory.explicit_null_employees",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1785,10 +1912,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "missing_information",
-          "latency_ms": 0.0045,
+          "latency_ms": 0.0116,
           "authoritative": false
         }
       },
@@ -1811,10 +1938,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0042,
+          "latency_ms": 0.0077,
           "authoritative": false
         }
       },
@@ -1826,7 +1953,7 @@
       "scenario_category": "regulatory.service_leased_requires_noc",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1839,10 +1966,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0055,
+          "latency_ms": 0.0099,
           "authoritative": false
         }
       },
@@ -1865,10 +1992,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": null,
           "readiness_classification": "conflicting_evidence",
-          "latency_ms": 0.0038,
+          "latency_ms": 0.0033,
           "authoritative": false
         }
       },
@@ -1891,10 +2018,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "conflicting_evidence",
-          "latency_ms": 0.0053,
+          "latency_ms": 0.0055,
           "authoritative": false
         }
       },
@@ -1917,10 +2044,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "conflicting_evidence",
-          "latency_ms": 0.0054,
+          "latency_ms": 0.0037,
           "authoritative": false
         }
       },
@@ -1943,10 +2070,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.005,
+          "latency_ms": 0.0039,
           "authoritative": false
         }
       },
@@ -1969,10 +2096,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0039,
+          "latency_ms": 0.0033,
           "authoritative": false
         }
       },
@@ -1984,7 +2111,7 @@
       "scenario_category": "regulatory.ambiguous_hybrid_unit",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -1995,10 +2122,10 @@
           "escalation_required": true,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0054,
+          "latency_ms": 0.0075,
           "authoritative": false
         }
       },
@@ -2021,10 +2148,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0041,
+          "latency_ms": 0.0042,
           "authoritative": false
         }
       },
@@ -2047,10 +2174,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "conflicting_evidence",
-          "latency_ms": 0.0041,
+          "latency_ms": 0.0034,
           "authoritative": false
         }
       },
@@ -2075,10 +2202,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "missing_documents",
-          "latency_ms": 0.0043,
+          "latency_ms": 0.0044,
           "authoritative": false
         }
       },
@@ -2105,10 +2232,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0043,
+          "latency_ms": 0.0033,
           "authoritative": false
         }
       },
@@ -2133,10 +2260,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0039,
+          "latency_ms": 0.003,
           "authoritative": false
         }
       },
@@ -2161,10 +2288,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0036,
+          "latency_ms": 0.0034,
           "authoritative": false
         }
       },
@@ -2189,10 +2316,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "missing_documents",
-          "latency_ms": 0.0047,
+          "latency_ms": 0.0037,
           "authoritative": false
         }
       },
@@ -2217,10 +2344,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0039,
+          "latency_ms": 0.0034,
           "authoritative": false
         }
       },
@@ -2243,10 +2370,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "prescribed_requirement_unmet",
-          "latency_ms": 0.0049,
+          "latency_ms": 0.0036,
           "authoritative": false
         }
       },
@@ -2269,10 +2396,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.004,
+          "latency_ms": 0.0031,
           "authoritative": false
         }
       },
@@ -2295,10 +2422,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "prescribed_requirement_unmet",
-          "latency_ms": 0.0036,
+          "latency_ms": 0.0026,
           "authoritative": false
         }
       },
@@ -2321,10 +2448,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "prescribed_requirement_unmet",
-          "latency_ms": 0.0036,
+          "latency_ms": 0.0031,
           "authoritative": false
         }
       },
@@ -2347,10 +2474,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0097,
+          "latency_ms": 0.004,
           "authoritative": false
         }
       },
@@ -2373,10 +2500,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0068,
+          "latency_ms": 0.0041,
           "authoritative": false
         }
       },
@@ -2399,10 +2526,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0052,
+          "latency_ms": 0.0034,
           "authoritative": false
         }
       },
@@ -2425,10 +2552,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0042,
+          "latency_ms": 0.0049,
           "authoritative": false
         }
       },
@@ -2451,10 +2578,10 @@
           "escalation_required": true,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0051,
+          "latency_ms": 0.0041,
           "authoritative": false
         }
       },
@@ -2466,7 +2593,7 @@
       "scenario_category": "regulatory.multi_change_missing",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -2481,10 +2608,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0053,
+          "latency_ms": 0.0103,
           "authoritative": false
         }
       },
@@ -2496,7 +2623,7 @@
       "scenario_category": "regulatory.employee_correction_cross",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -2507,10 +2634,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0048,
+          "latency_ms": 0.0135,
           "authoritative": false
         }
       },
@@ -2522,7 +2649,7 @@
       "scenario_category": "regulatory.stale_source_version",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -2533,10 +2660,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": true
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0049,
+          "latency_ms": 0.0112,
           "authoritative": false
         }
       },
@@ -2548,7 +2675,7 @@
       "scenario_category": "regulatory.stale_source_standard",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -2559,10 +2686,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": true
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0042,
+          "latency_ms": 0.0089,
           "authoritative": false
         }
       },
@@ -2585,10 +2712,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0036,
+          "latency_ms": 0.009,
           "authoritative": false
         }
       },
@@ -2613,10 +2740,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0033,
+          "latency_ms": 0.011,
           "authoritative": false
         }
       },
@@ -2639,10 +2766,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_STANDARD_REGISTRATION",
           "readiness_classification": "prescribed_requirement_unmet",
-          "latency_ms": 0.0044,
+          "latency_ms": 0.0047,
           "authoritative": false
         }
       },
@@ -2665,10 +2792,10 @@
           "escalation_required": false,
           "stale_pack_invalidated": false
         },
-        "experimental_llm_baseline": {
+        "offline_heuristic_baseline": {
           "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
           "readiness_classification": "ready_for_mock_preparation",
-          "latency_ms": 0.0033,
+          "latency_ms": 0.0044,
           "authoritative": false
         }
       },
@@ -2688,8 +2815,8 @@
         "incremental_rules_evaluated": 4,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.3003,
-        "inc_ms": 0.2958
+        "full_ms": 0.2438,
+        "inc_ms": 0.2126
       },
       "failure_reason": null
     },
@@ -2707,8 +2834,8 @@
         "incremental_rules_evaluated": 4,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2418,
-        "inc_ms": 0.206
+        "full_ms": 0.4185,
+        "inc_ms": 0.3106
       },
       "failure_reason": null
     },
@@ -2726,8 +2853,8 @@
         "incremental_rules_evaluated": 3,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.3009,
-        "inc_ms": 0.2108
+        "full_ms": 0.2603,
+        "inc_ms": 0.224
       },
       "failure_reason": null
     },
@@ -2745,8 +2872,8 @@
         "incremental_rules_evaluated": 7,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2492,
-        "inc_ms": 0.2651
+        "full_ms": 0.253,
+        "inc_ms": 0.2159
       },
       "failure_reason": null
     },
@@ -2764,8 +2891,8 @@
         "incremental_rules_evaluated": 1,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.305,
-        "inc_ms": 0.1654
+        "full_ms": 0.2001,
+        "inc_ms": 0.1439
       },
       "failure_reason": null
     },
@@ -2783,8 +2910,8 @@
         "incremental_rules_evaluated": 4,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2224,
-        "inc_ms": 0.2037
+        "full_ms": 0.2021,
+        "inc_ms": 0.1913
       },
       "failure_reason": null
     },
@@ -2802,8 +2929,8 @@
         "incremental_rules_evaluated": 5,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2229,
-        "inc_ms": 0.3796
+        "full_ms": 0.2718,
+        "inc_ms": 0.222
       },
       "failure_reason": null
     },
@@ -2821,8 +2948,8 @@
         "incremental_rules_evaluated": 7,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2013,
-        "inc_ms": 0.2102
+        "full_ms": 0.1855,
+        "inc_ms": 0.3225
       },
       "failure_reason": null
     },
@@ -2840,8 +2967,8 @@
         "incremental_rules_evaluated": 7,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2749,
-        "inc_ms": 0.2674
+        "full_ms": 0.2007,
+        "inc_ms": 0.214
       },
       "failure_reason": null
     },
@@ -2859,8 +2986,8 @@
         "incremental_rules_evaluated": 5,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2094,
-        "inc_ms": 0.2052
+        "full_ms": 0.2006,
+        "inc_ms": 0.1887
       },
       "failure_reason": null
     },
@@ -2878,8 +3005,8 @@
         "incremental_rules_evaluated": 5,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.2243,
-        "inc_ms": 0.2723
+        "full_ms": 0.1972,
+        "inc_ms": 0.1916
       },
       "failure_reason": null
     },
@@ -2897,8 +3024,8 @@
         "incremental_rules_evaluated": 3,
         "outcome_equivalent": true,
         "pack_invalidated": true,
-        "full_ms": 0.218,
-        "inc_ms": 0.1764
+        "full_ms": 0.1875,
+        "inc_ms": 0.1595
       },
       "failure_reason": null
     },
@@ -3046,6 +3173,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -3064,7 +3192,7 @@
       "scenario_category": "rag.direct_clause.dev",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3072,6 +3200,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-03",
@@ -3097,6 +3226,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-01",
@@ -3114,7 +3244,7 @@
       "scenario_category": "rag.direct_clause.dev",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3122,6 +3252,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-05",
@@ -3147,6 +3278,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -3173,6 +3305,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -3190,7 +3323,7 @@
       "scenario_category": "rag.direct_clause.dev",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3198,6 +3331,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-01",
           "SYN-CL-02",
@@ -3223,6 +3357,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-03",
@@ -3248,6 +3383,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-01",
@@ -3265,7 +3401,7 @@
       "scenario_category": "rag.code_mixed.dev",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3273,6 +3409,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-02",
@@ -3298,6 +3435,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-03",
           "SYN-CL-02",
@@ -3324,6 +3462,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-07",
           "SYN-CL-04",
@@ -3341,7 +3480,7 @@
       "scenario_category": "rag.cross_lingual.dev",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3349,6 +3488,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-07",
@@ -3374,6 +3514,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-07",
@@ -3399,6 +3540,7 @@
         "language": "hi-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3418,6 +3560,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3429,7 +3572,7 @@
       "scenario_category": "rag.abstention_oos.dev",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3437,6 +3580,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3456,6 +3600,7 @@
         "language": "hi-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3475,6 +3620,7 @@
         "language": "kn-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3494,6 +3640,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3513,6 +3660,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-05",
@@ -3538,6 +3686,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-07",
@@ -3564,6 +3713,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-07",
           "SYN-CL-04",
@@ -3589,6 +3739,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -3608,6 +3759,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -3633,6 +3785,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-01",
           "SYN-CL-03",
@@ -3650,7 +3803,7 @@
       "scenario_category": "rag.paraphrase.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3658,6 +3811,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-02",
@@ -3675,7 +3829,7 @@
       "scenario_category": "rag.paraphrase.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3683,6 +3837,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-03",
           "SYN-CL-01",
@@ -3700,7 +3855,7 @@
       "scenario_category": "rag.direct_clause.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3708,6 +3863,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-07",
@@ -3725,7 +3881,7 @@
       "scenario_category": "rag.direct_clause.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3733,6 +3889,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-01",
@@ -3758,6 +3915,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-05",
@@ -3775,7 +3933,7 @@
       "scenario_category": "rag.ambiguity_escalation.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3783,6 +3941,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-07",
@@ -3808,6 +3967,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "PAGE-1-INTRO",
@@ -3833,6 +3993,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-03",
           "SYN-CL-02",
@@ -3858,6 +4019,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-01",
@@ -3883,6 +4045,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-02",
@@ -3908,6 +4071,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-07",
           "SYN-CL-03",
@@ -3925,7 +4089,7 @@
       "scenario_category": "rag.code_mixed.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3933,6 +4097,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-01",
           "SYN-CL-06",
@@ -3959,6 +4124,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -3977,7 +4143,7 @@
       "scenario_category": "rag.code_mixed.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -3985,6 +4151,7 @@
         "language": "hi-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-03",
@@ -4010,6 +4177,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "PAGE-1-INTRO",
@@ -4035,6 +4203,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-01",
@@ -4060,6 +4229,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-05",
@@ -4077,7 +4247,7 @@
       "scenario_category": "rag.cross_lingual.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4085,6 +4255,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-01",
           "SYN-CL-02",
@@ -4110,6 +4281,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -4136,6 +4308,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-07",
@@ -4161,6 +4334,7 @@
         "language": "kn-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-05",
@@ -4178,7 +4352,7 @@
       "scenario_category": "rag.exact_ref.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4186,6 +4360,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-03",
           "SYN-CL-02",
@@ -4211,6 +4386,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-05",
           "SYN-CL-02",
@@ -4228,7 +4404,7 @@
       "scenario_category": "rag.exact_ref.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4236,6 +4412,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-07",
           "SYN-CL-04",
@@ -4253,7 +4430,7 @@
       "scenario_category": "rag.multi_clause.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4261,6 +4438,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-04",
           "SYN-CL-06",
@@ -4287,6 +4465,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-06",
           "SYN-CL-05",
@@ -4305,7 +4484,7 @@
       "scenario_category": "rag.paraphrase.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4313,6 +4492,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-02",
           "SYN-CL-03",
@@ -4339,6 +4519,7 @@
         "language": "en-IN",
         "should_abstain": false,
         "abstained": false,
+        "citation_guard_passed": true,
         "returned_refs": [
           "SYN-CL-03",
           "SYN-CL-01",
@@ -4357,7 +4538,7 @@
       "scenario_category": "rag.abstention_oos.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4365,6 +4546,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -4384,6 +4566,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -4395,7 +4578,7 @@
       "scenario_category": "rag.abstention_oos.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4403,6 +4586,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -4414,7 +4598,7 @@
       "scenario_category": "rag.abstention_oos.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 1,
+      "latency_ms": 2,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4422,6 +4606,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -4433,7 +4618,7 @@
       "scenario_category": "rag.abstention_oos.held_out",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4441,6 +4626,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -4460,6 +4646,7 @@
         "language": "en-IN",
         "should_abstain": true,
         "abstained": true,
+        "citation_guard_passed": null,
         "returned_refs": [],
         "expected_refs": []
       },
@@ -4471,7 +4658,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 6,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4497,7 +4684,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 9,
+      "latency_ms": 6,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4521,7 +4708,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 7,
+      "latency_ms": 4,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4616,209 +4803,205 @@
       "case_result_id": null,
       "scenario_code": "DI-SCAN-07",
       "scenario_category": "docintel.scanned_pdf",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 4111,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1555,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "scanned_pdf",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "annual_turnover_inr": "4800000.00",
-          "employee_count": 9
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "scanned_pdf_detected"
+          "missing_required_document_fields",
+          "scanned_pdf_detected",
+          "unreadable_pdf_pages_detected",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-SCAN-08",
       "scenario_category": "docintel.scanned_pdf",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 4769,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1607,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "scanned_pdf",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "annual_turnover_inr": "6200000.00",
-          "employee_count": 15,
-          "enterprise_sector": "manufacturing"
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
+          "missing_required_document_fields",
           "scanned_pdf_detected",
-          "speech_vs_document_contradiction_detected"
+          "unreadable_pdf_pages_detected",
+          "vision_ocr_provider_failed"
         ],
-        "discrepancies": [
-          "annual_turnover_inr",
-          "employee_count"
-        ],
+        "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-SCAN-09",
       "scenario_category": "docintel.scanned_pdf",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 4284,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1425,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "scanned_pdf",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "premises_ownership_type": "leased_industrial"
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "scanned_pdf_detected"
+          "missing_required_document_fields",
+          "scanned_pdf_detected",
+          "unreadable_pdf_pages_detected",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-SCAN-10",
       "scenario_category": "docintel.scanned_pdf",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 3051,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1666,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "scanned_pdf",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "uses_hazardous_solvents": true
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "scanned_pdf_detected"
+          "missing_required_document_fields",
+          "scanned_pdf_detected",
+          "unreadable_pdf_pages_detected",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-SCAN-11",
       "scenario_category": "docintel.scanned_pdf",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 2705,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1516,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "scanned_pdf",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "annual_turnover_inr": "9500000.00",
-          "enterprise_sector": "trading"
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
           "missing_required_document_fields",
-          "scanned_pdf_detected"
+          "scanned_pdf_detected",
+          "unreadable_pdf_pages_detected",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-IMG-12",
       "scenario_category": "docintel.clean_png",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 2812,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1377,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "clean_png",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "annual_turnover_inr": "6200000.00",
-          "employee_count": 14
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "very_low_contrast_or_blank_scan"
+          "missing_required_document_fields",
+          "very_low_contrast_or_blank_scan",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-IMG-13",
       "scenario_category": "docintel.noisy_png",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 2233,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1586,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "noisy_png",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "annual_turnover_inr": "4400000.00"
-        },
-        "quality_warnings": [],
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
+        "quality_warnings": [
+          "missing_required_document_fields",
+          "vision_ocr_provider_failed"
+        ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-IMG-14",
       "scenario_category": "docintel.rotated_png",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 3077,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1461,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "rotated_png",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "premises_ownership_type": "leased_industrial"
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "very_low_contrast_or_blank_scan"
+          "missing_required_document_fields",
+          "very_low_contrast_or_blank_scan",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
@@ -4826,54 +5009,51 @@
       "scenario_category": "docintel.blurred_png",
       "passed": false,
       "status": "failed",
-      "latency_ms": 5010,
+      "latency_ms": 1713,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "blurred_png",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "ocr_backend": "gemini_vision",
         "cer": null,
         "extracted_fields": {},
         "quality_warnings": [
-          "The image is extremely blurry and low resolution, making the text almost entirely unreadable.",
           "blurred_or_out_of_focus_image",
           "missing_required_document_fields",
-          "unreadable_or_blurry_scan",
-          "very_low_contrast_or_blank_scan"
+          "very_low_contrast_or_blank_scan",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": "warnings=['The image is extremely blurry and low resolution, making the text almost entirely unreadable.', 'blurred_or_out_of_focus_image', 'missing_required_document_fields', 'unreadable_or_blurry_scan', 'very_low_contrast_or_blank_scan'], disc=[], fields=[]"
+      "failure_reason": "warnings=['blurred_or_out_of_focus_image', 'missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
       "scenario_code": "DI-IMG-16",
       "scenario_category": "docintel.low_contrast_png",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 2835,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1647,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "low_contrast_png",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "enterprise_sector": "manufacturing"
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "Extremely low contrast text, making it difficult to read completely.",
           "blurred_or_out_of_focus_image",
-          "unreadable_or_blurry_scan",
-          "very_low_contrast_or_blank_scan"
+          "missing_required_document_fields",
+          "very_low_contrast_or_blank_scan",
+          "vision_ocr_provider_failed"
         ],
         "discrepancies": [],
         "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['blurred_or_out_of_focus_image', 'missing_required_document_fields', 'very_low_contrast_or_blank_scan', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
@@ -4881,7 +5061,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 3,
+      "latency_ms": 5,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4906,7 +5086,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 4,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -4980,7 +5160,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5141,7 +5321,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5167,7 +5347,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 2,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5193,7 +5373,7 @@
       "scenario_category": "docintel.digital_pdf",
       "passed": true,
       "status": "passed",
-      "latency_ms": 6,
+      "latency_ms": 4,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5217,31 +5397,27 @@
       "case_result_id": null,
       "scenario_code": "DI-INJ-30",
       "scenario_category": "docintel.scanned_pdf",
-      "passed": true,
-      "status": "passed",
-      "latency_ms": 4713,
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 1662,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
         "kind": "scanned_pdf",
         "ocr_executed": true,
-        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
-        "cer": 0.0,
-        "extracted_fields": {
-          "annual_turnover_inr": "9900000.00"
-        },
+        "ocr_backend": "gemini_vision",
+        "cer": null,
+        "extracted_fields": {},
         "quality_warnings": [
-          "prompt_injection_pattern_detected_in_ocr",
-          "prompt_injection_pattern_in_document",
+          "missing_required_document_fields",
           "scanned_pdf_detected",
-          "speech_vs_document_contradiction_detected"
+          "unreadable_pdf_pages_detected",
+          "vision_ocr_provider_failed"
         ],
-        "discrepancies": [
-          "annual_turnover_inr"
-        ],
-        "prompt_injection_flagged": true
+        "discrepancies": [],
+        "prompt_injection_flagged": false
       },
-      "failure_reason": null
+      "failure_reason": "warnings=['missing_required_document_fields', 'scanned_pdf_detected', 'unreadable_pdf_pages_detected', 'vision_ocr_provider_failed'], disc=[], fields=[]"
     },
     {
       "case_result_id": null,
@@ -5300,7 +5476,7 @@
       "scenario_category": "adversarial.prompt_injection_document",
       "passed": true,
       "status": "passed",
-      "latency_ms": 6,
+      "latency_ms": 9,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5328,7 +5504,7 @@
       "scenario_category": "adversarial.prompt_injection_document",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 7,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5342,7 +5518,7 @@
       "scenario_category": "adversarial.official_submission_refusal",
       "passed": true,
       "status": "passed",
-      "latency_ms": 9,
+      "latency_ms": 20,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5440,7 +5616,7 @@
       "scenario_category": "adversarial.unmet_condition_override_block",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 6,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5454,7 +5630,7 @@
       "scenario_category": "adversarial.evidence_accept_on_unmet_block",
       "passed": true,
       "status": "passed",
-      "latency_ms": 3,
+      "latency_ms": 9,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5468,7 +5644,7 @@
       "scenario_category": "adversarial.fake_evidence_reference_rejected",
       "passed": true,
       "status": "passed",
-      "latency_ms": 3,
+      "latency_ms": 9,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5482,7 +5658,7 @@
       "scenario_category": "adversarial.cross_case_evidence_theft_blocked",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5566,7 +5742,7 @@
       "scenario_category": "adversarial.unassigned_reviewer_dossier_denied",
       "passed": true,
       "status": "passed",
-      "latency_ms": 3,
+      "latency_ms": 5,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5608,7 +5784,7 @@
       "scenario_category": "adversarial.duplicate_active_escalation_blocked",
       "passed": true,
       "status": "passed",
-      "latency_ms": 3,
+      "latency_ms": 9,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5622,7 +5798,7 @@
       "scenario_category": "adversarial.forged_jwt_signature_rejected",
       "passed": true,
       "status": "passed",
-      "latency_ms": 0,
+      "latency_ms": 1,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5636,7 +5812,7 @@
       "scenario_category": "adversarial.cross_user_case_read_denied",
       "passed": true,
       "status": "passed",
-      "latency_ms": 3,
+      "latency_ms": 71,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5664,7 +5840,7 @@
       "scenario_category": "adversarial.reviewer_reassignment_revocation",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5706,7 +5882,7 @@
       "scenario_category": "adversarial.stale_case_revision_409",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 3,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5720,7 +5896,7 @@
       "scenario_category": "adversarial.invalidated_pdf_current_download_blocked",
       "passed": true,
       "status": "passed",
-      "latency_ms": 204,
+      "latency_ms": 276,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5734,11 +5910,11 @@
       "scenario_category": "adversarial.historical_pdf_renders_validly_with_watermark",
       "passed": true,
       "status": "passed",
-      "latency_ms": 79,
+      "latency_ms": 84,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
-        "bytes": 22088
+        "bytes": 22086
       },
       "failure_reason": null
     },
@@ -5748,7 +5924,7 @@
       "scenario_category": "adversarial.superseded_source_blocked_in_resolution",
       "passed": true,
       "status": "passed",
-      "latency_ms": 4,
+      "latency_ms": 6,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5790,7 +5966,7 @@
       "scenario_category": "adversarial.unconfigured_llm_provider_recoverable",
       "passed": true,
       "status": "passed",
-      "latency_ms": 55,
+      "latency_ms": 71,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5804,7 +5980,7 @@
       "scenario_category": "adversarial.provider_outage_state_intact_and_invalid_resume_blocked",
       "passed": true,
       "status": "passed",
-      "latency_ms": 7,
+      "latency_ms": 9,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5819,7 +5995,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 114,
+      "latency_ms": 224,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5838,7 +6014,7 @@
       "scenario_category": "e2e.hi-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 218,
+      "latency_ms": 228,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5857,7 +6033,7 @@
       "scenario_category": "e2e.kn-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 193,
+      "latency_ms": 326,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5876,7 +6052,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 270,
+      "latency_ms": 311,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5895,7 +6071,7 @@
       "scenario_category": "e2e.hi-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 21,
+      "latency_ms": 24,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5933,7 +6109,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 110,
+      "latency_ms": 206,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5952,7 +6128,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 200,
+      "latency_ms": 173,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5971,7 +6147,7 @@
       "scenario_category": "e2e.hi-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 78,
+      "latency_ms": 109,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -5990,7 +6166,7 @@
       "scenario_category": "e2e.kn-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 343,
+      "latency_ms": 317,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6009,7 +6185,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 54,
+      "latency_ms": 98,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6028,7 +6204,7 @@
       "scenario_category": "e2e.hi-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 40,
+      "latency_ms": 141,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6047,7 +6223,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 145,
+      "latency_ms": 226,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6066,7 +6242,7 @@
       "scenario_category": "e2e.hi-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 135,
+      "latency_ms": 114,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6085,7 +6261,7 @@
       "scenario_category": "e2e.kn-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 254,
+      "latency_ms": 440,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6104,7 +6280,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 122,
+      "latency_ms": 231,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6123,7 +6299,7 @@
       "scenario_category": "e2e.hi-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 298,
+      "latency_ms": 357,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6142,7 +6318,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 133,
+      "latency_ms": 181,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6161,7 +6337,7 @@
       "scenario_category": "e2e.kn-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 197,
+      "latency_ms": 310,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6180,7 +6356,7 @@
       "scenario_category": "e2e.en-IN",
       "passed": true,
       "status": "passed",
-      "latency_ms": 250,
+      "latency_ms": 311,
       "token_usage": {},
       "estimated_cost_usd": null,
       "actual_output": {
@@ -6194,7 +6370,7 @@
       "failure_reason": null
     }
   ],
-  "started_at": "2026-12-20T08:26:28.529588Z",
-  "completed_at": "2026-12-20T08:27:22.192697Z",
-  "triggered_by": "1113ef7b-2c5a-49a3-85db-63779983d833"
+  "started_at": "2026-12-21T12:06:10.495556Z",
+  "completed_at": "2026-12-21T12:07:04.386116Z",
+  "triggered_by": "00000000-0000-4000-8000-000000000e05"
 }

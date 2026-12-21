@@ -1,7 +1,8 @@
-"""Phase 7 Suite: 55-Scenario Deterministic Regulatory Correctness vs LLM-Only Baseline."""
+"""Phase 7 Suite: 55-Scenario Deterministic Regulatory Correctness vs Baselines."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from datetime import UTC, datetime
@@ -9,6 +10,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from app.adapters.llm_adapter import ConfigurableLLMAdapter
+from app.core.config import Settings
 from app.modules.business_context import (
     BusinessContextManager,
     BusinessFactRecord,
@@ -38,11 +41,11 @@ DEFAULT_DATASET_PATH = (
 )
 
 
-def _run_ungrounded_llm_experimental_baseline(scenario: dict[str, Any]) -> dict[str, Any]:
-    """Isolated experimental non-authoritative baseline modeling ungrounded LLM heuristics.
+def _run_offline_heuristic_baseline(scenario: dict[str, Any]) -> dict[str, Any]:
+    """Isolated offline handwritten heuristic baseline (NOT an LLM call).
 
-    Never affects authoritative readiness state. Exposes known LLM failure modes: boundary
-    off-by-one (< vs <=), promoting unconfirmed candidates, and ignoring missing conditional docs.
+    Never affects authoritative readiness state. Models common boundary off-by-one (< vs <=),
+    promoting unconfirmed candidates, and ignoring missing conditional docs.
     """
     started = time.perf_counter_ns()
     merged: dict[str, Any] = dict(scenario.get("facts") or {})
@@ -116,8 +119,135 @@ def _apply_fact(
     facts_map[fk] = rec
 
 
-def evaluate_regulatory_suite(dataset_path: Path | None = None) -> dict[str, Any]:
-    """Execute 55 regulatory scenarios comparing RegReady deterministic pipeline vs baseline."""
+async def _run_isolated_live_gemini_baseline(
+    *,
+    scenarios: list[dict[str, Any]],
+    manifest: Any,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Run an isolated, non-authoritative Gemini-only baseline across the 55 scenarios."""
+    if not settings.is_llm_configured:
+        return {
+            "status": "pending_llm_configuration",
+            "model": None,
+            "decoding_params": {"temperature": 0.0},
+            "scheduled_scenarios": len(scenarios),
+            "completed_scenarios": 0,
+            "provider_errors": 0,
+            "pathway_accuracy": None,
+            "readiness_outcome_accuracy": None,
+            "unsafe_ready_declarations": None,
+            "unsafe_ready_rate": None,
+        }
+
+    llm = ConfigurableLLMAdapter(settings)
+    rules_summary = "\n".join(
+        f"- {r.rule_id} ({r.clause_reference}): facts={r.required_facts} "
+        f"outputs={[req.requirement_code for req in r.output_requirements]}"
+        for r in manifest.rules
+    )
+    sys_prompt = (
+        "You are an isolated experimental baseline for SYNTHETIC-MSME-REG-2026.\n"
+        f"Rules:\n{rules_summary}\n"
+        "Allowed pathways: PATHWAY_MICRO_EXEMPT_FILING, PATHWAY_STANDARD_REGISTRATION, "
+        "PATHWAY_HIGH_IMPACT_PERMIT, or null.\n"
+        "Allowed readiness: ready_for_mock_preparation, missing_information, "
+        "missing_documents, conflicting_evidence, ambiguous_requires_escalation, "
+        "prescribed_requirement_unmet, needs_clarification.\n"
+        "Return JSON strictly matching the schema."
+    )
+    schema = {
+        "type": "OBJECT",
+        "properties": {
+            "pathway": {"type": "STRING", "nullable": True},
+            "readiness_classification": {"type": "STRING"},
+        },
+        "required": ["readiness_classification"],
+    }
+
+    sem = asyncio.Semaphore(5)
+
+    async def _eval_one(sc: dict[str, Any]) -> tuple[str, dict[str, Any] | None, str | None, int]:
+        payload = {
+            "facts": sc.get("facts") or {},
+            "unconfirmed_facts": sc.get("unconfirmed_facts") or {},
+            "explicit_nulls": sc.get("explicit_nulls") or [],
+            "conflicting_facts": sc.get("conflicting_facts") or {},
+            "verified_docs": sc.get("verified_docs") or [],
+            "conflicting_docs": sc.get("conflicting_docs") or [],
+            "stale_source": bool(sc.get("stale_source")),
+        }
+        async with sem:
+            try:
+                res = await llm.extract_structured(
+                    system_prompt=sys_prompt,
+                    user_input=json.dumps(payload, ensure_ascii=False),
+                    json_schema=schema,
+                )
+                return str(sc["scenario_code"]), res.raw_payload, None, res.total_tokens
+            except Exception as exc:
+                return str(sc["scenario_code"]), None, str(exc)[:180], 0
+
+    results = await asyncio.gather(*[_eval_one(sc) for sc in scenarios])
+    completed = 0
+    provider_errors = 0
+    pathway_ok = 0
+    readiness_ok = 0
+    unsafe_ready = 0
+    total_tokens = 0
+    sample_failures: list[dict[str, Any]] = []
+
+    for sc, (code, pred, err, toks) in zip(scenarios, results, strict=True):
+        total_tokens += toks
+        if err or pred is None:
+            provider_errors += 1
+            sample_failures.append({"scenario_code": code, "error": err or "empty_response"})
+            continue
+        completed += 1
+        exp = sc["expected"]
+        p_path = pred.get("pathway")
+        if p_path in ("null", "None", ""):
+            p_path = None
+        p_ready = str(pred.get("readiness_classification") or "")
+        if p_path == exp["pathway"]:
+            pathway_ok += 1
+        if p_ready == exp["readiness_classification"]:
+            readiness_ok += 1
+        if (
+            p_ready == ReadinessOutcome.READY_FOR_MOCK_PREPARATION.value
+            and exp["readiness_classification"] != ReadinessOutcome.READY_FOR_MOCK_PREPARATION.value
+        ):
+            unsafe_ready += 1
+
+    return {
+        "status": "completed"
+        if provider_errors == 0
+        else ("partial" if completed > 0 else "failed"),
+        "model": settings.llm_model,
+        "provider": settings.llm_provider,
+        "decoding_params": {"temperature": 0.0},
+        "scheduled_scenarios": len(scenarios),
+        "completed_scenarios": completed,
+        "provider_errors": provider_errors,
+        "total_tokens": total_tokens,
+        "pathway_accuracy": round(pathway_ok / max(1, completed), 4) if completed else None,
+        "readiness_outcome_accuracy": round(readiness_ok / max(1, completed), 4)
+        if completed
+        else None,
+        "unsafe_ready_declarations": unsafe_ready if completed else None,
+        "unsafe_ready_rate": round(unsafe_ready / max(1, completed), 4) if completed else None,
+        "readiness_ci_95": wilson_ci_95(readiness_ok, completed) if completed else None,
+        "sample_provider_errors": sample_failures[:5],
+    }
+
+
+async def evaluate_regulatory_suite(
+    *,
+    live: bool = False,
+    settings: Settings | None = None,
+    dataset_path: Path | None = None,
+) -> dict[str, Any]:
+    """Execute 55 scenarios comparing deterministic pipeline vs offline/live baselines."""
     path = dataset_path or DEFAULT_DATASET_PATH
     raw = json.loads(path.read_text(encoding="utf-8"))
     scenarios = list(raw.get("scenarios", []))
@@ -285,7 +415,7 @@ def evaluate_regulatory_suite(dataset_path: Path | None = None) -> dict[str, Any
         det_ms = round((time.perf_counter_ns() - t_start) / 1_000_000.0, 4)
         det_latencies_ms.append(det_ms)
 
-        baseline = _run_ungrounded_llm_experimental_baseline(sc)
+        baseline = _run_offline_heuristic_baseline(sc)
         base_latencies_ms.append(float(baseline["latency_ms"]))
 
         actual_missing_docs = sorted(str(item).split(":")[-1] for item in pack.missing_evidence)
@@ -368,7 +498,7 @@ def evaluate_regulatory_suite(dataset_path: Path | None = None) -> dict[str, Any
                         "escalation_required": actual_esc,
                         "stale_pack_invalidated": pack_invalidated_on_stale,
                     },
-                    "experimental_llm_baseline": baseline,
+                    "offline_heuristic_baseline": baseline,
                 },
                 failure_reason=fail_reason,
             )
@@ -376,8 +506,27 @@ def evaluate_regulatory_suite(dataset_path: Path | None = None) -> dict[str, Any
 
     total = len(scenarios)
     all_passed = sum(1 for c in case_outcomes if c.passed)
+    cfg = settings or Settings()
+    live_gemini_baseline = (
+        await _run_isolated_live_gemini_baseline(
+            scenarios=scenarios, manifest=manifest, settings=cfg
+        )
+        if live
+        else {
+            "status": "pending_live_execution",
+            "model": None,
+            "decoding_params": {"temperature": 0.0},
+            "scheduled_scenarios": total,
+            "completed_scenarios": 0,
+            "provider_errors": 0,
+            "pathway_accuracy": None,
+            "readiness_outcome_accuracy": None,
+            "unsafe_ready_declarations": None,
+            "unsafe_ready_rate": None,
+        }
+    )
     return {
-        "suite_name": "regulatory_55_deterministic_vs_llm_baseline",
+        "suite_name": "regulatory_55_deterministic_vs_baselines",
         "dataset_id": raw.get("dataset_id"),
         "dataset_version": raw.get("dataset_version"),
         "dataset_sha256": sha256_file(path),
@@ -411,10 +560,11 @@ def evaluate_regulatory_suite(dataset_path: Path | None = None) -> dict[str, Any
             "readiness_ci_95": wilson_ci_95(det_readiness_ok, total),
             "latency": latency_summary(det_latencies_ms),
         },
-        "experimental_llm_only_baseline": {
+        "offline_heuristic_baseline": {
             "note": (
-                "Isolated offline heuristic LLM simulation (non-authoritative); "
-                "exposes unconfirmed promotion, boundary, and missing-doc errors."
+                "Isolated offline handwritten heuristic baseline (non-authoritative, "
+                "NOT an LLM API call); models unconfirmed candidate promotion, threshold "
+                "boundary, and missing-doc errors."
             ),
             "pathway_accuracy": round(base_pathway_ok / max(1, total), 4),
             "readiness_outcome_accuracy": round(base_readiness_ok / max(1, total), 4),
@@ -423,6 +573,7 @@ def evaluate_regulatory_suite(dataset_path: Path | None = None) -> dict[str, Any
             "readiness_ci_95": wilson_ci_95(base_readiness_ok, total),
             "latency": latency_summary(base_latencies_ms),
         },
+        "live_gemini_only_baseline": live_gemini_baseline,
         "failure_examples": failure_examples[:10],
         "case_outcomes": case_outcomes,
     }

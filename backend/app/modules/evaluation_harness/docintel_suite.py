@@ -309,7 +309,7 @@ async def evaluate_docintel_suite(
             EvaluationCaseOutcome(
                 scenario_code=code,
                 scenario_category=f"docintel.{kind}",
-                passed=bool(case_ok),
+                passed=(status == "passed"),
                 status=status,
                 latency_ms=int(round(lat_ms)),
                 actual_output={
@@ -344,8 +344,9 @@ async def evaluate_docintel_suite(
         "total_cases": total,
         "evaluated_full_cases": total - ocr_pending,
         "ocr_unavailable_offline_cases": ocr_pending,
-        "passed_cases": sum(1 for c in case_outcomes if c.passed),
-        "failed_cases": sum(1 for c in case_outcomes if not c.passed),
+        "passed_cases": sum(1 for c in case_outcomes if c.status == "passed"),
+        "pending_cases": ocr_pending,
+        "failed_cases": sum(1 for c in case_outcomes if c.status == "failed"),
         "digital_pdf_mean_cer": round(sum(digital_cers) / len(digital_cers), 4)
         if digital_cers
         else None,

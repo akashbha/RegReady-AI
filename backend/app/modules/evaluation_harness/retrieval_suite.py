@@ -320,6 +320,7 @@ async def evaluate_retrieval_suite(
                         break
                 mrr_sum += rr
 
+                guard_verdict_ok = False
                 if strat == "hybrid_citation_guard" and raw_results and not abstained:
                     top = raw_results[0]
                     span = top.chunk.clause_text[:160].strip()
@@ -341,21 +342,20 @@ async def evaluate_retrieval_suite(
                     cit_total += 1
                     if guard.valid_citations and not guard.suppressed:
                         cit_valid += 1
+                        guard_verdict_ok = True
                     else:
                         false_support += 1
-                elif raw_results and not abstained:
-                    cit_total += 1
-                    cit_valid += 1
-                elif strat == "hybrid_raw_rrf" and refs:
-                    cit_total += 1
-                    cit_valid += 1
 
             # Record detailed per-query outcomes cleanly for primary guarded strategy
             if strat == "hybrid_citation_guard":
                 q_ok = (
                     abstained
                     if should_abs
-                    else (not abstained and bool(expected.intersection(set(refs[:3]))))
+                    else (
+                        not abstained
+                        and guard_verdict_ok
+                        and bool(expected.intersection(set(refs[:3])))
+                    )
                 )
                 case_outcomes.append(
                     EvaluationCaseOutcome(
@@ -369,6 +369,7 @@ async def evaluate_retrieval_suite(
                             "language": q["language"],
                             "should_abstain": should_abs,
                             "abstained": abstained,
+                            "citation_guard_passed": None if should_abs else guard_verdict_ok,
                             "returned_refs": refs[:3],
                             "expected_refs": sorted(expected),
                         },
@@ -376,7 +377,8 @@ async def evaluate_retrieval_suite(
                         if q_ok
                         else (
                             f"Expected {sorted(expected) or 'ABSTAIN'}, "
-                            f"got {'ABSTAIN' if abstained else refs[:3]}"
+                            f"got {'ABSTAIN' if abstained else refs[:3]} "
+                            f"(guard_ok={guard_verdict_ok})"
                         ),
                     )
                 )
@@ -391,8 +393,13 @@ async def evaluate_retrieval_suite(
             "mrr": round(mrr_sum / max(1, ans_total), 4),
             "precision_at_3": round(prec3_sum / max(1, ans_total), 4),
             "citation_validity_rate": round(cit_valid / max(1, cit_total), 4)
-            if cit_total > 0
+            if (strat == "hybrid_citation_guard" and cit_total > 0)
             else None,
+            "citation_validation_status": (
+                "citation_guard_span_verified"
+                if strat == "hybrid_citation_guard"
+                else "not_run_unvalidated_strategy"
+            ),
             "false_support_rate": round(false_support / float(len(queries)), 4),
             "abstention_precision": abs_prf1["precision"],
             "abstention_recall": abs_prf1["recall"],
@@ -427,6 +434,12 @@ async def evaluate_retrieval_suite(
         "total_queries": len(queries),
         "passed_queries": guarded_passed,
         "failed_queries": len(queries) - guarded_passed,
+        "grounding_scope": "retrieved_supporting_spans_only",
+        "generated_answer_grounding_evaluated": False,
+        "grounding_note": (
+            "CitationGuard validates retrieved supporting spans against active same-environment "
+            "clauses; end-to-end LLM-generated prose grounding is not claimed here."
+        ),
         "strategy_comparison": strategy_reports,
         "case_outcomes": case_outcomes,
     }

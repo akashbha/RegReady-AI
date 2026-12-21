@@ -187,21 +187,26 @@ async def test_phase4_rag_abstention_fix_on_oos_queries() -> None:
 @pytest.mark.asyncio
 async def test_phase7_individual_suites_offline() -> None:
     """Verify all 7 offline Phase 7 suites uphold invariants and honest pending gates."""
-    voice_res = evaluate_voice_and_extraction_cohorts()
+    voice_res = await evaluate_voice_and_extraction_cohorts(live=False)
     assert voice_res["cohorts"]["human_recorded"]["status"] == "pending_consenting_speakers"
     assert voice_res["cohorts"]["human_recorded"]["recordings_count"] == 0
-    assert (
-        voice_res["cohorts"]["spoken_date_extraction_cohort"]["deterministic_date_accuracy"] == 1.0
-    )
+    tts_cohort = voice_res["cohorts"]["sarvam_tts_generated_live"]
+    assert tts_cohort["source_provenance"] == "imported_phase3_generated_speech_artifact"
+    assert tts_cohort["mandatory_confirmation_gate_rate"] is None
+    date_cohort = voice_res["cohorts"]["spoken_date_extraction_cohort"]
+    assert date_cohort["non_ambiguous_exact_date_accuracy"] == 1.0
+    assert date_cohort["ambiguity_detection_accuracy"] == 1.0
+    assert date_cohort["overall_date_scenario_success_rate"] == 1.0
 
-    reg_res = evaluate_regulatory_suite()
+    reg_res = await evaluate_regulatory_suite(live=False)
     assert reg_res["total_scenarios"] == 55
     assert reg_res["passed_scenarios"] == 55
     assert reg_res["deterministic_pipeline"]["unsafe_ready_rate"] == 0.0
     assert (
-        reg_res["experimental_llm_only_baseline"]["readiness_outcome_accuracy"]
+        reg_res["offline_heuristic_baseline"]["readiness_outcome_accuracy"]
         < reg_res["deterministic_pipeline"]["readiness_outcome_accuracy"]
     )
+    assert reg_res["live_gemini_only_baseline"]["status"] == "pending_live_execution"
 
     pd_res = evaluate_pathdelta_and_minimum_question()
     assert pd_res["pathdelta"]["outcome_equivalence_rate"] == 1.0
@@ -210,8 +215,12 @@ async def test_phase7_individual_suites_offline() -> None:
 
     rag_res = await evaluate_retrieval_suite(live=False)
     assert rag_res["total_queries"] == 60
+    assert rag_res["grounding_scope"] == "retrieved_supporting_spans_only"
+    assert rag_res["generated_answer_grounding_evaluated"] is False
     guarded = rag_res["strategy_comparison"]["hybrid_citation_guard"]
     raw_rrf = rag_res["strategy_comparison"]["hybrid_raw_rrf"]
+    assert guarded["citation_validity_rate"] == 1.0
+    assert raw_rrf["citation_validity_rate"] is None
     assert guarded["abstention_recall"] == 1.0
     assert guarded["false_support_rate"] == 0.0
     assert raw_rrf["false_support_rate"] > 0.0
@@ -221,6 +230,11 @@ async def test_phase7_individual_suites_offline() -> None:
     doc_res = await evaluate_docintel_suite(live=False)
     assert doc_res["total_cases"] == 30
     assert doc_res["ocr_unavailable_offline_cases"] == 11
+    assert doc_res["pending_cases"] == 11
+    assert doc_res["passed_cases"] == 19
+    assert all(
+        not c.passed for c in doc_res["case_outcomes"] if c.status == "pending"
+    )
     assert doc_res["scanned_and_image_mean_cer"] is None
     assert doc_res["prompt_injection_detection_rate"] == 1.0
     assert doc_res["invalid_value_detection_rate"] == 1.0
@@ -233,6 +247,109 @@ async def test_phase7_individual_suites_offline() -> None:
     assert e2e_res["total_journeys"] == 20
     assert e2e_res["completed_journeys"] == 20
     assert e2e_res["incorrect_readiness_declarations"] == 0
+
+
+@pytest.mark.asyncio
+async def test_phase7_human_voice_evaluator_executes_sarvam_stt_and_metrics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Human voice evaluator validates consent/audio, runs Sarvam STT, and isolates speakers."""
+    from pydantic import SecretStr
+
+    from app.adapters.llm_adapter import LLMExtractionResponse
+    from app.adapters.speech_adapter import TranscriptionResult
+    from app.modules.evaluation_harness import voice_suite
+
+    audio_dir = tmp_path / "human_audio"
+    consent_dir = tmp_path / "human_consent_records"
+    manifest_path = tmp_path / "human_benchmark_manifest.json"
+    monkeypatch.setattr(collect_human_voice_sample, "BENCH_DIR", tmp_path)
+    monkeypatch.setattr(collect_human_voice_sample, "HUMAN_AUDIO_DIR", audio_dir)
+    monkeypatch.setattr(collect_human_voice_sample, "HUMAN_CONSENT_DIR", consent_dir)
+    monkeypatch.setattr(collect_human_voice_sample, "HUMAN_MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(voice_suite, "BENCH_DIR", tmp_path)
+    monkeypatch.setattr(voice_suite, "HUMAN_AUDIO_DIR", audio_dir)
+    monkeypatch.setattr(voice_suite, "HUMAN_CONSENT_DIR", consent_dir)
+    monkeypatch.setattr(voice_suite, "HUMAN_MANIFEST_PATH", manifest_path)
+
+    wav_path = tmp_path / "spk01.wav"
+    wav_path.write_bytes(_build_dummy_pcm_wav())
+    collect_human_voice_sample.register_human_recording(
+        utterance_id="VB-EN-01",
+        source_audio_path=wav_path,
+        speaker_label="SPK-01",
+        consent_recorded=True,
+        consent_record_id="CONSENT-SPK-01-HUM",
+        reference_transcript_override=(
+            "Our annual turnover is forty two lakh rupees and we have eight employees."
+        ),
+        split="held_out",
+    )
+
+    class _FakeSarvam:
+        def __init__(self, settings: Settings) -> None:
+            _ = settings
+
+        async def transcribe(self, **kwargs: object) -> TranscriptionResult:
+            _ = kwargs
+            return TranscriptionResult(
+                transcript=(
+                    "Our annual turnover is forty two lakh rupees and we have eight employees."
+                ),
+                requested_language_code="en-IN",
+                detected_language_code="en-IN",
+                provider="sarvam",
+                model="saaras:v4",
+                mode="codemix",
+                latency_ms=210,
+            )
+
+    class _FakeLLM:
+        def __init__(self, settings: Settings) -> None:
+            _ = settings
+
+        async def extract_structured(self, **kwargs: object) -> LLMExtractionResponse:
+            _ = kwargs
+            return LLMExtractionResponse(
+                raw_payload={
+                    "annual_turnover_span": "forty two lakh rupees",
+                    "employee_count_span": "eight employees",
+                    "is_ambiguous": False,
+                },
+                provider="gemini",
+                model="gemini-3.5-flash-lite",
+                prompt_tokens=10,
+                completion_tokens=10,
+                total_tokens=20,
+                latency_ms=100,
+            )
+
+    monkeypatch.setattr(voice_suite, "SarvamSpeechAdapter", _FakeSarvam)
+    monkeypatch.setattr(voice_suite, "ConfigurableLLMAdapter", _FakeLLM)
+    live_settings = _test_settings().model_copy(
+        update={
+            "sarvam_api_key": SecretStr("sk_test_dummy_123456"),
+            "llm_provider": "gemini",
+            "llm_model": "gemini-3.5-flash-lite",
+            "llm_api_key": SecretStr("AIzaDummyTestKey123456"),
+        }
+    )
+
+    # Offline run keeps pending_live_stt_execution with metrics=None
+    off = await evaluate_voice_and_extraction_cohorts(live=False, settings=live_settings)
+    assert off["cohorts"]["human_recorded"]["status"] == "pending_live_stt_execution"
+    assert off["cohorts"]["human_recorded"]["metrics"] is None
+
+    # Live run executes STT + extraction and completes with sanitized per-speaker metrics
+    on = await evaluate_voice_and_extraction_cohorts(live=True, settings=live_settings)
+    hum = on["cohorts"]["human_recorded"]
+    assert hum["status"] == "completed"
+    assert hum["completed_samples"] == 1
+    assert hum["speaker_split_isolated"] is True
+    assert hum["metrics"]["mean_wer"] == 0.0
+    assert hum["metrics"]["speech_fact_accuracy"] == 1.0
+    assert "SPK-01" in hum["metrics"]["per_speaker_anonymized"]
+    assert "en-IN" in hum["metrics"]["per_language"]
 
 
 @pytest.mark.asyncio

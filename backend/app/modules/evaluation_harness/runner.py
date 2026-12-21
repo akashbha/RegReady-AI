@@ -17,7 +17,10 @@ from app.modules.evaluation_harness import EvaluationCaseOutcome, EvaluationRunR
 from app.modules.evaluation_harness.adversarial_suite import evaluate_adversarial_suite
 from app.modules.evaluation_harness.docintel_suite import evaluate_docintel_suite
 from app.modules.evaluation_harness.e2e_workflow_suite import evaluate_e2e_workflows
-from app.modules.evaluation_harness.metrics_utils import current_git_commit_sha
+from app.modules.evaluation_harness.metrics_utils import (
+    current_git_commit_sha,
+    git_worktree_provenance,
+)
 from app.modules.evaluation_harness.pathdelta_mq_suite import (
     evaluate_pathdelta_and_minimum_question,
 )
@@ -88,14 +91,18 @@ async def run_unified_phase7_evaluation(
     dataset_hashes: dict[str, str] = {}
 
     if "voice" in selected:
-        res_v = evaluate_voice_and_extraction_cohorts()
+        res_v = await evaluate_voice_and_extraction_cohorts(live=live, settings=cfg)
         all_case_outcomes.extend(res_v.pop("case_outcomes", []))
         if res_v.get("dataset_sha256"):
             dataset_hashes["voice_manifest"] = str(res_v["dataset_sha256"])
+        if res_v.get("imported_tts_results_sha256"):
+            dataset_hashes["imported_phase3_tts_results"] = str(
+                res_v["imported_tts_results_sha256"]
+            )
         suite_summaries["voice"] = res_v
 
     if "regulatory" in selected:
-        res_r = evaluate_regulatory_suite()
+        res_r = await evaluate_regulatory_suite(live=live, settings=cfg)
         all_case_outcomes.extend(res_r.pop("case_outcomes", []))
         if res_r.get("dataset_sha256"):
             dataset_hashes["regulatory_55"] = str(res_r["dataset_sha256"])
@@ -140,6 +147,12 @@ async def run_unified_phase7_evaluation(
     # Strict DB total = passed + failed + pending + skipped + provider_error
     total_cases = len(all_case_outcomes)
     non_passing = total_cases - passed_count
+    git_prov = git_worktree_provenance()
+    git_sha_label = (
+        f"{git_prov['commit_sha']}+dirty-{str(git_prov['dirty_snapshot_sha256'])[:8]}"
+        if git_prov.get("is_dirty") and git_prov.get("dirty_snapshot_sha256")
+        else str(git_prov.get("commit_sha") or current_git_commit_sha())
+    )
 
     combined_hash = hashlib.sha256(
         json.dumps(dataset_hashes, sort_keys=True).encode("utf-8")
@@ -181,7 +194,8 @@ async def run_unified_phase7_evaluation(
         "dataset_version": "phase7-v1.0-synthetic",
         "dataset_sha256": combined_hash,
         "dataset_component_hashes": dataset_hashes,
-        "git_commit_sha": current_git_commit_sha(),
+        "git_commit_sha": git_sha_label,
+        "git_provenance": git_prov,
         "cold_warm_probe": cold_warm,
         "summary_counts": {
             "total_scheduled": total_cases,
