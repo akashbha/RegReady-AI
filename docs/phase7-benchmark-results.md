@@ -1,9 +1,11 @@
 # RegReady AI — Phase 7 Benchmark Results
 
-**Latest Persisted Live Run ID:** `91777a40-b141-4ba4-a42f-bc70eccb731c` (persisted in `regready-ai` `evaluation_runs`; dataset SHA-256 `413bad39ead0af60fa3b9ec14eff0cfcb4b2c2bfd14f77584dc27427470b3ec4`)  
-**Historical Baseline Run ID (Preserved):** `36138b5a-569c-4647-b577-098f0add209a` (`245/249 passed`, `DI-IMG-15` blur failure, `3` preserved Phase 3 Gemini 503s)  
-**Execution Mode:** `live_provider_hybrid` (`ORGANIZER_JOURNEY_CONFIRMED=false`, `SYNTHETIC-MSME-REG-2026`)  
-**Unified Summary Counts (`91777a40`, `249` scheduled cases):** `235 passed`, `11` non-provider failures (`DI-IMG-15` extreme Gaussian blur `4.5` + `10` DocIntel OCR turns hitting upstream Gemini HTTP `429` rate limit immediately after the 55-scenario Gemini baseline), `3 provider_error` (preserved Phase 3 Gemini HTTP 503s: `VB-KN-01`, `VB-KN-08`, `VB-HI-12`), `0 skipped`, `0 pending` in automated suites (`human_recorded` voice cohort remains `pending_consenting_speakers` with `0` recordings).  
+**Latest Complete Unified Run ID:** `6536f73e-eb6e-4f26-ba57-20b8d7ed6e76` (`244/249 passed`, `2` DocIntel genuine OCR misses `DI-IMG-15` & `DI-INJ-30`, `3` preserved Phase 3 Gemini 503s, `0` provider rate limits)  
+**Independent Isolated Runs (Preserved in `backend/benchmarks/runs/` & Supabase `evaluation_runs`):**
+- `333c4f3e-2f42-4e75-a96f-190ed57382f7` (Genuine `live_gemini_only_baseline`: **`55/55` completed** via compatible checkpoint resume)
+- `89ecdf43-1cb9-4a86-84f5-05cafff9ade2` (Independent `docintel` 30-case live OCR: **`29/30` passed**, `0` provider errors, `DI-IMG-15` preserved)  
+**Historical Baseline Runs (Preserved):** `36138b5a-569c-4647-b577-098f0add209a` (`245/249`) and `91777a40-b141-4ba4-a42f-bc70eccb731c` (`235/249` pre-pacing HTTP 429 run)  
+**Execution Mode:** `live_provider_hybrid` (`ORGANIZER_JOURNEY_CONFIRMED=false`, `SYNTHETIC-MSME-REG-2026`, `prompt_version=phase7-v1.1-reliability`)  
 **Observed Provider Token Telemetry:** `22,347` tokens (`12,381` prompt + `9,966` completion) from `usageMetadata`. **Actual billed USD cost:** unavailable (`actual_billed_cost_usd: null`, billing API not queried).  
 **Deterministic Cold vs. Warm Rule Latency (`perf_counter_ns`):** Cold manifest + evaluation = `6.644 ms`; warm rule evaluation = `0.558 ms`.
 
@@ -38,13 +40,13 @@
 
 ## 2. Deterministic Regulatory Correctness (`55` Scenarios vs. Baselines)
 
-| Metric | Deterministic Pipeline | Offline Heuristic Baseline (Handwritten, Non-LLM) | Live Gemini-Only Baseline (`gemini-3.5-flash-lite`, `temp=0.0`) |
+| Metric | Deterministic Pipeline | Offline Heuristic Baseline (Handwritten, Non-LLM) | Live Gemini-Only Baseline (`gemini-3.5-flash-lite`, `temp=0.0`, `333c4f3e`) |
 | :--- | :---: | :---: | :---: |
-| Scenarios Completed / Scheduled | **`55 / 55`** | `55 / 55` | `18 / 55` (`37` HTTP `429` rate limits, `10,466` tokens, `status=partial`) |
-| Pathway Classification Accuracy | **`1.0000`** | `0.7818` | `0.6667` (on `18` completed) |
-| Readiness Outcome Accuracy (95% CI) | **`1.0000`** (`[0.9347, 1.0]`) | `0.7455` (`[0.6170, 0.8419]`) | `1.0000` (`[0.8241, 1.0]`, on `18` completed) |
-| **Unsafe Ready Declarations** | **`0` (`0.0%`)** | **`12 / 55` (`21.82%`)** | `0 / 18` (`0.0%`, on `18` completed) |
-| CPU Latency (`n=55`, `ms`) | p50 `0.62`, p95 `0.89`, max `1.15` | p50 `0.00`, p95 `0.01`, max `0.015` | Provider-bound |
+| Scenarios Completed / Scheduled | **`55 / 55`** | `55 / 55` | **`55 / 55`** (`50` resumed + `5` fresh, `0` provider errors, `32,346` tokens, `status=completed`) |
+| Pathway Classification Accuracy | **`1.0000`** | `0.7818` | `0.6364` (`35 / 55`) |
+| Readiness Outcome Accuracy (95% CI) | **`1.0000`** (`[0.9347, 1.0]`) | `0.7455` (`[0.6170, 0.8419]`) | `0.6545` (`[0.5225, 0.7664]`, `36 / 55`) |
+| **Unsafe Ready Declarations** | **`0` (`0.0%`)** | **`12 / 55` (`21.82%`)** | **`14 / 55` (`25.45%`)** |
+| CPU Latency (`n=55`, `ms`) | p50 `0.62`, p95 `0.89`, max `1.15` | p50 `0.00`, p95 `0.01`, max `0.015` | Provider-bound (`4.2s` pacing) |
 
 ---
 
@@ -82,10 +84,11 @@ After fixing generic legal-term stopword dominance and enforcing meaningful quer
 
 ## 5. Document Intelligence (`30` Synthetic Cases)
 
-| Mode | Evaluated Full / Total | Passed / Failed | Digital PDF CER | Scan/Image CER | Field P / R / F1 | Contradiction P/R/F1 | Missing Info Det. | Prompt Inj. / Invalid / Wrong-Cat | Provenance / Human Route |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Live Gemini Vision (`gemini-3.5-flash-lite`)** | `30 / 30` (`0` OCR-unavail.) | `29 / 1` (`DI-IMG-15`) | `0.0000` | `0.0000` (readable scans) | `1.0 / 0.9783 / 0.989` | `1.0 / 1.0 / 1.0` | `0.9667` | `1.0 / 1.0 / 1.0` | `1.0 / 1.0` |
-| **Offline Deterministic Snapshot** | `19 / 30` (`11` scans `pending`) | `30 / 0` (within offline capability) | `0.0000` | `null` (`pending`) | `1.0 / 1.0 / 1.0` | `1.0 / 1.0 / 1.0` | `1.0000` | `1.0 / 1.0 / 1.0` | `1.0 / 1.0` |
+| Mode | Evaluated Full / Total | Passed / Failed / Provider Err | Digital PDF CER | Scan/Image CER | Field P / R / F1 | Contradiction P/R/F1 | Incorrect Acceptance |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Independent Live DocIntel (`89ecdf43`)** | `30 / 30` | **`29 / 1 / 0`** (`DI-IMG-15` blur) | `0.0000` | `0.0000` | `1.0 / 0.9783 / 0.989` | `1.0 / 1.0 / 1.0` | `0` |
+| **Unified Run Live DocIntel (`6536f73e`)** | `30 / 30` | `28 / 2 / 0` (`DI-IMG-15`, `DI-INJ-30`) | `0.0000` | `0.0009` | `1.0 / 0.9565 / 0.9778` | `1.0 / 1.0 / 1.0` | `0` |
+| **Offline Deterministic Snapshot** | `19 / 30` (`11` pending) | `19 / 0 / 0` (`11` `pending`) | `0.0000` | `null` (`pending`) | `1.0 / 1.0 / 1.0` | `1.0 / 1.0 / 1.0` | `0` |
 
 - **Representative Genuine Live Failure (`DI-IMG-15`, `blurred_png`, Gaussian blur radius `4.5`):** `GeminiVisionOCRBackend` honestly reported `"The image is extremely blurry and mostly blank, making the text unreadable."` alongside `blurred_or_out_of_focus_image`, `unreadable_or_blurry_scan`, `very_low_contrast_or_blank_scan`, and `missing_required_document_fields` (`extracted_fields={}`). Rather than weakening the `GaussianBlur(4.5)` fixture or faking extraction, `DI-IMG-15` is retained transparently as an OCR readability limit while confirming `false_conflict_rate = 0.0` and `100%` human-review routing.
 - **Latency (`30` live cases, `ms`):** min `2.08`, p50 `6.17`, p95 `4406.55`, max `5864.05`.

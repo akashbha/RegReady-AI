@@ -28,7 +28,9 @@ All Phase 7 datasets contain **100% synthetic, fictional Indian MSME development
 | [SPEAKER_INSTRUCTIONS.md](../backend/benchmarks/human_recording_kit/SPEAKER_INSTRUCTIONS.md) | Quiet & naturally noisy setup, fictional business guidance, and strict PII prohibition |
 | [ANNOTATION_GUIDE.md](../backend/benchmarks/human_recording_kit/ANNOTATION_GUIDE.md) | Reference-transcript normalization & expected-fact tagging standard |
 | [human_manifest_template.json](../backend/benchmarks/human_recording_kit/human_manifest_template.json) | Anonymized `SPK-XX` cohort manifest schema |
-| [collect_human_voice_sample.py](../backend/scripts/collect_human_voice_sample.py) | CLI validator rejecting missing consent, un-anonymized speaker IDs, Aadhaar/PAN PII regexes, or invalid audio containers |
+| [collect_human_voice_sample.py](../backend/scripts/collect_human_voice_sample.py) | CLI validator rejecting missing explicit consent flags, speaker split overlap, unsafe paths, duplicate registrations, Aadhaar/PAN PII regexes, or invalid audio containers |
+| [phase7-human-recording-collection-plan.md](phase7-human-recording-collection-plan.md) | Practical 10–12 speaker (`dev` vs `held_out`) prompt allocation & PowerShell workflow |
+| `backend/benchmarks/runs/phase7_eval_<run_id>.json` & `.csv` | Immutable versioned benchmark artifacts per run ID (`latest_phase7_evaluation_report.*` updated only on complete 7-suite runs) |
 
 ---
 

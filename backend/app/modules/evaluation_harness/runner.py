@@ -41,8 +41,10 @@ ALL_PHASE7_SUITES: tuple[str, ...] = (
 )
 
 BENCHMARKS_DIR = Path(__file__).resolve().parents[3] / "benchmarks"
+RUNS_DIR = BENCHMARKS_DIR / "runs"
 REPORT_JSON_PATH = BENCHMARKS_DIR / "latest_phase7_evaluation_report.json"
 REPORT_CSV_PATH = BENCHMARKS_DIR / "latest_phase7_evaluation_report.csv"
+EVALUATION_PROMPT_VERSION = "phase7-v1.1-reliability"
 
 
 def _measure_cold_vs_warm_rule_latency() -> dict[str, float]:
@@ -190,13 +192,56 @@ async def run_unified_phase7_evaluation(
         "environment": "SYNTHETIC-MSME-REG-2026",
         "organizer_journey_confirmed": bool(cfg.organizer_journey_confirmed),
         "execution_mode": exec_mode,
+        "prompt_version": EVALUATION_PROMPT_VERSION,
         "selected_suites": list(selected),
+        "is_complete_unified_run": set(selected) == set(ALL_PHASE7_SUITES),
         "dataset_version": "phase7-v1.0-synthetic",
         "dataset_sha256": combined_hash,
         "dataset_component_hashes": dataset_hashes,
         "git_commit_sha": git_sha_label,
         "git_provenance": git_prov,
         "cold_warm_probe": cold_warm,
+        "per_suite_denominators": {
+            "voice": int(
+                suite_summaries.get("voice", {})
+                .get("cohorts", {})
+                .get("sarvam_tts_generated_live", {})
+                .get("scheduled_samples", 0)
+            )
+            + int(
+                suite_summaries.get("voice", {})
+                .get("cohorts", {})
+                .get("spoken_date_extraction_cohort", {})
+                .get("total_prompts", 0)
+            )
+            + int(
+                suite_summaries.get("voice", {})
+                .get("cohorts", {})
+                .get("human_recorded", {})
+                .get("registered_samples", 0)
+            ),
+            "regulatory": int(suite_summaries.get("regulatory", {}).get("total_scenarios", 0)),
+            "pathdelta": int(
+                suite_summaries.get("pathdelta", {}).get("pathdelta", {}).get("transition_cases", 0)
+            )
+            + int(
+                suite_summaries.get("pathdelta", {})
+                .get("minimum_question", {})
+                .get("cases_evaluated", 0)
+            ),
+            "rag": int(suite_summaries.get("rag", {}).get("total_queries", 0)),
+            "docintel": int(suite_summaries.get("docintel", {}).get("total_cases", 0)),
+            "adversarial": int(suite_summaries.get("adversarial", {}).get("total_cases", 0)),
+            "e2e": int(suite_summaries.get("e2e", {}).get("total_journeys", 0)),
+        },
+        "retry_history": (
+            list(
+                suite_summaries.get("regulatory", {})
+                .get("live_gemini_only_baseline", {})
+                .get("retry_history", [])
+            )
+            + list(suite_summaries.get("docintel", {}).get("retry_history", []))
+        )[:40],
         "summary_counts": {
             "total_scheduled": total_cases,
             "passed": passed_count,
@@ -293,11 +338,23 @@ def export_evaluation_run_csv(run: EvaluationRunRecord) -> str:
 
 
 def write_sanitized_report_artifacts(run: EvaluationRunRecord) -> tuple[Path, Path]:
-    """Write sanitized JSON & CSV outputs cleanly to backend/benchmarks/."""
+    """Write immutable run-ID artifacts and update latest report ONLY for complete unified runs."""
     BENCHMARKS_DIR.mkdir(parents=True, exist_ok=True)
-    REPORT_JSON_PATH.write_text(
-        json.dumps(run.model_dump(mode="json"), indent=2, ensure_ascii=False),
-        encoding="utf-8",
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    json_str = json.dumps(run.model_dump(mode="json"), indent=2, ensure_ascii=False)
+    csv_str = export_evaluation_run_csv(run)
+
+    versioned_json = RUNS_DIR / f"phase7_eval_{run.run_id}.json"
+    versioned_csv = RUNS_DIR / f"phase7_eval_{run.run_id}.csv"
+    versioned_json.write_text(json_str, encoding="utf-8")
+    versioned_csv.write_text(csv_str, encoding="utf-8")
+
+    selected = set(run.metrics.get("selected_suites") or [])
+    is_complete = bool(run.metrics.get("is_complete_unified_run")) or (
+        selected == set(ALL_PHASE7_SUITES)
     )
-    REPORT_CSV_PATH.write_text(export_evaluation_run_csv(run), encoding="utf-8")
-    return REPORT_JSON_PATH, REPORT_CSV_PATH
+    if is_complete:
+        REPORT_JSON_PATH.write_text(json_str, encoding="utf-8")
+        REPORT_CSV_PATH.write_text(csv_str, encoding="utf-8")
+        return REPORT_JSON_PATH, REPORT_CSV_PATH
+    return versioned_json, versioned_csv

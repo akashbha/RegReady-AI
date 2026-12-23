@@ -118,6 +118,7 @@ class ExternalProviderError(RegReadyError):
         *,
         status_code: int = status.HTTP_502_BAD_GATEWAY,
         retryable: bool = True,
+        retry_after_seconds: float | None = None,
     ):
         super().__init__(
             code="external_provider_error",
@@ -126,6 +127,7 @@ class ExternalProviderError(RegReadyError):
         )
         self.provider = provider
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
 
 
 class RateLimitExceededError(RegReadyError):

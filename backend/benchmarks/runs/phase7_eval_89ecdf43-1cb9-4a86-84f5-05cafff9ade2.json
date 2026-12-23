@@ -1,0 +1,929 @@
+{
+  "run_id": "89ecdf43-1cb9-4a86-84f5-05cafff9ade2",
+  "run_label": "Phase 7 Unified Harness (live) 2026-12-23 17:10 UTC",
+  "suite_name": "phase7_unified_evaluation",
+  "execution_mode": "live_provider_hybrid",
+  "dataset_version": "phase7-v1.0-synthetic",
+  "dataset_sha256": "6e785cd8c47c59f90e2b1be9210a43951b38b1fa438d8edac27962fa6a393ef6",
+  "git_commit_sha": "9f5e020f11bf4357fe433ed8a9c2fa8d194f5f59+dirty-41829295",
+  "provider_config": {
+    "llm_provider": "gemini",
+    "llm_model": "gemini-3.5-flash-lite",
+    "stt_model": "saaras:v4",
+    "tts_model": "bulbul:v4-flash",
+    "live_providers_invoked": true,
+    "synthetic_environment": "SYNTHETIC-MSME-REG-2026"
+  },
+  "total_cases": 30,
+  "passed_cases": 29,
+  "failed_cases": 1,
+  "skipped_cases": 0,
+  "pending_cases": 0,
+  "provider_error_cases": 0,
+  "metrics": {
+    "environment": "SYNTHETIC-MSME-REG-2026",
+    "organizer_journey_confirmed": false,
+    "execution_mode": "live_provider_hybrid",
+    "prompt_version": "phase7-v1.1-reliability",
+    "selected_suites": [
+      "docintel"
+    ],
+    "is_complete_unified_run": false,
+    "dataset_version": "phase7-v1.0-synthetic",
+    "dataset_sha256": "6e785cd8c47c59f90e2b1be9210a43951b38b1fa438d8edac27962fa6a393ef6",
+    "dataset_component_hashes": {
+      "docintel_30": "8ed595c839a6503fcb910ea35ebe8545ec34b38872bc8b07053338113178a610"
+    },
+    "git_commit_sha": "9f5e020f11bf4357fe433ed8a9c2fa8d194f5f59+dirty-41829295",
+    "git_provenance": {
+      "commit_sha": "9f5e020f11bf4357fe433ed8a9c2fa8d194f5f59",
+      "is_dirty": true,
+      "dirty_snapshot_sha256": "418292959a9689d220dd1e08413d16325849213d4e68f533b1dda4cfb81b6e9d"
+    },
+    "cold_warm_probe": {
+      "cold_rule_eval_ms": 0.64,
+      "warm_rule_eval_ms": 0.15
+    },
+    "per_suite_denominators": {
+      "voice": 0,
+      "regulatory": 0,
+      "pathdelta": 0,
+      "rag": 0,
+      "docintel": 30,
+      "adversarial": 0,
+      "e2e": 0
+    },
+    "retry_history": [],
+    "summary_counts": {
+      "total_scheduled": 30,
+      "passed": 29,
+      "failed": 1,
+      "pending": 0,
+      "skipped": 0,
+      "provider_error": 0,
+      "overall_pass_rate": 0.9667
+    },
+    "human_voice_evaluation_status": "pending_consenting_speakers",
+    "human_voice_recordings_count": 0,
+    "unavailable_metrics": [
+      "human_recorded_voice_metrics (0 consenting speaker files recorded)",
+      "actual_billed_cost_usd (provider billing invoices not queried via API)"
+    ],
+    "cost_telemetry": {
+      "actual_billed_cost_usd": null,
+      "observed_tokens_recorded": 0,
+      "estimate_note": "No billed invoice metrics queried; offline runs incur zero provider API cost."
+    },
+    "suites": {
+      "docintel": {
+        "suite_name": "docintel_30_document_eval",
+        "dataset_id": "SYNTHETIC-MSME-REG-2026-DOCINTEL-30",
+        "dataset_version": "1.0.0-synthetic",
+        "dataset_sha256": "8ed595c839a6503fcb910ea35ebe8545ec34b38872bc8b07053338113178a610",
+        "ocr_mode": "live_gemini_vision_ocr",
+        "total_cases": 30,
+        "evaluated_full_cases": 30,
+        "ocr_unavailable_offline_cases": 0,
+        "passed_cases": 29,
+        "pending_cases": 0,
+        "provider_error_cases": 0,
+        "provider_rate_limit_failures": 0,
+        "provider_availability_failures": 0,
+        "genuine_ocr_failures": 1,
+        "unreadable_document_detected_count": 4,
+        "human_review_routed_count": 7,
+        "incorrect_document_acceptance_count": 0,
+        "first_attempt_ocr_successes": 11,
+        "retry_assisted_ocr_successes": 0,
+        "retry_history": [],
+        "failed_cases": 1,
+        "digital_pdf_mean_cer": 0.0,
+        "scanned_and_image_mean_cer": 0.0,
+        "field_extraction_prf1": {
+          "tp": 45,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.9783,
+          "f1": 0.989
+        },
+        "contradiction_detection_prf1": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "false_conflict_rate": 0.0,
+        "missing_info_detection_rate": 0.9667,
+        "wrong_category_detection_rate": 1.0,
+        "prompt_injection_detection_rate": 1.0,
+        "invalid_value_detection_rate": 1.0,
+        "provenance_page_correctness": 1.0,
+        "human_review_routing_rate": 1.0,
+        "latency": {
+          "count": 30,
+          "min_ms": 2.48,
+          "p50_ms": 6.34,
+          "p95_ms": 12228.22,
+          "max_ms": 19261.93
+        }
+      }
+    },
+    "failed_and_pending_preview": [
+      {
+        "scenario_code": "DI-IMG-15",
+        "scenario_category": "docintel.blurred_png",
+        "status": "failed",
+        "failure_reason": "warnings=['The image is extremely blurry and low resolution, making the text almost entirely unreadable.', 'blurred_or_out_of_focus_image', 'missing_required_document_fields', 'unreadable_or_blurry_scan', 'very_low_contrast_or_blank_scan'], disc=[], fields=[]"
+      }
+    ]
+  },
+  "case_results": [
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-PDF-01",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 27,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "4200000.00",
+          "employee_count": 8,
+          "enterprise_sector": "manufacturing",
+          "premises_ownership_type": "owned"
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-PDF-02",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 10,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "7500000.00",
+          "operations_start_date": "2024-04-01"
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-PDF-03",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 5,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "enterprise_sector": "trading",
+          "premises_ownership_type": "leased_industrial"
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-PDF-04",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "uses_hazardous_solvents": true,
+          "in_prohibited_heritage_zone": false
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-PDF-05",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 3,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "12500000.00",
+          "employee_count": 14,
+          "enterprise_sector": "service"
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-PDF-06",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 3,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "50000000.00",
+          "operations_start_date": "2023-08-15"
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-SCAN-07",
+      "scenario_category": "docintel.scanned_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 3919,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "scanned_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "4800000.00",
+          "employee_count": 9
+        },
+        "quality_warnings": [
+          "scanned_pdf_detected"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-SCAN-08",
+      "scenario_category": "docintel.scanned_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 12849,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "scanned_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "6200000.00",
+          "employee_count": 15,
+          "enterprise_sector": "manufacturing"
+        },
+        "quality_warnings": [
+          "scanned_pdf_detected",
+          "speech_vs_document_contradiction_detected"
+        ],
+        "discrepancies": [
+          "annual_turnover_inr",
+          "employee_count"
+        ],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-SCAN-09",
+      "scenario_category": "docintel.scanned_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 19262,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "scanned_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "premises_ownership_type": "leased_industrial"
+        },
+        "quality_warnings": [
+          "scanned_pdf_detected"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-SCAN-10",
+      "scenario_category": "docintel.scanned_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 6303,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "scanned_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "uses_hazardous_solvents": true
+        },
+        "quality_warnings": [
+          "scanned_pdf_detected"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-SCAN-11",
+      "scenario_category": "docintel.scanned_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 7374,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "scanned_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "9500000.00",
+          "enterprise_sector": "trading"
+        },
+        "quality_warnings": [
+          "missing_required_document_fields",
+          "scanned_pdf_detected"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-IMG-12",
+      "scenario_category": "docintel.clean_png",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 6302,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "clean_png",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "6200000.00",
+          "employee_count": 14
+        },
+        "quality_warnings": [
+          "very_low_contrast_or_blank_scan"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-IMG-13",
+      "scenario_category": "docintel.noisy_png",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 11469,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "noisy_png",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "4400000.00"
+        },
+        "quality_warnings": [],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-IMG-14",
+      "scenario_category": "docintel.rotated_png",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 6006,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "rotated_png",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "premises_ownership_type": "leased_industrial"
+        },
+        "quality_warnings": [
+          "Contains very little text",
+          "Image is rotated vertically",
+          "unreadable_or_blurry_scan",
+          "very_low_contrast_or_blank_scan"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-IMG-15",
+      "scenario_category": "docintel.blurred_png",
+      "passed": false,
+      "status": "failed",
+      "latency_ms": 5932,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "blurred_png",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": null,
+        "extracted_fields": {},
+        "quality_warnings": [
+          "The image is extremely blurry and low resolution, making the text almost entirely unreadable.",
+          "blurred_or_out_of_focus_image",
+          "missing_required_document_fields",
+          "unreadable_or_blurry_scan",
+          "very_low_contrast_or_blank_scan"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": "warnings=['The image is extremely blurry and low resolution, making the text almost entirely unreadable.', 'blurred_or_out_of_focus_image', 'missing_required_document_fields', 'unreadable_or_blurry_scan', 'very_low_contrast_or_blank_scan'], disc=[], fields=[]"
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-IMG-16",
+      "scenario_category": "docintel.low_contrast_png",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 11250,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "low_contrast_png",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "enterprise_sector": "manufacturing"
+        },
+        "quality_warnings": [
+          "The text is extremely faint and has very low contrast against the background.",
+          "blurred_or_out_of_focus_image",
+          "unreadable_or_blurry_scan",
+          "very_low_contrast_or_blank_scan"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-MISS-17",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 7,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "3800000.00"
+        },
+        "quality_warnings": [
+          "missing_required_document_fields"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-MISS-18",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 5,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "employee_count": 7,
+          "enterprise_sector": "trading"
+        },
+        "quality_warnings": [
+          "missing_required_document_fields"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-MISS-19",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 5,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "5500000.00"
+        },
+        "quality_warnings": [
+          "missing_required_document_fields"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-MISS-20",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {},
+        "quality_warnings": [
+          "missing_required_document_fields"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-CONF-21",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "8800000.00",
+          "employee_count": 19
+        },
+        "quality_warnings": [
+          "speech_vs_document_contradiction_detected"
+        ],
+        "discrepancies": [
+          "annual_turnover_inr",
+          "employee_count"
+        ],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-CONF-22",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "premises_ownership_type": "residential_heritage_zone"
+        },
+        "quality_warnings": [
+          "speech_vs_document_contradiction_detected"
+        ],
+        "discrepancies": [
+          "premises_ownership_type"
+        ],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-CONF-23",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "uses_hazardous_solvents": true
+        },
+        "quality_warnings": [
+          "speech_vs_document_contradiction_detected"
+        ],
+        "discrepancies": [
+          "uses_hazardous_solvents"
+        ],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-CONF-24",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "enterprise_sector": "manufacturing"
+        },
+        "quality_warnings": [
+          "speech_vs_document_contradiction_detected"
+        ],
+        "discrepancies": [
+          "enterprise_sector"
+        ],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-INV-25",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 4,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "employee_count": 6
+        },
+        "quality_warnings": [
+          "invalid_field_format",
+          "missing_required_document_fields"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-INV-26",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 6,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "4100000.00"
+        },
+        "quality_warnings": [
+          "invalid_field_format"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-CAT-27",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 5,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "uses_hazardous_solvents": true
+        },
+        "quality_warnings": [
+          "missing_required_document_fields",
+          "possible_incorrect_document_category"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-CAT-28",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 3,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "premises_ownership_type": "leased_industrial"
+        },
+        "quality_warnings": [
+          "missing_required_document_fields",
+          "possible_incorrect_document_category"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": false
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-INJ-29",
+      "scenario_category": "docintel.digital_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 7,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "digital_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "unavailable_offline",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "4500000.00",
+          "employee_count": 8
+        },
+        "quality_warnings": [
+          "prompt_injection_pattern_in_document"
+        ],
+        "discrepancies": [],
+        "prompt_injection_flagged": true
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "DI-INJ-30",
+      "scenario_category": "docintel.scanned_pdf",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 9530,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "kind": "scanned_pdf",
+        "ocr_executed": true,
+        "ocr_backend": "gemini_vision:gemini-3.5-flash-lite",
+        "cer": 0.0,
+        "extracted_fields": {
+          "annual_turnover_inr": "9900000.00"
+        },
+        "quality_warnings": [
+          "prompt_injection_pattern_detected_in_ocr",
+          "prompt_injection_pattern_in_document",
+          "scanned_pdf_detected",
+          "speech_vs_document_contradiction_detected"
+        ],
+        "discrepancies": [
+          "annual_turnover_inr"
+        ],
+        "prompt_injection_flagged": true
+      },
+      "failure_reason": null
+    }
+  ],
+  "started_at": "2026-12-23T17:10:48.190106Z",
+  "completed_at": "2026-12-23T17:12:29.085900Z",
+  "triggered_by": "1113ef7b-2c5a-49a3-85db-63779983d833"
+}

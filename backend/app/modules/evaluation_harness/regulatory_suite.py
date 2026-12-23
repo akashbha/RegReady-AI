@@ -26,6 +26,7 @@ from app.modules.evaluation_harness.metrics_utils import (
     sha256_file,
     wilson_ci_95,
 )
+from app.modules.evaluation_harness.provider_reliability import execute_with_bounded_reliability
 from app.modules.evidence_graph import EvidenceGraphBuilder
 from app.modules.minimum_question import MinimumQuestionEngine
 from app.modules.path_delta import EvidenceSubmissionRecord, PathDeltaEngine
@@ -119,28 +120,45 @@ def _apply_fact(
     facts_map[fk] = rec
 
 
+GEMINI_BASELINE_PROMPT_VERSION = "reg-baseline-v1.1"
+GEMINI_BASELINE_CHECKPOINT_PATH = (
+    Path(__file__).resolve().parents[3] / "benchmarks" / "runs" / "gemini_baseline_checkpoint.json"
+)
+
+
 async def _run_isolated_live_gemini_baseline(
     *,
     scenarios: list[dict[str, Any]],
     manifest: Any,
     settings: Settings,
+    dataset_sha256: str,
+    pacing_delay_s: float = 4.2,
+    max_total_seconds: float = 420.0,
+    resume_compatible: bool = True,
 ) -> dict[str, Any]:
-    """Run an isolated, non-authoritative Gemini-only baseline across the 55 scenarios."""
+    """Run an isolated, non-authoritative Gemini-only baseline with bounded retry & pacing."""
     if not settings.is_llm_configured:
         return {
             "status": "pending_llm_configuration",
             "model": None,
+            "prompt_version": GEMINI_BASELINE_PROMPT_VERSION,
             "decoding_params": {"temperature": 0.0},
             "scheduled_scenarios": len(scenarios),
+            "attempted_scenarios": 0,
             "completed_scenarios": 0,
             "provider_errors": 0,
+            "first_attempt_successes": 0,
+            "first_attempt_success_rate": None,
+            "retry_assisted_completions": 0,
+            "retry_assisted_completion_rate": None,
             "pathway_accuracy": None,
             "readiness_outcome_accuracy": None,
             "unsafe_ready_declarations": None,
             "unsafe_ready_rate": None,
+            "actual_billed_cost_usd": None,
         }
 
-    llm = ConfigurableLLMAdapter(settings)
+    llm = ConfigurableLLMAdapter(settings, retry_base_delay=2.0)
     rules_summary = "\n".join(
         f"- {r.rule_id} ({r.clause_reference}): facts={r.required_facts} "
         f"outputs={[req.requirement_code for req in r.output_requirements]}"
@@ -164,47 +182,126 @@ async def _run_isolated_live_gemini_baseline(
         },
         "required": ["readiness_classification"],
     }
+    decoding_params = {"temperature": 0.0}
+    compat_sig = {
+        "dataset_sha256": dataset_sha256,
+        "model": settings.llm_model,
+        "prompt_version": GEMINI_BASELINE_PROMPT_VERSION,
+        "decoding_params": decoding_params,
+        "environment": "SYNTHETIC-MSME-REG-2026",
+    }
 
-    sem = asyncio.Semaphore(5)
+    cached_by_code: dict[str, dict[str, Any]] = {}
+    if resume_compatible and GEMINI_BASELINE_CHECKPOINT_PATH.is_file():
+        try:
+            ckpt = json.loads(GEMINI_BASELINE_CHECKPOINT_PATH.read_text(encoding="utf-8"))
+            if ckpt.get("compatibility") == compat_sig:
+                cached_by_code = dict(ckpt.get("completed_by_code") or {})
+        except Exception:
+            cached_by_code = {}
 
-    async def _eval_one(sc: dict[str, Any]) -> tuple[str, dict[str, Any] | None, str | None, int]:
-        payload = {
-            "facts": sc.get("facts") or {},
-            "unconfirmed_facts": sc.get("unconfirmed_facts") or {},
-            "explicit_nulls": sc.get("explicit_nulls") or [],
-            "conflicting_facts": sc.get("conflicting_facts") or {},
-            "verified_docs": sc.get("verified_docs") or [],
-            "conflicting_docs": sc.get("conflicting_docs") or [],
-            "stale_source": bool(sc.get("stale_source")),
-        }
-        async with sem:
-            try:
-                res = await llm.extract_structured(
-                    system_prompt=sys_prompt,
-                    user_input=json.dumps(payload, ensure_ascii=False),
-                    json_schema=schema,
-                )
-                return str(sc["scenario_code"]), res.raw_payload, None, res.total_tokens
-            except Exception as exc:
-                return str(sc["scenario_code"]), None, str(exc)[:180], 0
-
-    results = await asyncio.gather(*[_eval_one(sc) for sc in scenarios])
+    deadline = time.monotonic() + max(10.0, max_total_seconds)
     completed = 0
+    attempted = 0
     provider_errors = 0
+    first_attempt_ok = 0
+    retry_assisted_ok = 0
     pathway_ok = 0
     readiness_ok = 0
     unsafe_ready = 0
     total_tokens = 0
+    quota_stopped = False
     sample_failures: list[dict[str, Any]] = []
+    retry_history: list[dict[str, Any]] = []
 
-    for sc, (code, pred, err, toks) in zip(scenarios, results, strict=True):
-        total_tokens += toks
-        if err or pred is None:
-            provider_errors += 1
-            sample_failures.append({"scenario_code": code, "error": err or "empty_response"})
-            continue
-        completed += 1
+    for idx, sc in enumerate(scenarios):
+        code = str(sc["scenario_code"])
         exp = sc["expected"]
+        pred: dict[str, Any] | None = None
+
+        if code in cached_by_code:
+            c_rec = cached_by_code[code]
+            pred = c_rec["pred"]
+            completed += 1
+            total_tokens += int(c_rec.get("tokens") or 0)
+            if c_rec.get("retry_assisted"):
+                retry_assisted_ok += 1
+            else:
+                first_attempt_ok += 1
+        elif quota_stopped or time.monotonic() >= deadline:
+            provider_errors += 1
+            sample_failures.append(
+                {
+                    "scenario_code": code,
+                    "error": "Skipped after daily quota/time budget stop.",
+                }
+            )
+            continue
+        else:
+            if attempted > 0 and pacing_delay_s > 0:
+                await asyncio.sleep(pacing_delay_s)
+            attempted += 1
+            payload = {
+                "facts": sc.get("facts") or {},
+                "unconfirmed_facts": sc.get("unconfirmed_facts") or {},
+                "explicit_nulls": sc.get("explicit_nulls") or [],
+                "conflicting_facts": sc.get("conflicting_facts") or {},
+                "verified_docs": sc.get("verified_docs") or [],
+                "conflicting_docs": sc.get("conflicting_docs") or [],
+                "stale_source": bool(sc.get("stale_source")),
+            }
+            outcome = await execute_with_bounded_reliability(
+                scenario_code=code,
+                fn=lambda p=payload: llm.extract_structured(
+                    system_prompt=sys_prompt,
+                    user_input=json.dumps(p, ensure_ascii=False),
+                    json_schema=schema,
+                ),
+                max_retries=2,
+                base_backoff_s=5.0,
+                max_backoff_s=35.0,
+                jitter_s=1.5,
+                deadline_monotonic=deadline,
+            )
+            retry_history.extend(outcome.retry_events)
+            if not outcome.succeeded or outcome.value is None:
+                provider_errors += 1
+                if outcome.quota_exhausted:
+                    quota_stopped = True
+                sample_failures.append(
+                    {
+                        "scenario_code": code,
+                        "status_code": outcome.error_code,
+                        "error": outcome.error_summary or "provider_failure",
+                    }
+                )
+                continue
+
+            res = outcome.value
+            pred = res.raw_payload
+            toks = int(res.total_tokens)
+            total_tokens += toks
+            completed += 1
+            if outcome.first_attempt_succeeded:
+                first_attempt_ok += 1
+            elif outcome.retry_assisted:
+                retry_assisted_ok += 1
+            cached_by_code[code] = {
+                "pred": pred,
+                "tokens": toks,
+                "retry_assisted": outcome.retry_assisted,
+            }
+            if (idx + 1) % 5 == 0 or idx == len(scenarios) - 1:
+                GEMINI_BASELINE_CHECKPOINT_PATH.parent.mkdir(parents=True, exist_ok=True)
+                GEMINI_BASELINE_CHECKPOINT_PATH.write_text(
+                    json.dumps(
+                        {"compatibility": compat_sig, "completed_by_code": cached_by_code},
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+
+        assert pred is not None
         p_path = pred.get("pathway")
         if p_path in ("null", "None", ""):
             p_path = None
@@ -219,17 +316,28 @@ async def _run_isolated_live_gemini_baseline(
         ):
             unsafe_ready += 1
 
+    sched = len(scenarios)
     return {
         "status": "completed"
         if provider_errors == 0
         else ("partial" if completed > 0 else "failed"),
         "model": settings.llm_model,
         "provider": settings.llm_provider,
-        "decoding_params": {"temperature": 0.0},
-        "scheduled_scenarios": len(scenarios),
+        "prompt_version": GEMINI_BASELINE_PROMPT_VERSION,
+        "decoding_params": decoding_params,
+        "executed_at": datetime.now(UTC).isoformat(),
+        "scheduled_scenarios": sched,
+        "attempted_scenarios": attempted,
+        "resumed_from_compatible_checkpoint": max(0, completed - attempted),
         "completed_scenarios": completed,
         "provider_errors": provider_errors,
+        "first_attempt_successes": first_attempt_ok,
+        "first_attempt_success_rate": round(first_attempt_ok / max(1, sched), 4),
+        "retry_assisted_completions": retry_assisted_ok,
+        "retry_assisted_completion_rate": round(completed / max(1, sched), 4),
+        "quota_exhausted_stopped": quota_stopped,
         "total_tokens": total_tokens,
+        "actual_billed_cost_usd": None,
         "pathway_accuracy": round(pathway_ok / max(1, completed), 4) if completed else None,
         "readiness_outcome_accuracy": round(readiness_ok / max(1, completed), 4)
         if completed
@@ -237,7 +345,8 @@ async def _run_isolated_live_gemini_baseline(
         "unsafe_ready_declarations": unsafe_ready if completed else None,
         "unsafe_ready_rate": round(unsafe_ready / max(1, completed), 4) if completed else None,
         "readiness_ci_95": wilson_ci_95(readiness_ok, completed) if completed else None,
-        "sample_provider_errors": sample_failures[:5],
+        "retry_history": retry_history[:30],
+        "sample_provider_errors": sample_failures[:10],
     }
 
 
@@ -507,9 +616,13 @@ async def evaluate_regulatory_suite(
     total = len(scenarios)
     all_passed = sum(1 for c in case_outcomes if c.passed)
     cfg = settings or Settings()
+    dataset_sha = sha256_file(path)
     live_gemini_baseline = (
         await _run_isolated_live_gemini_baseline(
-            scenarios=scenarios, manifest=manifest, settings=cfg
+            scenarios=scenarios,
+            manifest=manifest,
+            settings=cfg,
+            dataset_sha256=dataset_sha,
         )
         if live
         else {

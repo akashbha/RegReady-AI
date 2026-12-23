@@ -11,11 +11,13 @@
 | Check | Exact Scope & Command | Observed Result |
 | :--- | :--- | :--- |
 | **Ruff Lint** | `ruff check app tests scripts` | **`All checks passed!`** (`0` errors) |
-| **Offline Pytest Suite** | `pytest tests --ignore=tests/live --ignore=tests/db_integration -q` | **`124 passed, 1 warning in 21.04s`** (includes `test_phase7_evaluation_harness.py` & `test_phase7_human_voice_evaluator_executes_sarvam_stt_and_metrics`) |
-| **Frontend Typecheck & Vite Build** | `npm run typecheck; npm run build` | **`✓ built in 4.65s`** (`dist/assets/index-CXyq51Td.js 407.31 kB`) |
-| **Playwright Desktop & Mobile E2E** | `npx playwright test --reporter=list` | **`28 passed (1.2m)`** (`14` Desktop Chromium + `14` Pixel 7 Mobile Chromium, incl. `phase7.spec.ts`) |
+| **Offline Pytest Suite** | `pytest tests --ignore=tests/live --ignore=tests/db_integration -q` | **`125 passed, 1 warning in 26.61s`** (includes human voice evaluator, consent/path/duplicate/overlap guards, bounded retry & artifact tests) |
+| **Frontend Typecheck & Vite Build** | `npm run typecheck; npm run build` | **`✓ built in 3.89s`** (`dist/assets/index-Ce7UiQ8-.js 407.89 kB`) |
+| **Playwright Desktop & Mobile E2E** | `npx playwright test --reporter=list` | **`28 passed (59.8s)`** (`14` Desktop Chromium + `14` Pixel 7 Mobile Chromium, incl. `phase7.spec.ts`) |
 | **Docker Compose Validation** | `docker compose config -q` | **Exit code `0`** |
-| **Live Phase 7 Integration & DB Persistence** | `pytest tests/live/test_phase7_live.py -v -s` (`regready-ai`) | **`1 passed`** (live `gemini-embedding-2` + `GeminiVisionOCRBackend` + persisted `249` cases + cross-role RLS) |
+| **Latest Unified Live Run (`6536f73e`)** | `run_phase7_evaluation.py --live --persist-db` | **`244 / 249` passed**, `0` provider rate limits (`3` preserved Phase 3 `503`s, `DI-IMG-15` blur, `DI-INJ-30` missing sector in OCR) |
+| **Isolated Gemini 55-Scenario (`333c4f3e`)** | `run_phase7_evaluation.py --live --suites regulatory` | **`55 / 55` completed** (`63.64%` pathway, `65.45%` readiness, **`14/55` = `25.45%` unsafe ready**) |
+| **Independent DocIntel 30-Case (`89ecdf43`)** | `run_phase7_evaluation.py --live --suites docintel` | **`29 / 30` passed** (`0` provider errors, `0` incorrect acceptances, `DI-IMG-15` preserved) |
 | **4 Re-Run JWT Live Tests (Post-Clock Sync)** | `test_phase5_live`, `test_phase6_live`, `test_step7`, `test_step8_and_step9` | **`4 passed in 406.22s`** (host UTC skew `0.54s` vs Supabase) |
 | **Uninterrupted Full Live Suite (Post-Clock Sync)** | `pytest tests/live -v -s` (`17` live tests) | **`17 passed in 613.76s (0:10:13)`** (historical pre-sync run: `13 passed, 4 failed` preserved in Section 2) |
 | **Isolated PG17 + `pgvector` CI (`postgres-17-migration-verify`)** | `.github/workflows/ci.yml` on commit `3153584f137cf79cc540f5b49ca749491d942d16` ([CI Run #40](https://github.com/akashbha/RegReady-AI/actions/runs/50634617062)) | **`3/3` jobs passed** (`backend-verify`, `frontend-verify`, `postgres-17-migration-verify`: **`19/19`** PG17 tests passed incl. `test_postgres17_phase7_evaluation_runs.py` with `sslmode=verify-full`) |

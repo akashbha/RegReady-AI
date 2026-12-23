@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import random
@@ -31,6 +32,7 @@ from app.modules.evaluation_harness.metrics_utils import (
     precision_recall_f1,
     sha256_file,
 )
+from app.modules.evaluation_harness.provider_reliability import execute_with_bounded_reliability
 from app.modules.evaluation_harness.voice_metrics import compute_cer
 from app.modules.knowledge_engine.ocr import GeminiVisionOCRBackend
 from app.modules.synthetic_journey import build_synthetic_rule_manifest
@@ -101,7 +103,7 @@ async def evaluate_docintel_suite(
     manifest = build_synthetic_rule_manifest()
 
     cfg = settings or Settings()
-    llm_adapter = ConfigurableLLMAdapter(cfg)
+    llm_adapter = ConfigurableLLMAdapter(cfg, retry_base_delay=2.0)
     ocr_backend = GeminiVisionOCRBackend(llm_adapter) if (live and cfg.is_llm_configured) else None
 
     digital_cers: list[float] = []
@@ -116,6 +118,16 @@ async def evaluate_docintel_suite(
     prov_total = 0
     human_route_ok = 0
     human_route_total = 0
+    provider_rate_limit_failures = 0
+    provider_availability_failures = 0
+    genuine_ocr_failures = 0
+    unreadable_doc_detected = 0
+    incorrect_doc_acceptance = 0
+    first_attempt_ocr_ok = 0
+    retry_assisted_ocr_ok = 0
+    ocr_retry_history: list[dict[str, Any]] = []
+    ocr_calls_made = 0
+    deadline = time.monotonic() + 300.0
     latencies_ms: list[float] = []
     case_outcomes: list[EvaluationCaseOutcome] = []
 
@@ -165,17 +177,88 @@ async def evaluate_docintel_suite(
             facts_map[fk] = rec_f
 
         t0 = time.perf_counter_ns()
-        rec = await extract_document_intelligence(
-            document_id=f"doc-{code.lower()}",
-            case_id=code,
-            document_type=doc_type,
-            content=file_bytes,
-            mime_type=mime_type,
-            manifest=manifest,
-            existing_facts=facts_map,
-            ocr_backend=ocr_backend,
-            llm_adapter=None,
-        )
+        if is_ocr_sample and ocr_backend is not None:
+            if ocr_calls_made > 0:
+                await asyncio.sleep(4.2)
+            ocr_calls_made += 1
+
+            async def _run_ocr_once(
+                _code: str = code,
+                _doc_type: str = doc_type,
+                _file_bytes: bytes = file_bytes,
+                _mime_type: str = mime_type,
+                _facts: dict[str, BusinessFactRecord] = facts_map,
+            ) -> Any:
+                r_try = await extract_document_intelligence(
+                    document_id=f"doc-{_code.lower()}",
+                    case_id=_code,
+                    document_type=_doc_type,
+                    content=_file_bytes,
+                    mime_type=_mime_type,
+                    manifest=manifest,
+                    existing_facts=_facts,
+                    ocr_backend=ocr_backend,
+                    llm_adapter=None,
+                )
+                if "vision_ocr_provider_failed" in r_try.quality.quality_warnings:
+                    from app.core.exceptions import ExternalProviderError
+
+                    err_notes = (r_try.confidence_notes or "").lower()
+                    sc = 429 if ("429" in err_notes or "rate limit" in err_notes) else 503
+                    raise ExternalProviderError(
+                        "gemini",
+                        r_try.confidence_notes or "vision_ocr_provider_failed",
+                        status_code=sc,
+                        retryable=True,
+                    )
+                return r_try
+
+            b_out = await execute_with_bounded_reliability(
+                scenario_code=code,
+                fn=_run_ocr_once,
+                max_retries=2,
+                base_backoff_s=5.0,
+                max_backoff_s=35.0,
+                jitter_s=1.5,
+                deadline_monotonic=deadline,
+            )
+            ocr_retry_history.extend(b_out.retry_events)
+            if b_out.succeeded and b_out.value is not None:
+                rec = b_out.value
+                provider_failed_now = False
+                provider_error_code = None
+                if b_out.first_attempt_succeeded:
+                    first_attempt_ocr_ok += 1
+                elif b_out.retry_assisted:
+                    retry_assisted_ocr_ok += 1
+            else:
+                rec = await extract_document_intelligence(
+                    document_id=f"doc-{code.lower()}",
+                    case_id=code,
+                    document_type=doc_type,
+                    content=file_bytes,
+                    mime_type=mime_type,
+                    manifest=manifest,
+                    existing_facts=facts_map,
+                    ocr_backend=None,
+                    llm_adapter=None,
+                )
+                provider_failed_now = True
+                provider_error_code = b_out.error_code
+        else:
+            rec = await extract_document_intelligence(
+                document_id=f"doc-{code.lower()}",
+                case_id=code,
+                document_type=doc_type,
+                content=file_bytes,
+                mime_type=mime_type,
+                manifest=manifest,
+                existing_facts=facts_map,
+                ocr_backend=ocr_backend,
+                llm_adapter=None,
+            )
+            provider_failed_now = False
+            provider_error_code = None
         lat_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 2)
         latencies_ms.append(lat_ms)
 
@@ -190,7 +273,7 @@ async def evaluate_docintel_suite(
 
         # In offline mode without Tesseract/Gemini, image/scanned-PDF OCR text extraction is
         # genuinely unavailable (never fabricated). Inspect deterministic gates cleanly!
-        ocr_executed = (not is_ocr_sample) or (ocr_backend is not None)
+        ocr_executed = (not is_ocr_sample) or (ocr_backend is not None and not provider_failed_now)
 
         exp_fields = dict(exp.get("fields") or {})
         act_fields = {ef.field_id: ef for ef in rec.extracted_fields}
@@ -299,11 +382,28 @@ async def evaluate_docintel_suite(
             and warn_match
             and disc_match
         )
-        status = (
-            "passed"
-            if (case_ok and ocr_executed)
-            else ("pending" if not ocr_executed and case_ok else "failed")
-        )
+        if {
+            "blurred_or_out_of_focus_image",
+            "unreadable_or_blurry_scan",
+            "very_low_contrast_or_blank_scan",
+        } & set(rec.quality.quality_warnings):
+            unreadable_doc_detected += 1
+
+        if provider_failed_now:
+            status = "provider_error"
+            if provider_error_code == 429:
+                provider_rate_limit_failures += 1
+            else:
+                provider_availability_failures += 1
+        elif case_ok and ocr_executed:
+            status = "passed"
+        elif not ocr_executed and case_ok:
+            status = "pending"
+        else:
+            status = "failed"
+            genuine_ocr_failures += 1
+            if not exp.get("fields") and rec.extracted_fields:
+                incorrect_doc_acceptance += 1
 
         case_outcomes.append(
             EvaluationCaseOutcome(
@@ -333,6 +433,7 @@ async def evaluate_docintel_suite(
 
     total = len(cases)
     ocr_pending = sum(1 for c in case_outcomes if c.status == "pending")
+    ocr_prov_err = sum(1 for c in case_outcomes if c.status == "provider_error")
     return {
         "suite_name": "docintel_30_document_eval",
         "dataset_id": raw.get("dataset_id"),
@@ -342,10 +443,20 @@ async def evaluate_docintel_suite(
         if ocr_backend is not None
         else "offline_digital_pdf_and_quality_only",
         "total_cases": total,
-        "evaluated_full_cases": total - ocr_pending,
+        "evaluated_full_cases": total - ocr_pending - ocr_prov_err,
         "ocr_unavailable_offline_cases": ocr_pending,
         "passed_cases": sum(1 for c in case_outcomes if c.status == "passed"),
         "pending_cases": ocr_pending,
+        "provider_error_cases": ocr_prov_err,
+        "provider_rate_limit_failures": provider_rate_limit_failures,
+        "provider_availability_failures": provider_availability_failures,
+        "genuine_ocr_failures": genuine_ocr_failures,
+        "unreadable_document_detected_count": unreadable_doc_detected,
+        "human_review_routed_count": human_route_ok,
+        "incorrect_document_acceptance_count": incorrect_doc_acceptance,
+        "first_attempt_ocr_successes": first_attempt_ocr_ok,
+        "retry_assisted_ocr_successes": retry_assisted_ocr_ok,
+        "retry_history": ocr_retry_history[:25],
         "failed_cases": sum(1 for c in case_outcomes if c.status == "failed"),
         "digital_pdf_mean_cer": round(sum(digital_cers) / len(digital_cers), 4)
         if digital_cers

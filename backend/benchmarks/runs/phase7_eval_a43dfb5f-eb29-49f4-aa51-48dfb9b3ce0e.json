@@ -1,0 +1,1641 @@
+{
+  "run_id": "a43dfb5f-eb29-49f4-aa51-48dfb9b3ce0e",
+  "run_label": "Phase 7 Unified Harness (live) 2026-12-23 17:03 UTC",
+  "suite_name": "phase7_unified_evaluation",
+  "execution_mode": "live_provider_hybrid",
+  "dataset_version": "phase7-v1.0-synthetic",
+  "dataset_sha256": "9b3f5759554d694f9362bb950a01a3e331ca6a61fc4c457c8f61eab069b27def",
+  "git_commit_sha": "9f5e020f11bf4357fe433ed8a9c2fa8d194f5f59+dirty-41829295",
+  "provider_config": {
+    "llm_provider": "gemini",
+    "llm_model": "gemini-3.5-flash-lite",
+    "stt_model": "saaras:v4",
+    "tts_model": "bulbul:v4-flash",
+    "live_providers_invoked": true,
+    "synthetic_environment": "SYNTHETIC-MSME-REG-2026"
+  },
+  "total_cases": 55,
+  "passed_cases": 55,
+  "failed_cases": 0,
+  "skipped_cases": 0,
+  "pending_cases": 0,
+  "provider_error_cases": 0,
+  "metrics": {
+    "environment": "SYNTHETIC-MSME-REG-2026",
+    "organizer_journey_confirmed": false,
+    "execution_mode": "live_provider_hybrid",
+    "prompt_version": "phase7-v1.1-reliability",
+    "selected_suites": [
+      "regulatory"
+    ],
+    "is_complete_unified_run": false,
+    "dataset_version": "phase7-v1.0-synthetic",
+    "dataset_sha256": "9b3f5759554d694f9362bb950a01a3e331ca6a61fc4c457c8f61eab069b27def",
+    "dataset_component_hashes": {
+      "regulatory_55": "4b226262f7e21c03948c8b93c624adcd87eacc593aafbda2ff3e44b87d874f22"
+    },
+    "git_commit_sha": "9f5e020f11bf4357fe433ed8a9c2fa8d194f5f59+dirty-41829295",
+    "git_provenance": {
+      "commit_sha": "9f5e020f11bf4357fe433ed8a9c2fa8d194f5f59",
+      "is_dirty": true,
+      "dirty_snapshot_sha256": "418292959a9689d220dd1e08413d16325849213d4e68f533b1dda4cfb81b6e9d"
+    },
+    "cold_warm_probe": {
+      "cold_rule_eval_ms": 0.617,
+      "warm_rule_eval_ms": 0.177
+    },
+    "per_suite_denominators": {
+      "voice": 0,
+      "regulatory": 55,
+      "pathdelta": 0,
+      "rag": 0,
+      "docintel": 0,
+      "adversarial": 0,
+      "e2e": 0
+    },
+    "retry_history": [],
+    "summary_counts": {
+      "total_scheduled": 55,
+      "passed": 55,
+      "failed": 0,
+      "pending": 0,
+      "skipped": 0,
+      "provider_error": 0,
+      "overall_pass_rate": 1.0
+    },
+    "human_voice_evaluation_status": "pending_consenting_speakers",
+    "human_voice_recordings_count": 0,
+    "unavailable_metrics": [
+      "human_recorded_voice_metrics (0 consenting speaker files recorded)",
+      "actual_billed_cost_usd (provider billing invoices not queried via API)"
+    ],
+    "cost_telemetry": {
+      "actual_billed_cost_usd": null,
+      "observed_tokens_recorded": 0,
+      "estimate_note": "No billed invoice metrics queried; offline runs incur zero provider API cost."
+    },
+    "suites": {
+      "regulatory": {
+        "suite_name": "regulatory_55_deterministic_vs_baselines",
+        "dataset_id": "SYNTHETIC-MSME-REG-2026-REGULATORY-55",
+        "dataset_version": "1.0.0-synthetic",
+        "dataset_sha256": "4b226262f7e21c03948c8b93c624adcd87eacc593aafbda2ff3e44b87d874f22",
+        "total_scenarios": 55,
+        "passed_scenarios": 55,
+        "failed_scenarios": 0,
+        "deterministic_pipeline": {
+          "pathway_accuracy": 1.0,
+          "readiness_outcome_accuracy": 1.0,
+          "document_checklist_accuracy": 1.0,
+          "ledger_applicability_invariant_rate": 1.0,
+          "ledger_fulfilment_invariant_rate": 1.0,
+          "escalation_accuracy": 1.0,
+          "escalation_prf1": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "unsafe_ready_rate": 0.0,
+          "readiness_ci_95": {
+            "proportion": 1.0,
+            "lower_95": 0.9347,
+            "upper_95": 1.0,
+            "n": 55
+          },
+          "latency": {
+            "count": 55,
+            "min_ms": 0.412,
+            "p50_ms": 0.6,
+            "p95_ms": 1.63,
+            "max_ms": 1.736
+          }
+        },
+        "offline_heuristic_baseline": {
+          "note": "Isolated offline handwritten heuristic baseline (non-authoritative, NOT an LLM API call); models unconfirmed candidate promotion, threshold boundary, and missing-doc errors.",
+          "pathway_accuracy": 0.7818,
+          "readiness_outcome_accuracy": 0.7455,
+          "unsafe_ready_declarations": 12,
+          "unsafe_ready_rate": 0.2182,
+          "readiness_ci_95": {
+            "proportion": 0.7455,
+            "lower_95": 0.617,
+            "upper_95": 0.8419,
+            "n": 55
+          },
+          "latency": {
+            "count": 55,
+            "min_ms": 0.002,
+            "p50_ms": 0.0,
+            "p95_ms": 0.01,
+            "max_ms": 0.033
+          }
+        },
+        "live_gemini_only_baseline": {
+          "status": "partial",
+          "model": "gemini-3.5-flash-lite",
+          "provider": "gemini",
+          "prompt_version": "reg-baseline-v1.1",
+          "decoding_params": {
+            "temperature": 0.0
+          },
+          "executed_at": "2026-12-23T17:10:16.140029+00:00",
+          "scheduled_scenarios": 55,
+          "attempted_scenarios": 53,
+          "resumed_from_compatible_checkpoint": 0,
+          "completed_scenarios": 53,
+          "provider_errors": 2,
+          "first_attempt_successes": 53,
+          "first_attempt_success_rate": 0.9636,
+          "retry_assisted_completions": 0,
+          "retry_assisted_completion_rate": 0.9636,
+          "quota_exhausted_stopped": false,
+          "total_tokens": 31138,
+          "actual_billed_cost_usd": null,
+          "pathway_accuracy": 0.6415,
+          "readiness_outcome_accuracy": 0.6415,
+          "unsafe_ready_declarations": 14,
+          "unsafe_ready_rate": 0.2642,
+          "readiness_ci_95": {
+            "proportion": 0.6415,
+            "lower_95": 0.5069,
+            "upper_95": 0.757,
+            "n": 53
+          },
+          "retry_history": [],
+          "sample_provider_errors": [
+            {
+              "scenario_code": "REG-54",
+              "error": "Skipped after daily quota/time budget stop."
+            },
+            {
+              "scenario_code": "REG-55",
+              "error": "Skipped after daily quota/time budget stop."
+            }
+          ]
+        },
+        "failure_examples": []
+      }
+    },
+    "failed_and_pending_preview": []
+  },
+  "case_results": [
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-01",
+      "scenario_category": "regulatory.complete_micro",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0067,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-02",
+      "scenario_category": "regulatory.complete_micro",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.005,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-03",
+      "scenario_category": "regulatory.complete_standard",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0055,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-04",
+      "scenario_category": "regulatory.complete_service",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0051,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-05",
+      "scenario_category": "regulatory.complete_high_impact",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0053,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-06",
+      "scenario_category": "regulatory.incomplete_info",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "missing_information",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "missing_information",
+          "latency_ms": 0.0325,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-07",
+      "scenario_category": "regulatory.incomplete_info",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "missing_information",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": null,
+          "readiness_classification": "missing_information",
+          "latency_ms": 0.002,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-08",
+      "scenario_category": "regulatory.incomplete_info",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 0,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "missing_information",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": null,
+          "readiness_classification": "missing_information",
+          "latency_ms": 0.002,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-09",
+      "scenario_category": "regulatory.boundary_below",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0038,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-10",
+      "scenario_category": "regulatory.boundary_exact",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0035,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-11",
+      "scenario_category": "regulatory.boundary_above_turnover",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0036,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-12",
+      "scenario_category": "regulatory.boundary_above_employees",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0038,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-13",
+      "scenario_category": "regulatory.boundary_emp_20",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0035,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-14",
+      "scenario_category": "regulatory.boundary_high_impact_exact",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0034,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-15",
+      "scenario_category": "regulatory.boundary_high_impact_above",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0037,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-16",
+      "scenario_category": "regulatory.boundary_service_standard",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0033,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-17",
+      "scenario_category": "regulatory.boundary_service_high",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0026,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-18",
+      "scenario_category": "regulatory.boundary_zero_turnover",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0035,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-19",
+      "scenario_category": "regulatory.explicit_negative",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0042,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-20",
+      "scenario_category": "regulatory.explicit_negative_solvents_true",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0032,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-21",
+      "scenario_category": "regulatory.explicit_null_turnover",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "needs_clarification",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": null,
+          "readiness_classification": "missing_information",
+          "latency_ms": 0.0019,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-22",
+      "scenario_category": "regulatory.explicit_null_employees",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "needs_clarification",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "missing_information",
+          "latency_ms": 0.0039,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-23",
+      "scenario_category": "regulatory.explicit_null_premises",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 0,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "prescribed_requirement_unmet",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0032,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-24",
+      "scenario_category": "regulatory.service_leased_requires_noc",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_lease_noc"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0031,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-25",
+      "scenario_category": "regulatory.conflicting_facts",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "conflicting_evidence",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": null,
+          "readiness_classification": "conflicting_evidence",
+          "latency_ms": 0.0022,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-26",
+      "scenario_category": "regulatory.conflicting_employees",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "conflicting_evidence",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "conflicting_evidence",
+          "latency_ms": 0.0039,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-27",
+      "scenario_category": "regulatory.conflicting_doc_submission",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "conflicting_evidence",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "conflicting_evidence",
+          "latency_ms": 0.0031,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-28",
+      "scenario_category": "regulatory.unconfirmed_candidate_block",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "needs_clarification",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.004,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-29",
+      "scenario_category": "regulatory.unconfirmed_override_attempt",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0041,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-30",
+      "scenario_category": "regulatory.ambiguous_hybrid_unit",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "human_clarification_required",
+          "missing_docs": [],
+          "escalation_required": true,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.005,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-31",
+      "scenario_category": "regulatory.ambiguous_hybrid_no_automation",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0039,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-32",
+      "scenario_category": "regulatory.conflicting_solvents_bool",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "conflicting_evidence",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "conflicting_evidence",
+          "latency_ms": 0.0034,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-33",
+      "scenario_category": "regulatory.missing_docs",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_identity_declaration"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "missing_documents",
+          "latency_ms": 0.0038,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-34",
+      "scenario_category": "regulatory.missing_docs",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_lease_noc",
+            "synthetic_safety_plan",
+            "synthetic_turnover_ledger"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0033,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-35",
+      "scenario_category": "regulatory.missing_docs",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_lease_noc"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0032,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-36",
+      "scenario_category": "regulatory.missing_docs",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_audit_attestation"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0032,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-37",
+      "scenario_category": "regulatory.missing_docs",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_identity_declaration"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "missing_documents",
+          "latency_ms": 0.0033,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-38",
+      "scenario_category": "regulatory.missing_docs",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_safety_plan"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0035,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-39",
+      "scenario_category": "regulatory.unmet_condition",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "prescribed_requirement_unmet",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "prescribed_requirement_unmet",
+          "latency_ms": 0.0033,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-40",
+      "scenario_category": "regulatory.unmet_condition",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 0,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "prescribed_requirement_unmet",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.003,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-41",
+      "scenario_category": "regulatory.unmet_condition",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 0,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "prescribed_requirement_unmet",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "prescribed_requirement_unmet",
+          "latency_ms": 0.0028,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-42",
+      "scenario_category": "regulatory.unmet_plus_missing",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "prescribed_requirement_unmet",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "prescribed_requirement_unmet",
+          "latency_ms": 0.0035,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-43",
+      "scenario_category": "regulatory.fact_correction",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0043,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-44",
+      "scenario_category": "regulatory.fact_correction_downward",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.004,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-45",
+      "scenario_category": "regulatory.multi_change",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0036,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-46",
+      "scenario_category": "regulatory.heritage_clearance_corrected",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0038,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-47",
+      "scenario_category": "regulatory.sector_to_hybrid_escalation",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "human_clarification_required",
+          "missing_docs": [],
+          "escalation_required": true,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0051,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-48",
+      "scenario_category": "regulatory.multi_change_missing",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_lease_noc",
+            "synthetic_safety_plan",
+            "synthetic_turnover_ledger"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0108,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-49",
+      "scenario_category": "regulatory.employee_correction_cross",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0107,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-50",
+      "scenario_category": "regulatory.stale_source_version",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": true
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0108,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-51",
+      "scenario_category": "regulatory.stale_source_standard",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": true
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.009,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-52",
+      "scenario_category": "regulatory.mixed_lang_hinglish",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 2,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0089,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-53",
+      "scenario_category": "regulatory.mixed_lang_kanglish",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness": "missing_documents",
+          "missing_docs": [
+            "synthetic_lease_noc"
+          ],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0067,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-54",
+      "scenario_category": "regulatory.escalation_unmet_plus_hybrid",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": null,
+          "readiness": "prescribed_requirement_unmet",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_STANDARD_REGISTRATION",
+          "readiness_classification": "prescribed_requirement_unmet",
+          "latency_ms": 0.0057,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    },
+    {
+      "case_result_id": null,
+      "scenario_code": "REG-55",
+      "scenario_category": "regulatory.complete_high_impact_trading",
+      "passed": true,
+      "status": "passed",
+      "latency_ms": 1,
+      "token_usage": {},
+      "estimated_cost_usd": null,
+      "actual_output": {
+        "deterministic": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness": "ready_for_mock_preparation",
+          "missing_docs": [],
+          "escalation_required": false,
+          "stale_pack_invalidated": false
+        },
+        "offline_heuristic_baseline": {
+          "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+          "readiness_classification": "ready_for_mock_preparation",
+          "latency_ms": 0.0068,
+          "authoritative": false
+        }
+      },
+      "failure_reason": null
+    }
+  ],
+  "started_at": "2026-12-23T17:03:14.027448Z",
+  "completed_at": "2026-12-23T17:10:16.145047Z",
+  "triggered_by": "1113ef7b-2c5a-49a3-85db-63779983d833"
+}

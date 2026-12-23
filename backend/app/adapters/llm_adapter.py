@@ -167,8 +167,21 @@ class ConfigurableLLMAdapter:
                             )
                         return data, latency_ms
 
+                    retry_after_raw = response.headers.get("Retry-After")
+                    retry_after_sec: float | None = None
+                    if retry_after_raw:
+                        try:
+                            retry_after_sec = max(0.0, min(120.0, float(retry_after_raw.strip())))
+                        except ValueError:
+                            retry_after_sec = None
+
                     if response.status_code in {429, 502, 503, 504} and attempt < max_attempts - 1:
-                        await asyncio.sleep(self._retry_base_delay * (2**attempt))
+                        wait_s = (
+                            retry_after_sec
+                            if retry_after_sec is not None
+                            else self._retry_base_delay * (2**attempt)
+                        )
+                        await asyncio.sleep(wait_s)
                         continue
 
                     err_msg = redact_secrets(response.text[:240], self._settings)
@@ -179,15 +192,17 @@ class ConfigurableLLMAdapter:
                     if response.status_code == 429:
                         raise ExternalProviderError(
                             "gemini",
-                            "Rate limit exceeded (HTTP 429).",
+                            f"Rate limit exceeded (HTTP 429): {err_msg}",
                             status_code=429,
                             retryable=True,
+                            retry_after_seconds=retry_after_sec,
                         )
                     raise ExternalProviderError(
                         "gemini",
                         f"HTTP {response.status_code}: {err_msg}",
-                        status_code=502,
+                        status_code=502 if response.status_code >= 500 else response.status_code,
                         retryable=response.status_code >= 500,
+                        retry_after_seconds=retry_after_sec,
                     )
                 except asyncio.CancelledError:
                     raise

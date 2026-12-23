@@ -28,11 +28,15 @@ Record 16 kHz–48 kHz mono/stereo clips (`WAV`, `WebM`, `OGG`, `MP3`, or `M4A`,
 
 ```powershell
 cd d:\EY-Hackathon\backend
-.\.venv\Scripts\python scripts\collect_human_voice_sample.py `
+.\.venv\Scripts\python.exe scripts\collect_human_voice_sample.py `
   --utterance-id VB-KANG-01 `
   --audio-file benchmarks\human_audio\spk01_vb_kang_01.wav `
   --speaker-label SPK-01 `
-  --consent-recorded
+  --split held_out `
+  --consent-recorded `
+  --adult-confirmed `
+  --sarvam-llm-disclosed `
+  --fictional-only-confirmed
 ```
 
 The intake script:

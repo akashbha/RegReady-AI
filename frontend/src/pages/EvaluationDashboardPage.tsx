@@ -288,8 +288,12 @@ export function EvaluationDashboardPage() {
                     <div className="rounded-md border border-hairline bg-ivory p-3">
                       <p className="font-semibold text-ink">Human-Recorded Cohort</p>
                       <p className="mt-1 font-mono text-ink-muted">
-                        Count: {humanVoice?.recordings_count ?? 0} /{" "}
-                        {humanVoice?.target_recordings ?? 60} ({humanVoice?.status || "pending"})
+                        Registered: {humanVoice?.registered_samples ?? humanVoice?.recordings_count ?? 0}{" "}
+                        / {humanVoice?.target_recordings ?? 60} · Attempted:{" "}
+                        {humanVoice?.attempted_samples ?? 0} · Completed:{" "}
+                        {humanVoice?.completed_samples ?? 0} · Evaluated:{" "}
+                        {humanVoice?.successfully_evaluated_samples ?? 0} (
+                        {humanVoice?.status || "pending"})
                       </p>
                     </div>
                     <div className="rounded-md border border-hairline bg-ivory p-3">
@@ -389,12 +393,12 @@ export function EvaluationDashboardPage() {
                         "number"
                         ? [
                             {
-                              label: `Live Gemini-Only Baseline (${regSuite.live_gemini_only_baseline.model || "gemini"})`,
+                              label: `Live Gemini-Only Baseline (${regSuite.live_gemini_only_baseline.model || "gemini"}, ${regSuite.live_gemini_only_baseline.status || "partial"})`,
                               valuePct:
                                 Number(
                                   regSuite.live_gemini_only_baseline.readiness_outcome_accuracy,
                                 ) * 100,
-                              detail: `${pct(regSuite.live_gemini_only_baseline.readiness_outcome_accuracy)} (${regSuite.live_gemini_only_baseline.unsafe_ready_declarations ?? 0} unsafe ready, ${regSuite.live_gemini_only_baseline.completed_scenarios}/${regSuite.live_gemini_only_baseline.scheduled_scenarios})`,
+                              detail: `${pct(regSuite.live_gemini_only_baseline.readiness_outcome_accuracy)} (${regSuite.live_gemini_only_baseline.unsafe_ready_declarations ?? 0} unsafe ready, ${regSuite.live_gemini_only_baseline.completed_scenarios}/${regSuite.live_gemini_only_baseline.scheduled_scenarios}, 1st=${regSuite.live_gemini_only_baseline.first_attempt_successes ?? 0}, retry=${regSuite.live_gemini_only_baseline.retry_assisted_completions ?? 0})`,
                               tone: "amber" as const,
                             },
                           ]
@@ -437,8 +441,11 @@ export function EvaluationDashboardPage() {
                     </p>
                     <p className="mt-1 text-ink-muted">
                       Evaluated: {docSuite.evaluated_full_cases}/{docSuite.total_cases} (
-                      {docSuite.ocr_unavailable_offline_cases} offline OCR pending) · Digital PDF
-                      CER: {docSuite.digital_pdf_mean_cer ?? "Unavailable"} · Injection Det:{" "}
+                      {docSuite.ocr_unavailable_offline_cases} offline OCR pending,{" "}
+                      {docSuite.provider_error_cases ?? 0} provider err,{" "}
+                      {docSuite.genuine_ocr_failures ?? docSuite.failed_cases ?? 0} genuine fail) ·
+                      Digital PDF CER: {docSuite.digital_pdf_mean_cer ?? "Unavailable"} · Safe
+                      Routing: {docSuite.human_review_routed_count ?? "N/A"} · Injection Det:{" "}
                       {pct(docSuite.prompt_injection_detection_rate)}
                     </p>
                   </div>

@@ -24,7 +24,6 @@ from app.modules.evaluation_harness.voice_metrics import (
     compute_wer,
 )
 from app.modules.synthetic_journey import build_synthetic_fact_schemas
-from app.modules.vaani_engine.audio import validate_audio_upload
 from app.modules.vaani_engine.number_normalizer import (
     parse_indian_quantity,
     parse_spoken_boolean,
@@ -92,54 +91,22 @@ def _deterministic_voice_fact_extract(
 def _validate_human_manifest_entry(
     entry: dict[str, Any],
     settings: Settings,
+    *,
+    prompt_index: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[Path, str]:
-    """Validate private audio file, consent record, format, duration, and anonymization."""
-    import mimetypes
-    import re
+    """Validate private audio file, consent record, path safety, SHA-256, and anonymization."""
+    import sys
 
-    spk = str(entry.get("speaker_label") or "").strip()
-    if not re.fullmatch(r"SPK-[A-Za-z0-9_-]{1,28}", spk):
-        raise ValueError(f"Non-anonymized speaker_label: '{spk}'")
-    for pat in _PII_RE_LIST:
-        if pat.search(str(entry.get("reference_transcript") or "")) or pat.search(spk):
-            raise ValueError(
-                f"PII pattern detected in human manifest entry {entry.get('utterance_id')}"
-            )
+    scripts_dir = str(Path(__file__).resolve().parents[3])
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from scripts.collect_human_voice_sample import validate_human_manifest_entry_strict
 
-    consent_id = str(entry.get("consent_record_id") or "").strip()
-    consent_path = HUMAN_CONSENT_DIR / f"{consent_id}.json"
-    if not consent_id or not consent_path.is_file():
-        raise ValueError(f"Missing consent record for '{entry.get('utterance_id')}'")
-    consent_data = json.loads(consent_path.read_text(encoding="utf-8"))
-    consent_ok = bool(consent_data.get("consent_recorded")) or (
-        bool(consent_data.get("adult_age_18_plus_confirmed"))
-        and bool(consent_data.get("sarvam_and_llm_disclosure_acknowledged"))
-        and bool(consent_data.get("fictional_msme_data_only_confirmed"))
-    )
-    if not consent_ok or str(consent_data.get("speaker_label")) != spk:
-        raise ValueError(f"Invalid consent metadata for '{entry.get('utterance_id')}'")
-
-    rel_audio = str(entry.get("audio_file") or entry.get("audio_path") or "")
-    audio_path = (
-        (BENCH_DIR / rel_audio).resolve()
-        if not Path(rel_audio).is_absolute()
-        else Path(rel_audio).resolve()
-    )
-    if not audio_path.is_file():
-        raise FileNotFoundError(f"Human audio file not found: {audio_path}")
-    raw_bytes = audio_path.read_bytes()
-    expected_sha = str(entry.get("audio_sha256") or "")
-    if expected_sha and sha256_file(audio_path) != expected_sha:
-        raise ValueError(f"SHA-256 mismatch on human audio '{audio_path.name}'")
-
-    mime_type = mimetypes.guess_type(audio_path.name)[0] or "audio/wav"
-    validate_audio_upload(
-        filename=audio_path.name,
-        mime_type=mime_type,
-        content=raw_bytes,
+    return validate_human_manifest_entry_strict(
+        entry,
+        prompt_index=prompt_index,
         settings=settings,
     )
-    return audio_path, mime_type
 
 
 async def evaluate_human_recorded_cohort(
@@ -155,6 +122,12 @@ async def evaluate_human_recorded_cohort(
         return (
             {
                 "status": "pending_consenting_speakers",
+                "registered_samples": 0,
+                "attempted_samples": 0,
+                "completed_samples": 0,
+                "failed_validation_or_audio_samples": 0,
+                "provider_error_samples": 0,
+                "successfully_evaluated_samples": 0,
                 "recordings_count": 0,
                 "target_recordings": 60,
                 "target_speakers": "10-12",
@@ -175,6 +148,12 @@ async def evaluate_human_recorded_cohort(
         return (
             {
                 "status": "pending_live_stt_execution",
+                "registered_samples": len(human_utterances),
+                "attempted_samples": 0,
+                "completed_samples": 0,
+                "failed_validation_or_audio_samples": 0,
+                "provider_error_samples": 0,
+                "successfully_evaluated_samples": 0,
                 "recordings_count": len(human_utterances),
                 "unique_speakers": len({str(u.get("speaker_label")) for u in human_utterances}),
                 "speaker_split_isolated": split_isolated,
@@ -230,7 +209,10 @@ async def evaluate_human_recorded_cohort(
         return out, unc
 
     completed = 0
+    attempted = 0
+    validation_failures = 0
     provider_errors = 0
+    successfully_evaluated = 0
     wer_vals: list[float] = []
     cer_vals: list[float] = []
     speech_ok = ref_ok = 0
@@ -261,7 +243,27 @@ async def evaluate_human_recorded_cohort(
         spk_b["total"] += 1
 
         try:
-            audio_path, mime_type = _validate_human_manifest_entry(entry, settings)
+            audio_path, mime_type = _validate_human_manifest_entry(
+                entry, settings, prompt_index=manifest_specs
+            )
+        except Exception as exc:
+            validation_failures += 1
+            lang_b["errors"] += 1
+            spk_b["errors"] += 1
+            outcomes.append(
+                EvaluationCaseOutcome(
+                    scenario_code=f"HUM-{uid}-{spk}",
+                    scenario_category=f"voice.human_recorded.{lang}",
+                    passed=False,
+                    status="failed",
+                    actual_output={"speaker_label": spk, "audio_origin": "human_recorded"},
+                    failure_reason=f"Validation error: {type(exc).__name__}",
+                )
+            )
+            continue
+
+        attempted += 1
+        try:
             stt = await speech_adapter.transcribe(
                 audio_bytes=audio_path.read_bytes(),
                 language_code=lang,
@@ -280,7 +282,7 @@ async def evaluate_human_recorded_cohort(
                     passed=False,
                     status="provider_error",
                     actual_output={"speaker_label": spk, "audio_origin": "human_recorded"},
-                    failure_reason=str(exc)[:220],
+                    failure_reason=f"Provider error: {type(exc).__name__}",
                 )
             )
             continue
@@ -316,6 +318,7 @@ async def evaluate_human_recorded_cohort(
         sp_match = _matches_expected(ext_speech, unc_speech)
         rf_match = _matches_expected(ext_ref, unc_ref)
         if sp_match:
+            successfully_evaluated += 1
             speech_ok += 1
             lang_b["speech_ok"] += 1
             spk_b["speech_ok"] += 1
@@ -373,14 +376,18 @@ async def evaluate_human_recorded_cohort(
             )
         )
 
-    all_finished = (completed + provider_errors) == len(human_utterances)
+    all_finished = (completed + provider_errors + validation_failures) == len(human_utterances)
     status = "completed" if all_finished else "partial"
     return (
         {
             "status": status,
-            "recordings_count": len(human_utterances),
+            "registered_samples": len(human_utterances),
+            "attempted_samples": attempted,
             "completed_samples": completed,
+            "failed_validation_or_audio_samples": validation_failures,
             "provider_error_samples": provider_errors,
+            "successfully_evaluated_samples": successfully_evaluated,
+            "recordings_count": len(human_utterances),
             "unique_speakers": len(by_speaker),
             "speaker_split_isolated": split_isolated,
             "target_recordings": 60,

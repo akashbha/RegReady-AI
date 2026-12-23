@@ -113,7 +113,7 @@ def test_human_voice_kit_consent_and_pii_guards(
     wav_path = tmp_path / "sample.wav"
     wav_path.write_bytes(_build_dummy_pcm_wav())
 
-    # 1. Missing consent rejected
+    # 1. Missing consent or missing explicit sub-confirmations rejected
     with pytest.raises(ValueError, match="consent-recorded"):
         collect_human_voice_sample.register_human_recording(
             utterance_id="VB-EN-01",
@@ -121,15 +121,40 @@ def test_human_voice_kit_consent_and_pii_guards(
             speaker_label="SPK-01",
             consent_recorded=False,
         )
+    with pytest.raises(ValueError, match="adult-confirmed"):
+        collect_human_voice_sample.register_human_recording(
+            utterance_id="VB-EN-01",
+            source_audio_path=wav_path,
+            speaker_label="SPK-01",
+            consent_recorded=True,
+            adult_confirmed=False,
+            sarvam_llm_disclosed=True,
+            fictional_only_confirmed=True,
+        )
 
-    # 2. Aadhaar/PAN PII rejected even with consent
+    # 2. Aadhaar/PAN PII rejected even with full consent
     with pytest.raises(ValueError, match="Aadhaar or PAN"):
         collect_human_voice_sample.register_human_recording(
             utterance_id="VB-EN-01",
             source_audio_path=wav_path,
             speaker_label="SPK-01",
             consent_recorded=True,
+            adult_confirmed=True,
+            sarvam_llm_disclosed=True,
+            fictional_only_confirmed=True,
             reference_transcript_override="My PAN is ABCDE1234F and turnover is 40 lakh.",
+        )
+
+    # 2b. Path traversal rejected
+    with pytest.raises(ValueError, match="Unsafe path"):
+        collect_human_voice_sample.register_human_recording(
+            utterance_id="VB-EN-01",
+            source_audio_path=Path("../escape.wav"),
+            speaker_label="SPK-01",
+            consent_recorded=True,
+            adult_confirmed=True,
+            sarvam_llm_disclosed=True,
+            fictional_only_confirmed=True,
         )
 
     # 3. Valid consented synthetic recording succeeds and writes consent JSON privately
@@ -138,15 +163,47 @@ def test_human_voice_kit_consent_and_pii_guards(
         source_audio_path=wav_path,
         speaker_label="SPK-01",
         consent_recorded=True,
+        adult_confirmed=True,
+        sarvam_llm_disclosed=True,
+        fictional_only_confirmed=True,
         consent_record_id="CONSENT-SPK-01-TEST",
+        split="dev",
     )
     assert entry["audio_origin"] == "human_recorded"
     assert entry["consent_record_id"] == "CONSENT-SPK-01-TEST"
     assert (tmp_path / "human_consent_records" / "CONSENT-SPK-01-TEST.json").is_file()
+
+    # 4. Duplicate registration and dev/held_out speaker overlap rejected
+    with pytest.raises(ValueError, match="Duplicate registration"):
+        collect_human_voice_sample.register_human_recording(
+            utterance_id="VB-EN-01",
+            source_audio_path=wav_path,
+            speaker_label="SPK-01",
+            consent_recorded=True,
+            adult_confirmed=True,
+            sarvam_llm_disclosed=True,
+            fictional_only_confirmed=True,
+            consent_record_id="CONSENT-SPK-01-TEST",
+            split="dev",
+        )
+    with pytest.raises(ValueError, match="Speaker split overlap"):
+        collect_human_voice_sample.register_human_recording(
+            utterance_id="VB-EN-02",
+            source_audio_path=wav_path,
+            speaker_label="SPK-01",
+            consent_recorded=True,
+            adult_confirmed=True,
+            sarvam_llm_disclosed=True,
+            fictional_only_confirmed=True,
+            consent_record_id="CONSENT-SPK-01-TEST",
+            split="held_out",
+        )
+
     summary = collect_human_voice_sample.validate_human_manifest()
     assert summary["status"] == "ready"
     assert summary["human_recorded_count"] == 1
     assert summary["unique_speakers"] == 1
+    assert summary["speaker_split_isolated"] is True
 
 
 @pytest.mark.asyncio
@@ -279,6 +336,9 @@ async def test_phase7_human_voice_evaluator_executes_sarvam_stt_and_metrics(
         source_audio_path=wav_path,
         speaker_label="SPK-01",
         consent_recorded=True,
+        adult_confirmed=True,
+        sarvam_llm_disclosed=True,
+        fictional_only_confirmed=True,
         consent_record_id="CONSENT-SPK-01-HUM",
         reference_transcript_override=(
             "Our annual turnover is forty two lakh rupees and we have eight employees."
@@ -344,12 +404,85 @@ async def test_phase7_human_voice_evaluator_executes_sarvam_stt_and_metrics(
     on = await evaluate_voice_and_extraction_cohorts(live=True, settings=live_settings)
     hum = on["cohorts"]["human_recorded"]
     assert hum["status"] == "completed"
+    assert hum["registered_samples"] == 1
+    assert hum["attempted_samples"] == 1
     assert hum["completed_samples"] == 1
+    assert hum["successfully_evaluated_samples"] == 1
+    assert hum["failed_validation_or_audio_samples"] == 0
     assert hum["speaker_split_isolated"] is True
     assert hum["metrics"]["mean_wer"] == 0.0
     assert hum["metrics"]["speech_fact_accuracy"] == 1.0
     assert "SPK-01" in hum["metrics"]["per_speaker_anonymized"]
     assert "en-IN" in hum["metrics"]["per_language"]
+
+
+@pytest.mark.asyncio
+async def test_phase7_provider_reliability_and_artifact_preservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bounded retry respects Retry-After/quota stop, and subset runs preserve latest report."""
+    from app.core.exceptions import ExternalProviderError
+    from app.modules.evaluation_harness import runner
+    from app.modules.evaluation_harness.provider_reliability import (
+        execute_with_bounded_reliability,
+    )
+
+    calls = 0
+
+    async def _flaky() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ExternalProviderError(
+                "gemini", "HTTP 429", status_code=429, retryable=True, retry_after_seconds=0.01
+            )
+        return "ok"
+
+    async def _no_sleep(_sec: float) -> None:
+        return None
+
+    out = await execute_with_bounded_reliability(
+        scenario_code="REG-RETRY",
+        fn=_flaky,
+        max_retries=2,
+        sleep_fn=_no_sleep,
+    )
+    assert out.succeeded is True
+    assert out.retry_assisted is True
+    assert out.attempts_used == 2
+    assert len(out.retry_events) == 1
+
+    async def _daily_quota() -> str:
+        raise ExternalProviderError("gemini", "Daily quota exceeded", status_code=429)
+
+    q_out = await execute_with_bounded_reliability(
+        scenario_code="REG-QUOTA",
+        fn=_daily_quota,
+        max_retries=2,
+        sleep_fn=_no_sleep,
+    )
+    assert q_out.succeeded is False
+    assert q_out.quota_exhausted is True
+    assert q_out.attempts_used == 1
+
+    # Subset run writes immutable runs/phase7_eval_<id>.json without overwriting latest
+    bench_dir = tmp_path / "benchmarks"
+    runs_dir = bench_dir / "runs"
+    latest_json = bench_dir / "latest_phase7_evaluation_report.json"
+    latest_csv = bench_dir / "latest_phase7_evaluation_report.csv"
+    bench_dir.mkdir(parents=True)
+    latest_json.write_text('{"sentinel": "preserve_complete"}', encoding="utf-8")
+    monkeypatch.setattr(runner, "BENCHMARKS_DIR", bench_dir)
+    monkeypatch.setattr(runner, "RUNS_DIR", runs_dir)
+    monkeypatch.setattr(runner, "REPORT_JSON_PATH", latest_json)
+    monkeypatch.setattr(runner, "REPORT_CSV_PATH", latest_csv)
+
+    sub_run = await run_unified_phase7_evaluation(
+        suites=["pathdelta"], live=False, settings=_test_settings()
+    )
+    p_json, _ = runner.write_sanitized_report_artifacts(sub_run)
+    assert p_json.parent == runs_dir
+    assert json.loads(latest_json.read_text(encoding="utf-8")) == {"sentinel": "preserve_complete"}
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,453 @@
+{
+  "compatibility": {
+    "dataset_sha256": "4b226262f7e21c03948c8b93c624adcd87eacc593aafbda2ff3e44b87d874f22",
+    "model": "gemini-3.5-flash-lite",
+    "prompt_version": "reg-baseline-v1.1",
+    "decoding_params": {
+      "temperature": 0.0
+    },
+    "environment": "SYNTHETIC-MSME-REG-2026"
+  },
+  "completed_by_code": {
+    "REG-01": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 590,
+      "retry_assisted": false
+    },
+    "REG-02": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 592,
+      "retry_assisted": false
+    },
+    "REG-03": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 599,
+      "retry_assisted": false
+    },
+    "REG-04": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 590,
+      "retry_assisted": false
+    },
+    "REG-05": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 607,
+      "retry_assisted": false
+    },
+    "REG-06": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 530,
+      "retry_assisted": false
+    },
+    "REG-07": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 509,
+      "retry_assisted": false
+    },
+    "REG-08": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 502,
+      "retry_assisted": false
+    },
+    "REG-09": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 591,
+      "retry_assisted": false
+    },
+    "REG-10": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 591,
+      "retry_assisted": false
+    },
+    "REG-11": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 596,
+      "retry_assisted": false
+    },
+    "REG-12": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 592,
+      "retry_assisted": false
+    },
+    "REG-13": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 599,
+      "retry_assisted": false
+    },
+    "REG-14": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 597,
+      "retry_assisted": false
+    },
+    "REG-15": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 605,
+      "retry_assisted": false
+    },
+    "REG-16": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 600,
+      "retry_assisted": false
+    },
+    "REG-17": {
+      "pred": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 608,
+      "retry_assisted": false
+    },
+    "REG-18": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 586,
+      "retry_assisted": false
+    },
+    "REG-19": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 583,
+      "retry_assisted": false
+    },
+    "REG-20": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 590,
+      "retry_assisted": false
+    },
+    "REG-21": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 563,
+      "retry_assisted": false
+    },
+    "REG-22": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 572,
+      "retry_assisted": false
+    },
+    "REG-23": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 581,
+      "retry_assisted": false
+    },
+    "REG-24": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 601,
+      "retry_assisted": false
+    },
+    "REG-25": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence"
+      },
+      "tokens": 588,
+      "retry_assisted": false
+    },
+    "REG-26": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence"
+      },
+      "tokens": 573,
+      "retry_assisted": false
+    },
+    "REG-27": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence"
+      },
+      "tokens": 594,
+      "retry_assisted": false
+    },
+    "REG-28": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "missing_information"
+      },
+      "tokens": 568,
+      "retry_assisted": false
+    },
+    "REG-29": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence"
+      },
+      "tokens": 597,
+      "retry_assisted": false
+    },
+    "REG-30": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 605,
+      "retry_assisted": false
+    },
+    "REG-31": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 605,
+      "retry_assisted": false
+    },
+    "REG-32": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "conflicting_evidence"
+      },
+      "tokens": 579,
+      "retry_assisted": false
+    },
+    "REG-33": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 584,
+      "retry_assisted": false
+    },
+    "REG-34": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 593,
+      "retry_assisted": false
+    },
+    "REG-35": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 598,
+      "retry_assisted": false
+    },
+    "REG-36": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 600,
+      "retry_assisted": false
+    },
+    "REG-37": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 586,
+      "retry_assisted": false
+    },
+    "REG-38": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 590,
+      "retry_assisted": false
+    },
+    "REG-39": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet"
+      },
+      "tokens": 584,
+      "retry_assisted": false
+    },
+    "REG-40": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 587,
+      "retry_assisted": false
+    },
+    "REG-41": {
+      "pred": {
+        "pathway": "PATHWAY_HIGH_IMPACT_PERMIT",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 605,
+      "retry_assisted": false
+    },
+    "REG-42": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 582,
+      "retry_assisted": false
+    },
+    "REG-43": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 598,
+      "retry_assisted": false
+    },
+    "REG-44": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 583,
+      "retry_assisted": false
+    },
+    "REG-45": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 612,
+      "retry_assisted": false
+    },
+    "REG-46": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 590,
+      "retry_assisted": false
+    },
+    "REG-47": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 598,
+      "retry_assisted": false
+    },
+    "REG-48": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 583,
+      "retry_assisted": false
+    },
+    "REG-49": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 598,
+      "retry_assisted": false
+    },
+    "REG-50": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 590,
+      "retry_assisted": false
+    },
+    "REG-51": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 599,
+      "retry_assisted": false
+    },
+    "REG-52": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 600,
+      "retry_assisted": false
+    },
+    "REG-53": {
+      "pred": {
+        "pathway": "PATHWAY_MICRO_EXEMPT_FILING",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 602,
+      "retry_assisted": false
+    },
+    "REG-54": {
+      "pred": {
+        "pathway": null,
+        "readiness_classification": "prescribed_requirement_unmet"
+      },
+      "tokens": 600,
+      "retry_assisted": false
+    },
+    "REG-55": {
+      "pred": {
+        "pathway": "PATHWAY_STANDARD_REGISTRATION",
+        "readiness_classification": "ready_for_mock_preparation"
+      },
+      "tokens": 601,
+      "retry_assisted": false
+    }
+  }
+}

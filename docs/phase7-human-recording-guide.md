@@ -27,27 +27,37 @@ backend/benchmarks/
 
 ### Importing a Consented Recording Locally
 
-Run from `backend/`:
+Run from `d:\EY-Hackathon\backend`:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/collect_human_voice_sample.py `
-  --speaker-id SPK-01 `
-  --prompt-id VB-HING-01 `
-  --audio-path .\path\to\SPK-01_VB-HING-01.wav `
+cd d:\EY-Hackathon\backend
+.\.venv\Scripts\python.exe scripts\collect_human_voice_sample.py `
+  --speaker-label SPK-01 `
+  --utterance-id VB-HING-01 `
+  --audio-file .\path\to\SPK-01_VB-HING-01.wav `
   --reference-transcript "Mera turnover around 82 lakh hai, aur 9 employees kaam karte hain" `
-  --noise-condition natural_noisy `
-  --consent-recorded
+  --split dev `
+  --noisy `
+  --consent-recorded `
+  --adult-confirmed `
+  --sarvam-llm-disclosed `
+  --fictional-only-confirmed
 ```
 
 What `collect_human_voice_sample.py` enforces before writing to `human_audio/` and `human_consent_records/`:
-- Rejects calls without `--consent-recorded`.
-- Enforces `^SPK-[A-Z0-9_-]{2,20}$` speaker ID format (rejects full names or emails).
+- Rejects calls missing any of the four explicit confirmations (`--consent-recorded`, `--adult-confirmed`, `--sarvam-llm-disclosed`, `--fictional-only-confirmed`).
+- Enforces `^SPK-[A-Za-z0-9_-]{1,28}$` speaker ID format and rejects `dev`/`held_out` speaker split overlap.
+- Rejects directory traversal (`..`), unsafe paths, duplicate `(utterance_id, speaker_label)` registrations, and destructive overwrites.
 - Rejects reference transcripts matching Aadhaar (12-digit) or PAN (`[A-Z]{5}[0-9]{4}[A-Z]`) patterns.
-- Validates audio container headers, duration (`<= 30s`), size, and silence via `validate_audio_upload()`.
+- Validates audio container headers, duration (`<= 30s`), size (`<= 5 MB`), and silence via `validate_audio_upload()`.
 - Updates `human_benchmark_manifest.json` using [human_manifest_template.json](../backend/benchmarks/human_manifest_template.json) and [ANNOTATION_GUIDE.md](../backend/benchmarks/human_recording_kit/ANNOTATION_GUIDE.md).
 
-### Validating Existing Human Manifest
+### Validating Existing Human Manifest & Running Evaluation
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/collect_human_voice_sample.py --validate-only
+cd d:\EY-Hackathon\backend
+.\.venv\Scripts\python.exe scripts\collect_human_voice_sample.py --validate-only
+.\.venv\Scripts\python.exe scripts\run_phase7_evaluation.py --live --suites voice --persist-db --admin-user-id 1113ef7b-2c5a-49a3-85db-63779983d833
 ```
+
+See [phase7-human-recording-collection-plan.md](phase7-human-recording-collection-plan.md) for the complete 10–12 speaker prompt allocation matrix across `dev` and `held_out`.
