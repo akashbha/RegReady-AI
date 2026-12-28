@@ -48,9 +48,12 @@ AdminDep = Annotated[AuthPrincipal, Depends(require_roles(UserRole.ADMIN))]
 
 
 @router.post("/voice-research/session")
-def exchange_volunteer_session(payload: SessionExchangeRequest) -> dict[str, Any]:
+def exchange_volunteer_session(
+    payload: SessionExchangeRequest,
+    settings: SettingsDep,
+) -> dict[str, Any]:
     """Validate an expiring, revocable invitation token and return safe volunteer assignments."""
-    store = get_voice_research_store()
+    store = get_voice_research_store(settings)
     return store.get_volunteer_session(payload.invitation_token)
 
 
@@ -58,9 +61,10 @@ def exchange_volunteer_session(payload: SessionExchangeRequest) -> dict[str, Any
 def submit_volunteer_consent(
     payload: ConsentSubmission,
     token: InviteTokenDep,
+    settings: SettingsDep,
 ) -> dict[str, Any]:
     """Record six independent explicit consent confirmations for the invited speaker."""
-    store = get_voice_research_store()
+    store = get_voice_research_store(settings)
     return store.record_consent(token, payload)
 
 
@@ -74,7 +78,7 @@ async def upload_volunteer_recording(
 ) -> dict[str, Any]:
     """Validate and store a consenting volunteer's audio clip (zero paid provider calls)."""
     content = await audio_file.read()
-    store = get_voice_research_store()
+    store = get_voice_research_store(settings)
     return store.submit_recording(
         raw_token=token,
         assignment_id=assignment_id,
@@ -90,9 +94,10 @@ async def upload_volunteer_recording(
 def withdraw_volunteer(
     payload: WithdrawRequest,
     token: InviteTokenDep,
+    settings: SettingsDep,
 ) -> dict[str, Any]:
     """Allow an invited participant to withdraw and delete their stored recordings."""
-    store = get_voice_research_store()
+    store = get_voice_research_store(settings)
     _, participant = store.resolve_invitation(token)
     return store.withdraw_participant(
         speaker_label=participant["speaker_label"],
@@ -105,35 +110,50 @@ def withdraw_volunteer(
 
 
 @router.get("/admin/voice-research/overview")
-def admin_voice_research_overview(principal: AdminDep) -> dict[str, Any]:
+def admin_voice_research_overview(principal: AdminDep, settings: SettingsDep) -> dict[str, Any]:
     _ = principal
-    return get_voice_research_store().admin_overview()
+    return get_voice_research_store(settings).admin_overview()
 
 
 @router.post("/admin/voice-research/invitations", status_code=status.HTTP_201_CREATED)
 def admin_create_voice_invitation(
     payload: CreateInvitationRequest,
     principal: AdminDep,
+    settings: SettingsDep,
 ) -> dict[str, Any]:
-    return get_voice_research_store().create_invitation(payload, admin_user_id=principal.user_id)
+    return get_voice_research_store(settings).create_invitation(
+        payload, admin_user_id=principal.user_id
+    )
 
 
 @router.post("/admin/voice-research/invitations/{invitation_id}/revoke")
-def admin_revoke_voice_invitation(invitation_id: str, principal: AdminDep) -> dict[str, Any]:
+def admin_revoke_voice_invitation(
+    invitation_id: str,
+    principal: AdminDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
     _ = principal
-    return get_voice_research_store().revoke_invitation(invitation_id)
+    return get_voice_research_store(settings).revoke_invitation(invitation_id)
 
 
 @router.post("/admin/voice-research/assignments/{assignment_id}/re-record")
-def admin_request_re_record(assignment_id: str, principal: AdminDep) -> dict[str, Any]:
+def admin_request_re_record(
+    assignment_id: str,
+    principal: AdminDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
     _ = principal
-    return get_voice_research_store().request_re_record(assignment_id)
+    return get_voice_research_store(settings).request_re_record(assignment_id)
 
 
 @router.post("/admin/voice-research/participants/{speaker_label}/withdraw")
-def admin_withdraw_participant(speaker_label: str, principal: AdminDep) -> dict[str, Any]:
+def admin_withdraw_participant(
+    speaker_label: str,
+    principal: AdminDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
     _ = principal
-    return get_voice_research_store().withdraw_participant(
+    return get_voice_research_store(settings).withdraw_participant(
         speaker_label=speaker_label,
         initiated_by="admin",
         reason_code="admin_withdrawal",
@@ -168,10 +188,10 @@ def admin_voice_research_allocations(principal: AdminDep) -> dict[str, Any]:
 
 
 @router.get("/admin/voice-research/evaluate/preview")
-def admin_evaluate_preview(principal: AdminDep) -> dict[str, Any]:
+def admin_evaluate_preview(principal: AdminDep, settings: SettingsDep) -> dict[str, Any]:
     """Safe preview of eligible vs excluded recordings before invoking paid providers."""
     _ = principal
-    return get_voice_research_store().evaluation_preview()
+    return get_voice_research_store(settings).evaluation_preview()
 
 
 @router.post("/admin/voice-research/evaluate")
@@ -182,7 +202,7 @@ async def admin_evaluate_voice_research(
 ) -> dict[str, Any]:
     """Admin-only trigger loading ACTUAL eligible consented recordings into evaluator."""
     _ = principal
-    store = get_voice_research_store()
+    store = get_voice_research_store(settings)
     preview = store.evaluation_preview()
     manifest = load_canonical_human_prompts()
     schemas = build_synthetic_fact_schemas()

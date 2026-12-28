@@ -18,9 +18,9 @@ from app.core.exceptions import (
     NotFoundDomainError,
 )
 from app.core.security import AuthPrincipal
+from app.db import least_privilege_rls_transaction, pooled_tls_connection
 from app.modules.evaluation_harness.human_prompts import load_canonical_human_prompts
 from app.modules.vaani_engine.audio import validate_audio_upload
-from app.repositories.postgres_repo import least_privilege_rls_transaction
 
 
 class VoiceAudioStorage(Protocol):
@@ -65,7 +65,7 @@ class SupabaseVoiceAudioStorage:
     credentials or signed URLs to callers.
     """
 
-    def __init__(self, settings: Settings, bucket: str = "voice-research-audio") -> None:
+    def __init__(self, settings: Settings, bucket: str = "msme-documents") -> None:
         self._settings = settings
         self._bucket = bucket
 
@@ -155,8 +155,13 @@ class PostgresVoiceResearchRepository:
         inv_id = str(uuid.uuid4())
         expires_at = datetime.now(UTC) + timedelta(hours=req.expires_in_hours)
 
-        with least_privilege_rls_transaction(self._settings, admin_principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=admin_principal.user_id,
+                role_claim="authenticated",
+                app_role=admin_principal.role.value,
+            ) as cur:
                 cur.execute(
                     "SELECT id::text, split FROM public.voice_research_participants "
                     "WHERE speaker_label = %s",
@@ -239,8 +244,13 @@ class PostgresVoiceResearchRepository:
         if not raw_token or len(raw_token) < 16:
             raise DomainValidationError("Invalid invitation token.", code="invalid_invitation")
         tok_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-        with least_privilege_rls_transaction(self._settings, principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
                 cur.execute(
                     """
                     SELECT i.id::text AS invitation_id, i.participant_id::text AS participant_id,
@@ -283,8 +293,13 @@ class PostgresVoiceResearchRepository:
         _, participant = self.resolve_invitation(raw_token, principal=principal)
         pid = participant["participant_id"]
         manifest = load_canonical_human_prompts()
-        with least_privilege_rls_transaction(self._settings, principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
                 cur.execute(
                     "SELECT id::text FROM public.voice_research_consents "
                     "WHERE participant_id = %s LIMIT 1",
@@ -343,8 +358,13 @@ class PostgresVoiceResearchRepository:
             )
         cid = str(uuid.uuid4())
         now_dt = datetime.now(UTC)
-        with least_privilege_rls_transaction(self._settings, principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
                 cur.execute(
                     """
                     INSERT INTO public.voice_research_consents
@@ -384,8 +404,13 @@ class PostgresVoiceResearchRepository:
         sha = hashlib.sha256(content).hexdigest()
         rec_id = str(uuid.uuid4())
 
-        with least_privilege_rls_transaction(self._settings, principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
                 cur.execute(
                     "SELECT id::text FROM public.voice_research_consents "
                     "WHERE participant_id = %s LIMIT 1",
@@ -482,8 +507,13 @@ class PostgresVoiceResearchRepository:
 
     def get_eligible_recordings(self, *, admin_principal: AuthPrincipal) -> list[dict[str, Any]]:
         """Shared eligibility loader for both preview and evaluation execution."""
-        with least_privilege_rls_transaction(self._settings, admin_principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=admin_principal.user_id,
+                role_claim="authenticated",
+                app_role=admin_principal.role.value,
+            ) as cur:
                 cur.execute(
                     """
                     SELECT r.id::text AS recording_id,
@@ -570,8 +600,13 @@ class PostgresVoiceResearchRepository:
         """Atomically mark participant withdrawn, delete audio objects, and revoke tokens."""
         wid = str(uuid.uuid4())
         now_dt = datetime.now(UTC)
-        with least_privilege_rls_transaction(self._settings, principal) as conn:
-            with conn.cursor() as cur:
+        with pooled_tls_connection(self._settings, use_app_runtime=True) as conn:
+            with least_privilege_rls_transaction(
+                conn,
+                user_id=principal.user_id,
+                role_claim="authenticated",
+                app_role=principal.role.value,
+            ) as cur:
                 cur.execute(
                     "SELECT id::text FROM public.voice_research_participants "
                     "WHERE speaker_label = %s",
