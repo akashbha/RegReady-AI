@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
 import { AppStateProvider } from "@/context/AppStateContext";
+import { AdminVoiceResearchPage } from "@/pages/AdminVoiceResearchPage";
 import { BusinessFactsPage } from "@/pages/BusinessFactsPage";
 import { DocumentChecklistPage } from "@/pages/DocumentChecklistPage";
 import { DocumentIntakePage } from "@/pages/DocumentIntakePage";
@@ -12,6 +13,7 @@ import { ReadinessReportPage } from "@/pages/ReadinessReportPage";
 import { RegulatoryPathwayPage } from "@/pages/RegulatoryPathwayPage";
 import { ReviewerWorkspacePage } from "@/pages/ReviewerWorkspacePage";
 import { SourceAdminPage } from "@/pages/SourceAdminPage";
+import { VoiceResearchPortalPage } from "@/pages/VoiceResearchPortalPage";
 import { VoiceWorkspacePage } from "@/pages/VoiceWorkspacePage";
 
 export function App() {
@@ -33,6 +35,10 @@ export function App() {
             <Route path="/reviewer" element={<ReviewerWorkspacePage />} />
             <Route path="/sources" element={<SourceAdminPage />} />
             <Route path="/evaluation" element={<EvaluationDashboardPage />} />
+            <Route path="/research/voice" element={<VoiceResearchPortalPage />} />
+            <Route path="/research/voice/session" element={<VoiceResearchPortalPage />} />
+            <Route path="/research/voice/complete" element={<VoiceResearchPortalPage />} />
+            <Route path="/admin/voice-research" element={<AdminVoiceResearchPage />} />
             <Route path="*" element={<Navigate to="/workspace" replace />} />
           </Routes>
         </AppShell>
