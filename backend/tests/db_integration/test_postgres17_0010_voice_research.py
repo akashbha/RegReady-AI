@@ -81,10 +81,10 @@ def test_migration_0010_voice_research_tables_rls_and_withdrawal_pg17() -> None:
             )
             cur.execute(
                 """
-                INSERT INTO public.user_profiles (id, role, preferred_language)
-                VALUES (%s, 'admin', 'en-IN')
+                INSERT INTO public.user_profiles (id, role, display_name, preferred_language)
+                VALUES (%s, 'admin', %s, 'en-IN')
                 """,
-                (admin_id,),
+                (admin_id, f"VR Admin {admin_id[:8]}"),
             )
 
             # Verify token_hash CHECK constraint rejects non-64-hex raw tokens

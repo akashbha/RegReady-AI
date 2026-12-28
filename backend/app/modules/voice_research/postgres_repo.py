@@ -58,6 +58,62 @@ class InMemoryVoiceAudioStorage:
         return len(self._objects)
 
 
+class SupabaseVoiceAudioStorage:
+    """Private Supabase Storage adapter for volunteer voice recordings.
+
+    Uses server-side service credentials strictly inside the backend; never exposes
+    credentials or signed URLs to callers.
+    """
+
+    def __init__(self, settings: Settings, bucket: str = "voice-research-audio") -> None:
+        self._settings = settings
+        self._bucket = bucket
+
+    def _headers(self) -> dict[str, str]:
+        key = (self._settings.supabase_secret_key or "").strip()
+        if not key or not (self._settings.supabase_url or "").strip():
+            raise RuntimeError(
+                "SupabaseVoiceAudioStorage requires SUPABASE_URL and SUPABASE_SECRET_KEY."
+            )
+        return {"Authorization": f"Bearer {key}", "apikey": key}
+
+    def _object_url(self, path: str) -> str:
+        base = self._settings.supabase_url.rstrip("/")
+        clean = path.lstrip("/")
+        return f"{base}/storage/v1/object/{self._bucket}/{clean}"
+
+    def put_object(self, path: str, content: bytes, mime_type: str) -> None:
+        import httpx
+
+        headers = {**self._headers(), "Content-Type": mime_type, "x-upsert": "false"}
+        resp = httpx.post(self._object_url(path), headers=headers, content=content, timeout=30.0)
+        resp.raise_for_status()
+
+    def get_object(self, path: str) -> bytes:
+        import httpx
+
+        resp = httpx.get(self._object_url(path), headers=self._headers(), timeout=30.0)
+        if resp.status_code == 404:
+            raise FileNotFoundError(f"Audio object not found: {path}")
+        resp.raise_for_status()
+        return resp.content
+
+    def delete_object(self, path: str) -> bool:
+        import httpx
+
+        resp = httpx.delete(self._object_url(path), headers=self._headers(), timeout=30.0)
+        if resp.status_code == 404:
+            return False
+        resp.raise_for_status()
+        return True
+
+    def exists(self, path: str) -> bool:
+        import httpx
+
+        resp = httpx.head(self._object_url(path), headers=self._headers(), timeout=15.0)
+        return resp.status_code == 200
+
+
 class PostgresVoiceResearchRepository:
     """Fail-closed least-privilege repository for public.voice_research_* tables."""
 

@@ -463,9 +463,39 @@ class VoiceResearchStore:
 
 
 _DEFAULT_STORE = VoiceResearchStore()
+_OVERRIDE_STORE: Any | None = None
 
 
-def get_voice_research_store() -> VoiceResearchStore:
+def set_voice_research_store_override(store: Any | None) -> None:
+    """Explicitly override the voice research store (used in tests/DI)."""
+    global _OVERRIDE_STORE
+    _OVERRIDE_STORE = store
+
+
+def get_voice_research_store(settings: Settings | None = None) -> Any:
+    """Return configured voice research repository/store.
+
+    Uses an explicit test override if set, or the in-memory store in test/dev mode.
+    When persistent mode is configured (`database_url` set and `dev_repository_mode=='disabled'`),
+    returns `PostgresVoiceResearchRepository` backed by `SupabaseVoiceAudioStorage`.
+    """
+    if _OVERRIDE_STORE is not None:
+        return _OVERRIDE_STORE
+    if settings is not None:
+        if settings.dev_repository_mode == "disabled" and settings.app_env != "test":
+            if not settings.database_url:
+                raise RuntimeError(
+                    "Persistent voice research mode requires DATABASE_URL to be configured."
+                )
+            from app.modules.voice_research.postgres_repo import (
+                PostgresVoiceResearchRepository,
+                SupabaseVoiceAudioStorage,
+            )
+
+            return PostgresVoiceResearchRepository(
+                settings,
+                storage=SupabaseVoiceAudioStorage(settings),
+            )
     return _DEFAULT_STORE
 
 
