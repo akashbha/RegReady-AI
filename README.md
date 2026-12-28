@@ -47,6 +47,7 @@
 - [Phase 7 Dataset Manifest](docs/phase7-dataset-manifest.md)
 - [Phase 7 Human Recording Guide](docs/phase7-human-recording-guide.md)
 - [Phase 7 Human Recording Collection Plan](docs/phase7-human-recording-collection-plan.md)
+- [Phase 7.2 Voice Research Portal](docs/phase7.2-voice-research-portal.md)
 - [Phase 7 Benchmark Results](docs/phase7-benchmark-results.md)
 - [Phase 7 Adversarial Results](docs/phase7-adversarial-results.md)
 - [Phase 7 Verification Report](docs/phase7-verification-report.md)

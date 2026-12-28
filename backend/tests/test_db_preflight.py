@@ -50,6 +50,7 @@ def test_discover_migrations_includes_0001_through_0009_with_valid_digests() -> 
         "0007",
         "0008",
         "0009",
+        "0010",
     ]
     for m in migs:
         assert len(m.sha256) == 64
