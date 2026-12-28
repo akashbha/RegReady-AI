@@ -1,3 +1,4 @@
+import { accounts, testerMode } from "@/lib/accounts";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   ApiRequestError,
@@ -62,9 +63,9 @@ interface AppStateContextValue {
   caseError: { status: number; code: string; message: string } | null;
   clearCaseError: () => void;
   refreshCaseWorkspace: () => Promise<void>;
-  createCase: (businessName: string) => Promise<void>;
-  instantiateScenario: (scenarioId: string, applyFollowUp?: boolean) => Promise<void>;
-  selectCase: (caseId: string) => Promise<void>;
+  createCase: (businessName: string) => Promise<boolean>;
+  instantiateScenario: (scenarioId: string, applyFollowUp?: boolean) => Promise<boolean>;
+  selectCase: (caseId: string) => Promise<boolean>;
   submitFactUpdate: (payload: {
     fact_key: string;
     value: unknown;
@@ -181,7 +182,7 @@ interface AppStateContextValue {
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
 
-export function AppStateProvider({ children }: { children: React.ReactNode }) {
+export function AppStateProvider({ children, accountToken, caseKey }: { children: React.ReactNode; accountToken?: string; caseKey: string }) {
   const [selectedLanguage, setSelectedLanguageState] = useState<string>(() => {
     try {
       return window.localStorage.getItem("regready.language") || "en-IN";
@@ -189,7 +190,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       return "en-IN";
     }
   });
-  const [authToken, setAuthTokenState] = useState<string>(() => {
+  const [testToken, setAuthTokenState] = useState<string>(() => {
+    if (!testerMode) return "";
     try {
       return window.sessionStorage.getItem("regready.bearer_token") || "";
     } catch {
@@ -197,6 +199,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const authToken = accountToken || testToken;
   const [languages, setLanguages] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [servicesHealth, setServicesHealth] = useState<ServicesHealthSummary | null>(null);
   const [providerStatus, setProviderStatus] = useState<ProviderStatusReport | null>(null);
@@ -221,17 +224,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     activeCaseIdRef.current = nextCase?.case_id || null;
     try {
       if (nextCase) {
-        window.sessionStorage.setItem("regready.active_case_id", nextCase.case_id);
+        window.sessionStorage.setItem(caseKey, nextCase.case_id);
       } else {
-        window.sessionStorage.removeItem("regready.active_case_id");
+        window.sessionStorage.removeItem(caseKey);
       }
     } catch {
       // Ignore storage restriction
     }
-  }, []);
+  }, [caseKey]);
   if (!activeCaseIdRef.current) {
     try {
-      activeCaseIdRef.current = window.sessionStorage.getItem("regready.active_case_id");
+      activeCaseIdRef.current = window.sessionStorage.getItem(caseKey);
     } catch {
       activeCaseIdRef.current = null;
     }
@@ -260,6 +263,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setAuthToken = (token: string) => {
+    if (accounts && !token) {
+      void accounts.signOut({ scope: "local" }).then(({error}) => {
+        if (error) setCaseError({status: 0, code:"sign_out", message:"Sign out failed. Please retry."});
+      });
+      return;
+    }
+    if (!testerMode) return;
     const trimmed = token.trim();
     setAuthTokenState(trimmed);
     setCaseError(null);
@@ -389,7 +399,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [authToken, refreshCaseWorkspace]);
 
   const createCase = async (businessName: string) => {
-    if (!authToken) return;
+    if (!authToken) return false;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -399,15 +409,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setLastWorkflowStep(null);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
+      return true;
     } catch (err) {
       handleApiFailure(err);
+      return false;
     } finally {
       setCaseLoading(false);
     }
   };
 
   const instantiateScenario = async (scenarioId: string, applyFollowUp = true) => {
-    if (!authToken) return;
+    if (!authToken) return false;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -417,15 +429,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setLastWorkflowStep(null);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
+      return true;
     } catch (err) {
       handleApiFailure(err);
+      return false;
     } finally {
       setCaseLoading(false);
     }
   };
 
   const selectCase = async (caseId: string) => {
-    if (!authToken) return;
+    if (!authToken) return false;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -433,8 +447,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveCase(loaded);
       const wf = await regreadyApi.getWorkflowState(authToken, caseId).catch(() => null);
       setWorkflowState(wf);
+      return true;
     } catch (err) {
       handleApiFailure(err);
+      return false;
     } finally {
       setCaseLoading(false);
     }

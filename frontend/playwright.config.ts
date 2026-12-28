@@ -63,6 +63,7 @@ export default defineConfig({
     },
     {
       command: "npm run dev -- --host 127.0.0.1 --port 5173",
+      env: { ...process.env, VITE_ENABLE_TEST_ACCESS: "true", VITE_SUPABASE_URL: "", VITE_SUPABASE_PUBLISHABLE_KEY: "", VITE_ENABLE_GOOGLE_AUTH: "false" },
       url: "http://127.0.0.1:5173",
       reuseExistingServer: !process.env.CI,
       timeout: 30000,

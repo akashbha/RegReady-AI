@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { testerMode } from "@/lib/accounts";
 import { useState } from "react";
 import { KeyRound, Loader2, LogOut, Plus, RefreshCw } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
@@ -37,6 +39,20 @@ export function CaseContextBar() {
   const invalidatedCount = activeCase
     ? activeCase.packs.filter((p) => p.status === "invalidated").length
     : 0;
+
+  if (!testerMode && !authToken) return null;
+  if (!testerMode) return (
+    <div className="rg-casebar">
+      <Link to="/dashboard">{activeCase?.business_name || "Choose or create an assessment"} →</Link>
+      {caseLoading && <span role="status">Saving or loading…</span>}
+      <button onClick={()=>setAuthToken("")}>Sign out</button>
+      {caseError && <div className="rr-error w-full" role="alert">
+        {caseError.status === 409 ? "Your assessment changed. Reload to continue." : "Request failed. Please retry."}
+        <button onClick={()=>void refreshCaseWorkspace()}>Reload</button>
+        <button onClick={clearCaseError}>Dismiss</button>
+      </div>}
+    </div>
+  );
 
   return (
     <Card className="bg-paper">

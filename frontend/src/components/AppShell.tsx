@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { testerMode } from "@/lib/accounts";
+import { Navigate, NavLink, useLocation } from "react-router-dom";
 import {
-  Menu, X, Languages, Mic, Store, ListChecks, Files, FolderUp, GitCompare,
+  LayoutDashboard, Menu, X, Languages, Mic, Store, ListChecks, Files, FolderUp, GitCompare,
   FileCheck2, MessagesSquare, ClipboardCheck, BookOpen, ChartColumn, ShieldCheck,
   ChevronDown, RefreshCw, Headphones
 } from "lucide-react";
@@ -11,6 +12,7 @@ import { NAV_ITEMS } from "@/lib/navigation";
 
 const groups = [
   { title: "Your business", items: [
+    ["/dashboard", "My assessments", LayoutDashboard],
     ["/workspace", "AI assistant", Mic], ["/facts", "Business details", Store],
     ["/pathway", "Requirements", ListChecks],
   ] },
@@ -35,6 +37,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const workspace = pathname === "/workspace";
   const staff = groups[2].items.some(([path]) => path === pathname);
 
+  const dashboard = pathname === "/dashboard";
+  if (dashboard && !authToken) return <Navigate to="/login" replace/>;
+  if (!testerMode && !authToken && !volunteer && !workspace && pathname !== "/language")
+    return <Navigate to="/login" replace/>;
+
   return (
     <div className="rr-shell" onKeyDown={(e) => {
       if (e.key === "Escape" && open) {
@@ -49,7 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-controls="workspace-nav" aria-expanded={open}
             aria-label={open ? "Close navigation menu" : "Open navigation menu"}
             onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</button>}
-          <NavLink to="/workspace" className="rr-brand" onClick={() => setOpen(false)}>
+          <NavLink to="/" className="rr-brand" onClick={() => setOpen(false)}>
             <img alt="" width="38" height="38" src="/mark.svg" />
             <span>RegReady <b>AI</b></span>
           </NavLink>
@@ -63,6 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!volunteer && <aside id="workspace-nav" className={open ? "is-open" : ""}>
           <nav aria-label="Primary workspace navigation">
             {groups.map(({title, items}) => {
+              if (title === "Staff tools" && !testerMode && !staff) return null;
               const links = items.map(([path, label, Icon]) => (
                 <NavLink key={path} to={path} onClick={() => setOpen(false)}>
                   <Icon aria-hidden="true" size={19}/>{label}
@@ -83,7 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               Connection unavailable. Your changes may not be saved.
               <button onClick={() => void refreshBackendState()}><RefreshCw size={15}/>Retry</button>
             </div>}
-            {!volunteer && (!workspace || authToken) && <CaseContextBar />}
+            {!volunteer && !dashboard && (!workspace || authToken) && <CaseContextBar />}
             {children}
           </div>
         </main>

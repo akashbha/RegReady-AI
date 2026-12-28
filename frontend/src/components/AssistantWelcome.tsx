@@ -1,3 +1,5 @@
+import { Link, useNavigate } from "react-router-dom";
+import { testerMode } from "@/lib/accounts";
 import { useState } from "react";
 import { ArrowRight, ArrowLeft, Check, Mic, PencilLine, ShieldCheck } from "lucide-react";
 
@@ -23,7 +25,9 @@ export function AssistantWelcome({ language, signedIn }: { language: string; sig
   const [step, setStep] = useState(0);
   const [employees, setEmployees] = useState("8");
   const sample = examples[language as keyof typeof examples] ?? examples["en-IN"];
+  const navigate = useNavigate();
   const begin = () => {
+    if (!testerMode) return navigate("/login");
     const panel = document.querySelector<HTMLDetailsElement>("#session-access");
     if (panel) {
       panel.open = true;
@@ -45,7 +49,7 @@ export function AssistantWelcome({ language, signedIn }: { language: string; sig
         <p>Speak or type in English, Hindi or Kannada. Review your details before checking which documents you need.</p>
         <div className="rr-actions">
           {signedIn ? <p>Choose a case above or create one to start.</p> :
-            <button className="rr-primary" onClick={begin}>Start with a test account <ArrowRight size={17}/></button>}
+            <button className="rr-primary" onClick={begin}>{testerMode ? "Start with a test account" : "Sign in to start"} <ArrowRight size={17}/></button>}
           <button className="rr-secondary" onClick={() => {
             setStep(1);
             document.getElementById("sample-heading")?.focus();
@@ -67,6 +71,7 @@ export function AssistantWelcome({ language, signedIn }: { language: string; sig
               onChange={e => setEmployees(e.target.value)} />
             <button className="rr-primary">Review example <ArrowRight size={16}/></button>
           </form> : <p className="flex flex-wrap items-center gap-2"><Check size={18}/> {sample.business} · {employees} {Number(employees) === 1 ? "employee" : "employees"} · ₹42 lakh annual turnover</p>}
+          {step === 2 && <Link to={"/demo?staff="+employees} className="rg-row text-emerald-800 font-semibold">Explore the sample checklist <ArrowRight size={16}/></Link>}
           <button className="rr-back" onClick={() => {setStep(0); setEmployees("8");}}><ArrowLeft size={15}/> Exit example</button>
         </div>}
         <footer><ShieldCheck size={17}/> Use fictional details only. This prototype cannot submit applications or issue approvals.</footer>
