@@ -271,8 +271,9 @@ export function VoiceResearchPortalPage() {
   const withdrawParticipation = async () => {
     if (!inviteToken.trim()) return;
     setBusy(true);
+    setErrorMsg(null);
     try {
-      await fetch(`${API_BASE}/voice-research/withdraw`, {
+      const res = await fetch(`${API_BASE}/voice-research/withdraw`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -280,10 +281,22 @@ export function VoiceResearchPortalPage() {
         },
         body: JSON.stringify({ reason_code: "participant_requested" }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(
+          data?.error?.message ||
+            "Withdrawal could not be completed. Please retry or contact the study administrator.",
+        );
+        return;
+      }
       setSession(null);
       setInviteToken("");
       setStep("welcome");
-      setErrorMsg("Your participation has been withdrawn and stored recordings removed.");
+      setErrorMsg(
+        `Participation withdrawn (${data.audio_objects_deleted ?? 0} stored recording(s) deleted).`,
+      );
+    } catch {
+      setErrorMsg("Network error while withdrawing participation. Stored recordings were not confirmed deleted.");
     } finally {
       setBusy(false);
     }

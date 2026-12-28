@@ -40,6 +40,18 @@ export function AdminVoiceResearchPage() {
   const [langCode, setLangCode] = useState("en-IN");
   const [promptIds, setPromptIds] = useState("VB-EN-01,VB-EN-02");
   const [lastToken, setLastToken] = useState<string | null>(null);
+  const [allocations, setAllocations] = useState<
+    Array<{
+      speaker_label: string;
+      split: "dev" | "held_out";
+      language_codes: string[];
+      utterance_ids: string[];
+    }>
+  >([]);
+  const [evalPreview, setEvalPreview] = useState<{
+    eligible_recordings: number;
+    status: string;
+  } | null>(null);
 
   const loadOverview = useCallback(async () => {
     if (!authToken) return;
@@ -56,7 +68,34 @@ export function AdminVoiceResearchPage() {
 
   useEffect(() => {
     void loadOverview();
-  }, [loadOverview]);
+    if (!authToken) return;
+    void fetch(`${API_BASE}/admin/voice-research/allocations`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.allocations) setAllocations(d.allocations);
+      })
+      .catch(() => undefined);
+  }, [loadOverview, authToken]);
+
+  const applyPresetSpeaker = (spk: string) => {
+    setSpeakerLabel(spk);
+    const match = allocations.find((a) => a.speaker_label === spk);
+    if (match) {
+      setSplit(match.split);
+      if (match.language_codes[0]) setLangCode(match.language_codes[0]);
+      setPromptIds(match.utterance_ids.join(","));
+    }
+  };
+
+  const fetchPreview = async () => {
+    if (!authToken) return;
+    const res = await fetch(`${API_BASE}/admin/voice-research/evaluate/preview`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) setEvalPreview(await res.json());
+  };
 
   const createInvite = async () => {
     if (!authToken) return;
@@ -206,13 +245,36 @@ export function AdminVoiceResearchPage() {
             />
           </div>
           <div className="flex flex-wrap gap-2">
+            {allocations.length > 0 && (
+              <select
+                aria-label="Preset canonical speaker allocation"
+                value={speakerLabel}
+                onChange={(e) => applyPresetSpeaker(e.target.value)}
+                className="rounded border border-hairline bg-white px-2.5 py-1.5 text-xs"
+              >
+                {allocations.map((a) => (
+                  <option key={a.speaker_label} value={a.speaker_label}>
+                    Preset: {a.speaker_label} ({a.split}, {a.language_codes.join("/")},{" "}
+                    {a.utterance_ids.length} prompts)
+                  </option>
+                ))}
+              </select>
+            )}
             <Button size="sm" onClick={() => void createInvite()}>
               Create Invitation
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => void fetchPreview()}>
+              Preview Eligible
             </Button>
             <Button size="sm" variant="secondary" onClick={() => void runEval()}>
               Run Human Evaluation Check
             </Button>
           </div>
+          {evalPreview && (
+            <p className="font-mono text-xs text-ink-muted">
+              Evaluation preview: eligible={evalPreview.eligible_recordings} ({evalPreview.status})
+            </p>
+          )}
           {lastToken && (
             <div className="rounded border border-hairline bg-ivory p-3 font-mono text-xs break-all">
               One-time Invitation Token: {lastToken}

@@ -183,7 +183,8 @@ def test_voice_research_portal_lifecycle_security_and_withdrawal() -> None:
     ov = client.get("/api/v1/admin/voice-research/overview", headers=h_admin)
     assert ov.status_code == 200
     assert ov.json()["collected_recordings"] == 1
-    assert ov.json()["human_evaluation_status"] == "pending_consenting_speakers"
+    assert ov.json()["eligible_recordings"] == 1
+    assert ov.json()["human_evaluation_status"] == "pending_live_stt_execution"
 
     # 10. Withdrawal deletes audio and revokes invitation token
     wd = client.post("/api/v1/voice-research/withdraw", headers=h_tok1, json={})

@@ -55,6 +55,9 @@ class VoiceResearchStore:
         self.withdrawals: list[dict[str, Any]] = []
         self._idemp_map: dict[tuple[str, str], str] = {}
         self._audio_blobs: dict[str, bytes] = {}
+        self.last_evaluation_status: str = "pending_consenting_speakers"
+        self.last_evaluated_count: int = 0
+        self.evaluation_history: list[dict[str, Any]] = []
 
     def reset(self) -> None:
         self.__init__()
@@ -365,9 +368,35 @@ class VoiceResearchStore:
         a["status"] = "re_record_requested"
         return {"assignment_id": assignment_id, "status": "re_record_requested"}
 
+    def evaluation_preview(self) -> dict[str, Any]:
+        """Compute eligible vs excluded recording counts before invoking paid providers."""
+        eligible = []
+        excluded = {"withdrawn": 0, "no_consent": 0, "invalid_or_deleted": 0}
+        for rec in self.recordings.values():
+            pid = rec["participant_id"]
+            p = next(
+                (item for item in self.participants.values() if item["participant_id"] == pid),
+                None,
+            )
+            if rec["deleted_at"] is not None or rec["validation_status"] != "valid":
+                excluded["invalid_or_deleted"] += 1
+            elif p is None or p["status"] == "withdrawn":
+                excluded["withdrawn"] += 1
+            elif pid not in self.consents:
+                excluded["no_consent"] += 1
+            else:
+                eligible.append(rec)
+        return {
+            "eligible_recordings": len(eligible),
+            "excluded_counts": excluded,
+            "ready_for_evaluation": len(eligible) > 0,
+            "status": ("ready_for_admin_evaluation" if eligible else "pending_consenting_speakers"),
+        }
+
     def admin_overview(self) -> dict[str, Any]:
         manifest = load_canonical_human_prompts()
         active_recs = [r for r in self.recordings.values() if r["deleted_at"] is None]
+        preview = self.evaluation_preview()
         lang_dist: dict[str, int] = {}
         acoustic_dist: dict[str, int] = {"quiet": 0, "naturally_noisy": 0}
         for r in active_recs:
@@ -397,6 +426,15 @@ class VoiceResearchStore:
             }
             for p in self.participants.values()
         ]
+        derived_status = (
+            self.last_evaluation_status
+            if self.evaluation_history
+            else (
+                "pending_live_stt_execution"
+                if preview["eligible_recordings"] > 0
+                else "pending_consenting_speakers"
+            )
+        )
         return {
             "total_expected_recordings": manifest.total_prompts,
             "collected_recordings": len(active_recs),
@@ -411,8 +449,10 @@ class VoiceResearchStore:
             "completed_participants": sum(
                 1 for p in self.participants.values() if p["status"] == "completed"
             ),
-            "evaluated_recordings": 0,
-            "human_evaluation_status": "pending_consenting_speakers",
+            "eligible_recordings": preview["eligible_recordings"],
+            "evaluated_recordings": self.last_evaluated_count,
+            "human_evaluation_status": derived_status,
+            "evaluation_history_count": len(self.evaluation_history),
             "language_distribution": lang_dist,
             "acoustic_distribution": acoustic_dist,
             "participants": participants_summary,

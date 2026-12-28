@@ -140,20 +140,62 @@ def admin_withdraw_participant(speaker_label: str, principal: AdminDep) -> dict[
     )
 
 
+@router.get("/admin/voice-research/allocations")
+def admin_voice_research_allocations(principal: AdminDep) -> dict[str, Any]:
+    """Return predefined canonical 12-speaker allocation so admins avoid manual prompt typing."""
+    _ = principal
+    import sys
+    from collections import defaultdict
+    from pathlib import Path
+
+    scripts_dir = str(Path(__file__).resolve().parents[3])
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from scripts.generate_human_allocation import build_speaker_allocation
+
+    rows = build_speaker_allocation()
+    by_spk: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"split": "", "language_codes": [], "utterance_ids": []}
+    )
+    for r in rows:
+        b = by_spk[r["speaker_label"]]
+        b["speaker_label"] = r["speaker_label"]
+        b["split"] = r["split"]
+        if r["language_code"] not in b["language_codes"]:
+            b["language_codes"].append(r["language_code"])
+        b["utterance_ids"].append(r["utterance_id"])
+    return {"allocations": [by_spk[k] for k in sorted(by_spk.keys())]}
+
+
+@router.get("/admin/voice-research/evaluate/preview")
+def admin_evaluate_preview(principal: AdminDep) -> dict[str, Any]:
+    """Safe preview of eligible vs excluded recordings before invoking paid providers."""
+    _ = principal
+    return get_voice_research_store().evaluation_preview()
+
+
 @router.post("/admin/voice-research/evaluate")
 async def admin_evaluate_voice_research(
     principal: AdminDep,
     settings: SettingsDep,
+    live: bool = False,
 ) -> dict[str, Any]:
     """Admin-only trigger delegating to the existing human evaluation harness."""
     _ = principal
+    store = get_voice_research_store()
+    preview = store.evaluation_preview()
     manifest = load_canonical_human_prompts()
     schemas = build_synthetic_fact_schemas()
     cohort, outcomes = await evaluate_human_recorded_cohort(
         human_utterances=[],
         manifest_specs={k: v.model_dump() for k, v in manifest.by_id.items()},
         schemas=schemas,
-        live=False,
+        live=live,
         settings=settings,
     )
-    return {"cohort": cohort, "outcomes_count": len(outcomes)}
+    store.last_evaluation_status = str(cohort.get("status") or "pending_consenting_speakers")
+    store.last_evaluated_count = int(cohort.get("completed_evaluations") or 0)
+    store.evaluation_history.append(
+        {"status": store.last_evaluation_status, "eligible": preview["eligible_recordings"]}
+    )
+    return {"cohort": cohort, "preview": preview, "outcomes_count": len(outcomes)}
