@@ -38,13 +38,9 @@ _SPEAKER_RE = re.compile(r"^SPK-[A-Za-z0-9_-]{1,28}$")
 
 
 def _load_prompt_index() -> dict[str, dict[str, Any]]:
-    by_id: dict[str, dict[str, Any]] = {}
-    for path in (SCRIPT_MANIFEST_PATH, KIT_PROMPTS_PATH):
-        if path.is_file():
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            for item in raw.get("utterances", raw.get("prompts", [])):
-                by_id[str(item["utterance_id"])] = item
-    return by_id
+    from app.modules.evaluation_harness.human_prompts import load_canonical_prompt_dicts
+
+    return load_canonical_prompt_dicts()
 
 
 def _reject_pii(text: str, field_name: str) -> None:
@@ -129,6 +125,12 @@ def validate_human_manifest_entry_strict(
     by_id = prompt_index if prompt_index is not None else _load_prompt_index()
     if uid not in by_id:
         raise KeyError(f"Unsupported utterance_id '{uid}'.")
+    canonical_split = str(by_id[uid].get("split") or "held_out")
+    entry_split = str(entry.get("split") or canonical_split)
+    if entry_split != canonical_split:
+        raise ValueError(
+            f"{uid}: canonical split mismatch ('{entry_split}' != '{canonical_split}')."
+        )
 
     if entry.get("audio_origin") != "human_recorded":
         raise ValueError(f"{uid}: audio_origin must strictly be 'human_recorded'.")
@@ -220,6 +222,12 @@ def register_human_recording(
     _reject_pii(spk, "speaker_label")
 
     norm_split = split if split in {"dev", "held_out"} else "held_out"
+    canonical_split = str(spec.get("split") or "held_out")
+    if norm_split != canonical_split:
+        raise ValueError(
+            f"Canonical split mismatch for '{utterance_id}': "
+            f"got '{norm_split}', expected '{canonical_split}'."
+        )
 
     if HUMAN_MANIFEST_PATH.is_file():
         existing = json.loads(HUMAN_MANIFEST_PATH.read_text(encoding="utf-8"))

@@ -1,0 +1,67 @@
+speaker_label,language_code,script_variant,split,utterance_id,acoustic_condition,noisy,categories,reference_transcript,expected_filename
+SPK-01,en-IN,en-IN,dev,VB-EN-01,quiet,False,"english,numbers",Our annual turnover is forty two lakh rupees and we have eight employees.,SPK-01_VB-EN-01.wav
+SPK-01,en-IN,en-IN,dev,VB-EN-03,quiet,False,"english,numbers",Our turnover is one crore rupees and we employ fifteen workers.,SPK-01_VB-EN-03.wav
+SPK-01,en-IN,en-IN,dev,VB-EN-05,quiet,False,"english,negation","No, our unit is not in a prohibited heritage zone and premises are owned.",SPK-01_VB-EN-05.wav
+SPK-01,en-IN,en-IN,dev,VB-EN-07,quiet,False,"english,numbers,ambiguous",Our turnover is around forty lakh rupees maybe.,SPK-01_VB-EN-07.wav
+SPK-02,en-IN,en-IN,dev,VB-EN-02,quiet,False,"english,numbers",We run a manufacturing unit with annual turnover of seventy five lakh rupees.,SPK-02_VB-EN-02.wav
+SPK-02,en-IN,en-IN,dev,VB-EN-04,quiet,False,"english,negation",We do not use any hazardous chemical solvents in production.,SPK-02_VB-EN-04.wav
+SPK-02,en-IN,en-IN,dev,VB-EN-06,quiet,False,"english,correction","Sorry, correct my turnover to thirty eight lakh rupees instead.",SPK-02_VB-EN-06.wav
+SPK-02,en-IN,en-IN,dev,VB-EN-08,naturally_noisy,True,"english,noisy,numbers",Our service business operates on leased industrial premises with twelve employees.,SPK-02_VB-EN-08.wav
+SPK-03,hi-IN,hinglish,dev,VB-DATE-04,quiet,False,"hindi_english,dates,correction","Unit 12 March 2023 को नहीं बल्कि 18 June 2024 को शुरू हुई थी, turnover 35 lakh है।",SPK-03_VB-DATE-04.wav
+SPK-03,hi-IN,hi-IN,dev,VB-HI-01,quiet,False,"hindi,numbers",हमारा सालाना टर्नओवर बयालीस लाख रुपये है और आठ कर्मचारी काम करते हैं।,SPK-03_VB-HI-01.wav
+SPK-03,hi-IN,hi-IN,dev,VB-HI-04,quiet,False,"hindi,negation","नहीं, हम किसी भी खतरनाक केमिकल सॉल्वेंट का उपयोग नहीं करते हैं।",SPK-03_VB-HI-04.wav
+SPK-03,hi-IN,hi-IN,dev,VB-HI-07,quiet,False,"hindi,ambiguous,numbers",हमारा टर्नओवर लगभग चालीस लाख रुपये के आसपास है।,SPK-03_VB-HI-07.wav
+SPK-03,hi-IN,hi-IN,dev,VB-HI-10,quiet,False,"hindi,numbers",हमारे कारखाने में बारह कामगार हैं और सालाना बिक्री साठ लाख रुपये है।,SPK-03_VB-HI-10.wav
+SPK-03,hi-IN,hinglish,dev,VB-HING-03,quiet,False,"hindi_english,numbers",Mera trading business 1 crore turnover karta hai with 15 employees.,SPK-03_VB-HING-03.wav
+SPK-03,hi-IN,hinglish,dev,VB-HING-06,quiet,False,"hindi_english,correction","Sorry turnover 42 lakh nahi, 55 lakh update kar dijiye.",SPK-03_VB-HING-06.wav
+SPK-03,hi-IN,hinglish,dev,VB-HING-09,quiet,False,"hindi_english,numbers",Employee count 10 hai aur turnover 35 lakh INR hai.,SPK-03_VB-HING-09.wav
+SPK-04,hi-IN,hi-IN,dev,VB-HI-02,quiet,False,"hindi,numbers",हमारी मैन्युफैक्चरिंग इकाई का टर्नओवर पचहत्तर लाख रुपये है।,SPK-04_VB-HI-02.wav
+SPK-04,hi-IN,hi-IN,dev,VB-HI-05,quiet,False,"hindi,negation",हमारी दुकान प्रतिबंधित विरासत क्षेत्र में नहीं है और परिसर स्वयं का है।,SPK-04_VB-HI-05.wav
+SPK-04,hi-IN,hi-IN,dev,VB-HI-08,naturally_noisy,True,"hindi,noisy",हमारा ट्रेडिंग व्यवसाय किराए के औद्योगिक परिसर में चलता है।,SPK-04_VB-HI-08.wav
+SPK-04,hi-IN,hinglish,dev,VB-HING-01,quiet,False,"hindi_english,numbers",Hamara manufacturing unit ka annual turnover 42 lakh hai aur 8 workers hain.,SPK-04_VB-HING-01.wav
+SPK-04,hi-IN,hinglish,dev,VB-HING-04,quiet,False,"hindi_english,negation","Nahi bhai, hum hazardous solvents use nahi karte.",SPK-04_VB-HING-04.wav
+SPK-04,hi-IN,hinglish,dev,VB-HING-07,quiet,False,"hindi_english,ambiguous,numbers",Turnover lagbhag 40 ya 50 lakh ke beech hoga.,SPK-04_VB-HING-07.wav
+SPK-04,hi-IN,hinglish,dev,VB-HING-10,quiet,False,hindi_english,Humara unit hybrid artisanal digital hai aur automated machinery use hoti hai.,SPK-04_VB-HING-10.wav
+SPK-05,hi-IN,hi-IN,dev,VB-HI-03,quiet,False,"hindi,numbers",हमारा वार्षिक कारोबार एक करोड़ रुपये है और पंद्रह कर्मचारी हैं।,SPK-05_VB-HI-03.wav
+SPK-05,hi-IN,hi-IN,dev,VB-HI-06,quiet,False,"hindi,correction","माफ़ कीजिए, कर्मचारी संख्या सुधार कर नौ कर दीजिए।",SPK-05_VB-HI-06.wav
+SPK-05,hi-IN,hi-IN,dev,VB-HI-09,quiet,False,hindi,हम हाइब्रिड आर्टिसनल डिजिटल इकाई चलाते हैं और स्वचालित मशीनें उपयोग करते हैं।,SPK-05_VB-HI-09.wav
+SPK-05,hi-IN,hinglish,dev,VB-HING-02,quiet,False,"hindi_english,numbers",Turnover ab 75 lakh ho gaya hai aur leased industrial premises hai.,SPK-05_VB-HING-02.wav
+SPK-05,hi-IN,hinglish,dev,VB-HING-05,quiet,False,"hindi_english,negation",Unit heritage zone mein nahi hai aur owned premises hai.,SPK-05_VB-HING-05.wav
+SPK-05,hi-IN,hinglish,dev,VB-HING-08,naturally_noisy,True,"hindi_english,noisy",Hum service business chalate hain with 12 staff at home based office.,SPK-05_VB-HING-08.wav
+SPK-05,hi-IN,hinglish,dev,VB-HING-11,naturally_noisy,True,"hindi_english,noisy,numbers",Factory mein 18 workers hain aur annual turnover 85 lakh rupees hai.,SPK-05_VB-HING-11.wav
+SPK-06,kn-IN,kanglish,dev,VB-DATE-05,naturally_noisy,True,"kannada_english,dates,noisy","ನಮ್ಮ trading business 05 November 2022 ರಂದು start ಆಯಿತು, turnover 60 lakh ಇದೆ.",SPK-06_VB-DATE-05.wav
+SPK-06,kn-IN,kanglish,dev,VB-KANG-03,quiet,False,"kannada_english,numbers",Namma trading unit 1 crore turnover maadutte with 15 workers.,SPK-06_VB-KANG-03.wav
+SPK-06,kn-IN,kanglish,dev,VB-KANG-06,quiet,False,"kannada_english,correction","Sorry turnover 42 lakh alla, 65 lakh maadi.",SPK-06_VB-KANG-06.wav
+SPK-06,kn-IN,kanglish,dev,VB-KANG-09,quiet,False,"kannada_english,numbers",Namma unit alli 10 employees iddare mattu turnover 48 lakh ide.,SPK-06_VB-KANG-09.wav
+SPK-06,kn-IN,kn-IN,dev,VB-KN-01,quiet,False,"kannada,numbers",ನಮ್ಮ ವಾರ್ಷಿಕ ವಹಿವಾಟು ನಲವತ್ತೆರಡು ಲಕ್ಷ ರೂಪಾಯಿ ಮತ್ತು ಎಂಟು ಉದ್ಯೋಗಿಗಳು ಇದ್ದಾರೆ.,SPK-06_VB-KN-01.wav
+SPK-06,kn-IN,kn-IN,dev,VB-KN-04,quiet,False,"kannada,negation","ಇಲ್ಲ, ನಾವು ಯಾವುದೇ ಅಪಾಯಕಾರಿ ರಾಸಾಯನಿಕ ದ್ರಾವಕಗಳನ್ನು ಬಳಸುವುದಿಲ್ಲ.",SPK-06_VB-KN-04.wav
+SPK-06,kn-IN,kn-IN,dev,VB-KN-07,quiet,False,"kannada,ambiguous,numbers",ನಮ್ಮ ವಾರ್ಷಿಕ ವಹಿವಾಟು ಸುಮಾರು ನಲವತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ ಇರಬಹುದು.,SPK-06_VB-KN-07.wav
+SPK-06,kn-IN,kn-IN,dev,VB-KN-10,quiet,False,"kannada,numbers",ನಮ್ಮ ಸೇವಾ ಘಟಕದಲ್ಲಿ ಹನ್ನೆರಡು ಸಿಬ್ಬಂದಿ ಮತ್ತು ಅರವತ್ತು ಲಕ್ಷ ವಹಿವಾಟು ಇದೆ.,SPK-06_VB-KN-10.wav
+SPK-07,kn-IN,kanglish,dev,VB-KANG-01,quiet,False,"kannada_english,numbers",Namma manufacturing unit turnover 42 lakh ide mattu 8 employees iddare.,SPK-07_VB-KANG-01.wav
+SPK-07,kn-IN,kanglish,dev,VB-KANG-04,quiet,False,"kannada_english,negation","Illa, naavu hazardous chemical solvents use maadolla.",SPK-07_VB-KANG-04.wav
+SPK-07,kn-IN,kanglish,dev,VB-KANG-07,quiet,False,"kannada_english,ambiguous,numbers",Turnover sumaru 40 to 50 lakh irabahudu.,SPK-07_VB-KANG-07.wav
+SPK-07,kn-IN,kanglish,dev,VB-KANG-10,quiet,False,kannada_english,Namma unit hybrid artisanal digital mattu automated machinery use maadutte.,SPK-07_VB-KANG-10.wav
+SPK-07,kn-IN,kn-IN,dev,VB-KN-02,quiet,False,"kannada,numbers",ನಮ್ಮ ಉತ್ಪಾದನಾ ಘಟಕದ ವಾರ್ಷಿಕ ವಹಿವಾಟು ಎಪ್ಪತ್ತೈದು ಲಕ್ಷ ರೂಪಾಯಿ ಆಗಿದೆ.,SPK-07_VB-KN-02.wav
+SPK-07,kn-IN,kn-IN,dev,VB-KN-05,quiet,False,"kannada,negation",ನಮ್ಮ ಘಟಕ ನಿಷೇಧಿತ ಪರಂಪರೆ ವಲಯದಲ್ಲಿಲ್ಲ ಮತ್ತು ಸ್ವಂತ ಸ್ಥಳದಲ್ಲಿದೆ.,SPK-07_VB-KN-05.wav
+SPK-07,kn-IN,kn-IN,dev,VB-KN-08,naturally_noisy,True,"kannada,noisy",ನಮ್ಮ ವ್ಯಾಪಾರ ಘಟಕವು ಬಾಡಿಗೆ ಕೈಗಾರಿಕಾ ಸ್ಥಳದಲ್ಲಿ ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತದೆ.,SPK-07_VB-KN-08.wav
+SPK-08,kn-IN,kanglish,dev,VB-KANG-02,quiet,False,"kannada_english,numbers",Turnover 75 lakh aagide mattu leased industrial shed ide.,SPK-08_VB-KANG-02.wav
+SPK-08,kn-IN,kanglish,dev,VB-KANG-05,quiet,False,"kannada_english,negation","Unit prohibited heritage zone alli illa, own premises ide.",SPK-08_VB-KANG-05.wav
+SPK-08,kn-IN,kanglish,dev,VB-KANG-08,naturally_noisy,True,"kannada_english,noisy",Namma service office home based ide mattu 12 staff iddare.,SPK-08_VB-KANG-08.wav
+SPK-08,kn-IN,kanglish,dev,VB-KANG-11,naturally_noisy,True,"kannada_english,noisy,numbers",Factory alli 14 workers iddare mattu turnover 90 lakh rupees ide.,SPK-08_VB-KANG-11.wav
+SPK-08,kn-IN,kn-IN,dev,VB-KN-03,quiet,False,"kannada,numbers",ನಮ್ಮ ವ್ಯವಹಾರದ ವಹಿವಾಟು ಒಂದು ಕೋಟಿ ರೂಪಾಯಿ ಮತ್ತು ಹದಿನೈದು ಜನರು ಕೆಲಸ ಮಾಡುತ್ತಾರೆ.,SPK-08_VB-KN-03.wav
+SPK-08,kn-IN,kn-IN,dev,VB-KN-06,quiet,False,"kannada,correction","ಕ್ಷಮಿಸಿ, ಉದ್ಯೋಗಿಗಳ ಸಂಖ್ಯೆಯನ್ನು ಒಂಬತ್ತು ಎಂದು ತಿದ್ದುಪಡಿ ಮಾಡಿ.",SPK-08_VB-KN-06.wav
+SPK-08,kn-IN,kn-IN,dev,VB-KN-09,quiet,False,kannada,ನಾವು ಹೈಬ್ರಿಡ್ ಕುಶಲಕರ್ಮಿ ಡಿಜಿಟಲ್ ಘಟಕದಲ್ಲಿ ಸ್ವಯಂಚಾಲಿತ ಯಂತ್ರಗಳನ್ನು ಬಳಸುತ್ತೇವೆ.,SPK-08_VB-KN-09.wav
+SPK-09,en-IN,en-IN,held_out,VB-DATE-01,quiet,False,"english,dates",Our manufacturing unit started operations on 15 August 2023 with twelve employees.,SPK-09_VB-DATE-01.wav
+SPK-09,en-IN,en-IN,held_out,VB-DATE-06,quiet,False,"english,dates,ambiguous","We began operations sometime in mid 2023, maybe around forty lakh turnover.",SPK-09_VB-DATE-06.wav
+SPK-09,en-IN,en-IN,held_out,VB-EN-09,quiet,False,"english,numbers",Total annual turnover is fifty lakh rupees and ten employees work here.,SPK-09_VB-EN-09.wav
+SPK-09,en-IN,en-IN,held_out,VB-EN-10,naturally_noisy,True,"english,noisy,negation",We operate a trading business at home and do not use automated machinery.,SPK-09_VB-EN-10.wav
+SPK-10,hi-IN,hi-IN,held_out,VB-DATE-02,quiet,False,"hindi,dates",हमारी इकाई ने 1 अप्रैल 2024 से काम शुरू किया और सालाना टर्नओवर 45 लाख रुपये है।,SPK-10_VB-DATE-02.wav
+SPK-10,hi-IN,hi-IN,held_out,VB-HI-11,quiet,False,"hindi,numbers",हमारी सर्विस कंपनी का टर्नओवर पचास लाख रुपये और दस कर्मचारी हैं।,SPK-10_VB-HI-11.wav
+SPK-10,hi-IN,hinglish,held_out,VB-HING-12,quiet,False,"hindi_english,numbers",Turnover 52 lakh rupees hai aur hum hazardous solvents use karte hain.,SPK-10_VB-HING-12.wav
+SPK-11,hi-IN,hi-IN,held_out,VB-HI-12,naturally_noisy,True,"hindi,noisy,negation","नहीं, यह घर आधारित इकाई है और केमिकल सॉल्वेंट नहीं हैं।",SPK-11_VB-HI-12.wav
+SPK-11,hi-IN,hinglish,held_out,VB-HING-13,quiet,False,"hindi_english,correction,negation","Galat likha gaya, 18 nahi sirf 9 employees hain.",SPK-11_VB-HING-13.wav
+SPK-12,kn-IN,kn-IN,held_out,VB-DATE-03,quiet,False,"kannada,dates",ನಮ್ಮ ಘಟಕವು 10 ಜನವರಿ 2025 ರಂದು ಪ್ರಾರಂಭವಾಯಿತು ಮತ್ತು ಒಂಬತ್ತು ನೌಕರರು ಇದ್ದಾರೆ.,SPK-12_VB-DATE-03.wav
+SPK-12,kn-IN,kanglish,held_out,VB-KANG-12,quiet,False,"kannada_english,numbers",Annual turnover 51 lakh rupees ide mattu hazardous solvents use maadteevi.,SPK-12_VB-KANG-12.wav
+SPK-12,kn-IN,kanglish,held_out,VB-KANG-13,quiet,False,"kannada_english,correction,negation","Wrong entry aagide, 18 alla only 9 employees iddare.",SPK-12_VB-KANG-13.wav
+SPK-12,kn-IN,kn-IN,held_out,VB-KN-11,quiet,False,"kannada,numbers",ನಮ್ಮ ವಾರ್ಷಿಕ ವಹಿವಾಟು ಐವತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ ಮತ್ತು ಹತ್ತು ಉದ್ಯೋಗಿಗಳು ಇದ್ದಾರೆ.,SPK-12_VB-KN-11.wav
+SPK-12,kn-IN,kn-IN,held_out,VB-KN-12,naturally_noisy,True,"kannada,noisy,negation","ಇಲ್ಲ, ಇದು ಮನೆ ಆಧಾರಿತ ಘಟಕವಾಗಿದೆ ಮತ್ತು ರಾಸಾಯನಿಕ ದ್ರಾವಕಗಳು ಇಲ್ಲ.",SPK-12_VB-KN-12.wav

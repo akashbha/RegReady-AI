@@ -188,7 +188,7 @@ def test_human_voice_kit_consent_and_pii_guards(
         )
     with pytest.raises(ValueError, match="Speaker split overlap"):
         collect_human_voice_sample.register_human_recording(
-            utterance_id="VB-EN-02",
+            utterance_id="VB-EN-09",  # canonical held_out
             source_audio_path=wav_path,
             speaker_label="SPK-01",
             consent_recorded=True,
@@ -343,7 +343,7 @@ async def test_phase7_human_voice_evaluator_executes_sarvam_stt_and_metrics(
         reference_transcript_override=(
             "Our annual turnover is forty two lakh rupees and we have eight employees."
         ),
-        split="held_out",
+        split="dev",
     )
 
     class _FakeSarvam:

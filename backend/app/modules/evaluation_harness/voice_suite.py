@@ -136,28 +136,61 @@ async def evaluate_human_recorded_cohort(
             [],
         )
 
-    # Verify speaker-separated splits (dev vs held_out)
+    # Check duplicate registrations and speaker split overlap BEFORE invoking any provider
     speakers_by_split: dict[str, set[str]] = {}
     for u in human_utterances:
-        sp = str(u.get("split") or "held_out")
+        uid_c = str(u.get("utterance_id") or "")
+        spec_c = manifest_specs.get(uid_c, {})
+        sp = str(u.get("split") or spec_c.get("split") or "held_out")
         speakers_by_split.setdefault(sp, set()).add(str(u.get("speaker_label") or ""))
     overlap = speakers_by_split.get("dev", set()) & speakers_by_split.get("held_out", set())
     split_isolated = len(overlap) == 0
+
+    if not split_isolated:
+        return (
+            {
+                "status": "validation_failed",
+                "error_code": "speaker_split_overlap",
+                "registered_samples": len(human_utterances),
+                "validated_samples": 0,
+                "rejected_samples": len(human_utterances),
+                "attempted_samples": 0,
+                "completed_samples": 0,
+                "completed_evaluations": 0,
+                "correct_extractions": 0,
+                "incorrect_extractions": 0,
+                "failed_validation_or_audio_samples": len(human_utterances),
+                "provider_error_samples": 0,
+                "successfully_evaluated_samples": 0,
+                "recordings_count": len(human_utterances),
+                "unique_speakers": len({str(u.get("speaker_label")) for u in human_utterances}),
+                "speaker_split_isolated": False,
+                "target_recordings": 66,
+                "target_speakers": "10-12",
+                "metrics": None,
+            },
+            [],
+        )
 
     if not (live and settings.is_sarvam_configured):
         return (
             {
                 "status": "pending_live_stt_execution",
                 "registered_samples": len(human_utterances),
+                "validated_samples": 0,
+                "rejected_samples": 0,
                 "attempted_samples": 0,
                 "completed_samples": 0,
+                "completed_evaluations": 0,
+                "correct_extractions": 0,
+                "incorrect_extractions": 0,
                 "failed_validation_or_audio_samples": 0,
                 "provider_error_samples": 0,
                 "successfully_evaluated_samples": 0,
                 "recordings_count": len(human_utterances),
                 "unique_speakers": len({str(u.get("speaker_label")) for u in human_utterances}),
-                "speaker_split_isolated": split_isolated,
-                "target_recordings": 60,
+                "speaker_split_isolated": True,
+                "target_recordings": 66,
                 "target_speakers": "10-12",
                 "metrics": None,
             },
@@ -372,22 +405,37 @@ async def evaluate_human_recorded_cohort(
                     "speech_extraction_match": sp_match,
                     "reference_extraction_match": rf_match,
                 },
-                failure_reason=None if sp_match else f"Speech extraction mismatch: {ext_speech}",
+                failure_reason=None if sp_match else "extraction_mismatch",
             )
         )
 
-    all_finished = (completed + provider_errors + validation_failures) == len(human_utterances)
-    status = "completed" if all_finished else "partial"
+    total_reg = len(human_utterances)
+    if validation_failures == total_reg:
+        status = "validation_failed"
+    elif attempted > 0 and provider_errors == attempted and completed == 0:
+        status = "provider_failed"
+    elif completed == total_reg:
+        status = "completed"
+    elif completed > 0:
+        status = "partial"
+    else:
+        status = "validation_failed"
+
     return (
         {
             "status": status,
-            "registered_samples": len(human_utterances),
+            "registered_samples": total_reg,
+            "validated_samples": total_reg - validation_failures,
+            "rejected_samples": validation_failures,
             "attempted_samples": attempted,
             "completed_samples": completed,
+            "completed_evaluations": completed,
+            "correct_extractions": successfully_evaluated,
+            "incorrect_extractions": max(0, completed - successfully_evaluated),
             "failed_validation_or_audio_samples": validation_failures,
             "provider_error_samples": provider_errors,
             "successfully_evaluated_samples": successfully_evaluated,
-            "recordings_count": len(human_utterances),
+            "recordings_count": total_reg,
             "unique_speakers": len(by_speaker),
             "speaker_split_isolated": split_isolated,
             "target_recordings": 60,
@@ -459,17 +507,14 @@ async def evaluate_voice_and_extraction_cohorts(
     """Evaluate human-recorded speech, imported Phase 3 TTS logs, and date normalization."""
     cfg = settings or Settings()
     schemas = build_synthetic_fact_schemas()
-    kit_raw = (
-        json.loads(KIT_PROMPTS_PATH.read_text(encoding="utf-8"))
-        if KIT_PROMPTS_PATH.is_file()
-        else {"prompts": []}
+    from app.modules.evaluation_harness.human_prompts import (
+        load_canonical_human_prompts,
+        load_canonical_prompt_dicts,
     )
-    script_raw = (
-        json.loads(SCRIPT_MANIFEST_PATH.read_text(encoding="utf-8"))
-        if SCRIPT_MANIFEST_PATH.is_file()
-        else {"utterances": []}
-    )
-    manifest_specs = {u["utterance_id"]: u for u in script_raw.get("utterances", [])}
+
+    canonical_manifest = load_canonical_human_prompts(KIT_PROMPTS_PATH)
+    manifest_specs = load_canonical_prompt_dicts(KIT_PROMPTS_PATH)
+    kit_raw = {"prompts": [p.model_dump() for p in canonical_manifest.prompts]}
 
     # 1. Genuine human-recorded cohort (strictly validated + executed via Sarvam STT when present)
     human_utterances: list[dict[str, Any]] = []
@@ -505,8 +550,6 @@ async def evaluate_voice_and_extraction_cohorts(
     tts_lat: list[int] = []
     e2e_lat: list[float] = []
     rep_failures: list[dict[str, Any]] = []
-
-    manifest_specs = {u["utterance_id"]: u for u in script_raw.get("utterances", [])}
 
     case_outcomes: list[EvaluationCaseOutcome] = list(human_outcomes)
 
