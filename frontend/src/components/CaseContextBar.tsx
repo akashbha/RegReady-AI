@@ -75,45 +75,27 @@ export function CaseContextBar() {
         )}
 
         {!authToken ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-forest" />
-                <p className="text-sm font-semibold text-ink">
-                  Case API authentication required
-                </p>
-              </div>
-              <Badge variant={authUnconfigured ? "warning" : "neutral"}>
-                {authUnconfigured
-                  ? "Auth secret/JWKS unconfigured (503 fail-closed)"
-                  : "Bearer JWT verified"}
-              </Badge>
-            </div>
-            <p className="text-xs text-ink-muted">
-              Protected Phase 2 endpoints require a verified Supabase or configured dev JWT. When
-              authentication is unconfigured, requests fail closed with HTTP 503.
+          <details id="session-access" className="rr-access">
+            <summary><KeyRound size={17}/>Prototype access</summary>
+            <p className="my-3 text-sm text-ink-muted">
+              {authUnconfigured
+                ? "Sign-in is unavailable. Ask the project team to configure test access."
+                : "For project testers only. Enter a session token issued for this prototype. Use fictional business details."}
             </p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="password"
-                aria-label="Bearer JWT token"
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="Paste verified Bearer JWT to unlock case workspace"
-                className="min-h-[44px] flex-1 rounded-md border border-hairline bg-ivory px-3 text-sm text-ink placeholder:text-ink-muted"
-              />
-              <Button
-                type="button"
-                disabled={!tokenInput.trim()}
-                onClick={() => {
-                  setAuthToken(tokenInput);
-                  setTokenInput("");
-                }}
-              >
-                Authenticate session
-              </Button>
-            </div>
-          </div>
+            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => {
+              event.preventDefault();
+              if (!tokenInput.trim()) return;
+              setAuthToken(tokenInput.trim());
+              setTokenInput("");
+            }}>
+              <input type="password" id="session-token" autoComplete="off"
+                aria-label="Bearer JWT token" value={tokenInput}
+                onChange={(event) => setTokenInput(event.target.value)}
+                placeholder="Test session token"
+                className="min-h-[44px] min-w-0 flex-1 rounded-md border border-hairline bg-white px-3 text-sm text-ink" />
+              <Button type="submit" disabled={!tokenInput.trim()}>Authenticate session</Button>
+            </form>
+          </details>
         ) : (
           <div className="space-y-3">
             {/* Active session & case metadata */}

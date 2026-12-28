@@ -55,6 +55,7 @@ test.describe("Phase 4 Knowledge Engine, Hybrid RAG & DocIntel E2E", () => {
     const token = signHs256Jwt(`p4-e2e-${testInfo.project.name}`);
 
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByLabel("Synthetic scenario fixture")).toBeVisible();

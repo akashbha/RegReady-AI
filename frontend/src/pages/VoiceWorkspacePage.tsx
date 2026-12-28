@@ -1,3 +1,5 @@
+import { AssistantWelcome } from "@/components/AssistantWelcome";
+import { CaseContextBar } from "@/components/CaseContextBar";
 import { useRef, useState } from "react";
 import { AlertTriangle, Check, Edit3, GitBranch, Loader2, RefreshCw, Volume2, XCircle } from "lucide-react";
 import { AudioRecorderPanel } from "@/components/AudioRecorderPanel";
@@ -134,28 +136,45 @@ export function VoiceWorkspacePage() {
 
   return (
     <div className="space-y-6">
-      {/* Language Switch & Provider Status Header */}
+      <div className="rr-tools">
+        <h1>Voice workspace</h1>
+            <div className="flex flex-wrap gap-1.5">
+              {["en-IN", "hi-IN", "kn-IN"].map((code) => {
+                const label =
+                  code === "en-IN" ? "English" : code === "hi-IN" ? "हिन्दी (Hindi)" : "ಕನ್ನಡ (Kannada)";
+                return (
+                  <Button
+                    key={code}
+                    type="button"
+                    size="sm" aria-pressed={selectedLanguage === code}
+                    variant={selectedLanguage === code ? "default" : "outline"}
+                    onClick={() => void switchLanguage(code)}
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
+            </div>
+      </div>
+      {!activeCase ? (
+        <>
+          <AssistantWelcome language={selectedLanguage} signedIn={!!authToken} />
+          {!authToken && <CaseContextBar />}
+        </>
+      ) : (
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>VaaniEngine voice & multilingual intake</CardTitle>
-            <div className="flex flex-wrap gap-1.5">
+            <CardTitle>Tell me about your business</CardTitle>
               {workflowState?.has_checkpoint && workflowState.checkpoint && (
                 <Badge
                   variant={workflowState.checkpoint.stale ? "danger" : "satisfied"}
                   data-testid="lg-checkpoint-badge"
                 >
                   <GitBranch className="mr-1 h-3 w-3" />
-                  LangGraph: {workflowState.checkpoint.workflow_status}
+                  Session: {workflowState.checkpoint.workflow_status}
                 </Badge>
               )}
-              <Badge variant={statusBadgeVariant(speechSvc?.status)}>
-                Speech: {speechSvc?.status || "checking"}
-              </Badge>
-              <Badge variant={statusBadgeVariant(llmSvc?.status)}>
-                LLM: {llmSvc?.status || "checking"}
-              </Badge>
-            </div>
           </div>
           <CardDescription>
             Active language:{" "}
@@ -166,30 +185,11 @@ export function VoiceWorkspacePage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {["en-IN", "hi-IN", "kn-IN"].map((code) => {
-                const label =
-                  code === "en-IN" ? "English" : code === "hi-IN" ? "हिन्दी (Hindi)" : "ಕನ್ನಡ (Kannada)";
-                return (
-                  <Button
-                    key={code}
-                    type="button"
-                    size="sm"
-                    variant={selectedLanguage === code ? "default" : "outline"}
-                    onClick={() => void switchLanguage(code)}
-                  >
-                    {label}
-                  </Button>
-                );
-              })}
-            </div>
-
             <div className="flex flex-wrap items-center gap-3 text-xs text-ink">
               <label className="inline-flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={languageMode === "auto"}
+                  id="detect-language" checked={languageMode === "auto"}
                   onChange={(e) => setLanguageMode(e.target.checked ? "auto" : "selected")}
                 />
                 <span>Auto-detect language</span>
@@ -197,20 +197,12 @@ export function VoiceWorkspacePage() {
               <label className="inline-flex items-center gap-1.5">
                 <input
                   type="checkbox"
-                  checked={synthesizeReply}
+                  id="read-reply" checked={synthesizeReply}
                   onChange={(e) => setSynthesizeReply(e.target.checked)}
                 />
-                <span>Speak reply (Bulbul TTS)</span>
+                <span>Read replies aloud</span>
               </label>
             </div>
-          </div>
-
-          {!activeCase ? (
-            <Alert variant="neutral">
-              Authenticate and create or load a synthetic MSME case above to start voice or text
-              intake.
-            </Alert>
-          ) : (
             <AudioRecorderPanel
               disabled={!isSpeechReady}
               isUploading={caseLoading}
@@ -219,14 +211,13 @@ export function VoiceWorkspacePage() {
               onSubmitAudio={handleSubmitAudio}
               onCancelInFlight={() => abortControllerRef.current?.abort()}
             />
-          )}
 
           {/* Text fallback */}
           {activeCase && (
             <div className="space-y-2 border-t border-hairline pt-4">
               <div className="flex items-center justify-between">
                 <label htmlFor="transcript-draft" className="text-sm font-semibold text-ink">
-                  Text fallback (or code-mixed Hinglish / Kanglish test utterance)
+                  Or type your business details
                 </label>
                 <span className="font-mono text-xs text-ink-muted">{selectedLanguage}</span>
               </div>
@@ -250,6 +241,7 @@ export function VoiceWorkspacePage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Spoken Response & Repeat Playback */}
       {(lastSpokenText ||
@@ -573,7 +565,17 @@ export function VoiceWorkspacePage() {
         </Card>
       )}
 
-      {/* Honest Provider Status Matrix */}
+      <details className="rr-diagnostics">
+        <summary>Technical details</summary>
+        <div className="my-3 flex flex-wrap items-center gap-2">
+          {servicesHealth && <span>{servicesHealth.services.filter(item => item.status === "unconfigured").length} external services unconfigured</span>}
+              <Badge variant={statusBadgeVariant(speechSvc?.status)}>
+                Speech: {speechSvc?.status || "checking"}
+              </Badge>
+              <Badge variant={statusBadgeVariant(llmSvc?.status)}>
+                LLM: {llmSvc?.status || "checking"}
+              </Badge>
+        </div>
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -636,6 +638,7 @@ export function VoiceWorkspacePage() {
           )}
         </CardContent>
       </Card>
+      </details>
     </div>
   );
 }

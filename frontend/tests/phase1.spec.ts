@@ -21,6 +21,7 @@ test.describe("Phase 1 & 2 UI baseline checks", () => {
   }) => {
     await page.goto("/workspace");
     await expect(page.getByText("Synthetic prototype only")).toBeVisible();
+    await page.getByText("Technical details", { exact: true }).click();
     await expect(page.getByText(/external services unconfigured/)).toBeVisible();
     await expect(page.getByText("Speech: unconfigured")).toBeVisible();
     await expect(page.getByText("LLM: unconfigured")).toBeVisible();
@@ -57,4 +58,18 @@ test.describe("Phase 1 & 2 UI baseline checks", () => {
     await expect(page.getByText("0 runs recorded")).toBeVisible();
     await expect(page.getByText("No benchmark runs recorded yet")).toBeVisible();
   });
+});
+
+test("a visitor can practice locally before opening test access", async ({ page }) => {
+  await page.goto("/workspace");
+  await expect(page.getByLabel("Bearer JWT token")).toBeHidden();
+  await page.getByRole("button", { name: "Try an example" }).click();
+  await page.getByLabel("Check or edit the employee count").fill("12");
+  await page.getByRole("button", { name: "Review example" }).click();
+  await expect(page.getByText(/12 employees/)).toBeVisible();
+  await page.getByRole("button", { name: "Exit example" }).click();
+  await page.getByRole("button", { name: "Start with a test account" }).click();
+  await expect(page.getByLabel("Bearer JWT token")).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

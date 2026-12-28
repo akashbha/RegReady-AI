@@ -43,6 +43,7 @@ test.describe("Phase 7 Evaluation Dashboard & RBAC E2E", () => {
 
     // 1. MSME applicant signs in and sees explicit authorization notice (no leaked metrics)
     await page.goto("/evaluation");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(applicant.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 
@@ -53,6 +54,7 @@ test.describe("Phase 7 Evaluation Dashboard & RBAC E2E", () => {
 
     // 2. Admin signs in, executes offline Phase 7 suite, inspects charts & downloads sanitized CSV
     await page.getByRole("button", { name: "Sign out" }).click();
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(admin.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 

@@ -83,6 +83,7 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
 
     // 2. Applicant authenticates and instantiates SCN-08 (Ambiguous escalation)
     await page.goto("/escalation");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(applicant.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 
@@ -97,6 +98,7 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
 
     // 4. Switch to Admin token -> assign Reviewer in Reviewer Workspace UI
     await page.getByRole("button", { name: "Sign out" }).click();
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(admin.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByTestId("reviewer-dossier-workspace")).toBeVisible();
@@ -107,6 +109,7 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
 
     // 5. Switch to Reviewer token -> inspect dossier -> request applicant clarification
     await page.getByRole("button", { name: "Sign out" }).click();
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(reviewer.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByTestId("reviewer-dossier-workspace")).toBeVisible();
@@ -125,6 +128,7 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
     // 6. Applicant selects active case, switches to Hindi, & submits clarification response
     await page.goto("/escalation");
     await page.getByRole("button", { name: "Sign out" }).click();
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(applicant.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.locator("select[aria-label='Select existing case'] option")).toHaveCount(2);
@@ -149,6 +153,7 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
     // 7. Reviewer returns -> cites active SourceVault source -> resolves escalation
     await page.goto("/reviewer");
     await page.getByRole("button", { name: "Sign out" }).click();
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(reviewer.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByTestId("reviewer-dossier-workspace")).toBeVisible();
@@ -163,6 +168,7 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
     // 8. Applicant confirms resolved summary & timeline on /escalation
     await page.goto("/escalation");
     await page.getByRole("button", { name: "Sign out" }).click();
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(applicant.token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.locator("select[aria-label='Select existing case'] option")).toHaveCount(2);

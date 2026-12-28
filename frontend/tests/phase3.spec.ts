@@ -101,6 +101,7 @@ test.describe("Phase 3 Voice Workspace, Consent, Fallbacks & Confirmation E2E", 
     });
 
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 
@@ -384,6 +385,7 @@ test.describe("Phase 3 Voice Workspace, Consent, Fallbacks & Confirmation E2E", 
     });
 
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 
