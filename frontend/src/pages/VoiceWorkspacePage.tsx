@@ -314,7 +314,9 @@ export function VoiceWorkspacePage() {
                   </Badge>
                 )}
                 <Badge variant="neutral" className="font-mono">
-                  {latestTurn.processing_latency_ms} ms
+                  {latestTurn.channel === "text"
+                    ? "Typed input"
+                    : `${latestTurn.processing_latency_ms} ms`}
                 </Badge>
               </div>
             </div>
