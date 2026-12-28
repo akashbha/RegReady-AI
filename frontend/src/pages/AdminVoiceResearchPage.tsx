@@ -52,6 +52,7 @@ export function AdminVoiceResearchPage() {
     eligible_recordings: number;
     status: string;
   } | null>(null);
+  const [confirmLiveEval, setConfirmLiveEval] = useState(false);
 
   const loadOverview = useCallback(async () => {
     if (!authToken) return;
@@ -128,9 +129,13 @@ export function AdminVoiceResearchPage() {
     void loadOverview();
   };
 
-  const runEval = async () => {
+  const runEval = async (live: boolean) => {
     if (!authToken) return;
-    const res = await fetch(`${API_BASE}/admin/voice-research/evaluate`, {
+    if (live && !confirmLiveEval) {
+      setErrorMsg("Please confirm provider processing before initiating live evaluation.");
+      return;
+    }
+    const res = await fetch(`${API_BASE}/admin/voice-research/evaluate?live=${live}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${authToken}` },
     });
@@ -139,7 +144,10 @@ export function AdminVoiceResearchPage() {
       setErrorMsg(data?.error?.message || "Evaluation failed.");
       return;
     }
-    setStatusMsg(`Human evaluation status: ${data.cohort?.status}`);
+    setStatusMsg(
+      `Human evaluation (${live ? "live" : "dry-run"}) status: ${data.cohort?.status} (eligible=${data.preview?.eligible_recordings ?? 0})`,
+    );
+    void loadOverview();
   };
 
   return (
@@ -266,10 +274,30 @@ export function AdminVoiceResearchPage() {
             <Button size="sm" variant="secondary" onClick={() => void fetchPreview()}>
               Preview Eligible
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => void runEval()}>
-              Run Human Evaluation Check
+            <Button size="sm" variant="secondary" onClick={() => void runEval(false)}>
+              Dry-Run Validation
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!confirmLiveEval}
+              onClick={() => void runEval(true)}
+            >
+              Run Live Evaluation
             </Button>
           </div>
+          <label className="flex items-center gap-2 text-xs text-ink-muted">
+            <input
+              type="checkbox"
+              checked={confirmLiveEval}
+              onChange={(e) => setConfirmLiveEval(e.target.checked)}
+              className="h-3.5 w-3.5 accent-forest"
+            />
+            <span>
+              I confirm live evaluation may send eligible consented recordings to Sarvam AI and the
+              configured LLM provider.
+            </span>
+          </label>
           {evalPreview && (
             <p className="font-mono text-xs text-ink-muted">
               Evaluation preview: eligible={evalPreview.eligible_recordings} ({evalPreview.status})

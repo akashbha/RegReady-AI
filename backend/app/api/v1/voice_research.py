@@ -180,14 +180,46 @@ async def admin_evaluate_voice_research(
     settings: SettingsDep,
     live: bool = False,
 ) -> dict[str, Any]:
-    """Admin-only trigger delegating to the existing human evaluation harness."""
+    """Admin-only trigger loading ACTUAL eligible consented recordings into evaluator."""
     _ = principal
     store = get_voice_research_store()
     preview = store.evaluation_preview()
     manifest = load_canonical_human_prompts()
     schemas = build_synthetic_fact_schemas()
+
+    eligible_utterances: list[dict[str, Any]] = []
+    for rec in store.recordings.values():
+        pid = rec["participant_id"]
+        p = next(
+            (item for item in store.participants.values() if item["participant_id"] == pid),
+            None,
+        )
+        if (
+            rec["deleted_at"] is None
+            and rec["validation_status"] == "valid"
+            and p is not None
+            and p["status"] != "withdrawn"
+            and pid in store.consents
+        ):
+            spec = manifest.by_id[rec["utterance_id"]]
+            eligible_utterances.append(
+                {
+                    "utterance_id": spec.utterance_id,
+                    "speaker_label": rec["speaker_label"],
+                    "split": rec["split"],
+                    "language_code": rec["language_code"],
+                    "audio_origin": "human_recorded",
+                    "audio_file": rec["storage_path"],
+                    "audio_sha256": rec["sha256"],
+                    "reference_transcript": spec.reference_transcript,
+                    "expected_facts": spec.expected_facts,
+                    "expected_ambiguous": spec.expected_ambiguous,
+                    "categories": spec.categories,
+                }
+            )
+
     cohort, outcomes = await evaluate_human_recorded_cohort(
-        human_utterances=[],
+        human_utterances=eligible_utterances,
         manifest_specs={k: v.model_dump() for k, v in manifest.by_id.items()},
         schemas=schemas,
         live=live,
@@ -196,6 +228,6 @@ async def admin_evaluate_voice_research(
     store.last_evaluation_status = str(cohort.get("status") or "pending_consenting_speakers")
     store.last_evaluated_count = int(cohort.get("completed_evaluations") or 0)
     store.evaluation_history.append(
-        {"status": store.last_evaluation_status, "eligible": preview["eligible_recordings"]}
+        {"status": store.last_evaluation_status, "eligible": len(eligible_utterances)}
     )
     return {"cohort": cohort, "preview": preview, "outcomes_count": len(outcomes)}
