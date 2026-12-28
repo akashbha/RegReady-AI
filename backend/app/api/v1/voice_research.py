@@ -1,0 +1,159 @@
+"""FastAPI routes for the Phase 7.2 Human Voice Research & Recording Portal."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, status
+from pydantic import BaseModel, ConfigDict
+
+from app.core.config import Settings, get_settings
+from app.core.exceptions import DomainValidationError
+from app.core.security import AuthPrincipal, UserRole, require_roles
+from app.modules.evaluation_harness.human_prompts import load_canonical_human_prompts
+from app.modules.evaluation_harness.voice_suite import evaluate_human_recorded_cohort
+from app.modules.synthetic_journey import build_synthetic_fact_schemas
+from app.modules.voice_research import (
+    ConsentSubmission,
+    CreateInvitationRequest,
+    get_voice_research_store,
+)
+
+router = APIRouter(tags=["voice-research"])
+
+
+class SessionExchangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    invitation_token: str
+
+
+class WithdrawRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason_code: str = "participant_requested"
+
+
+def _require_invite_header(
+    x_invitation_token: Annotated[str | None, Header(alias="X-Invitation-Token")] = None,
+) -> str:
+    if not x_invitation_token or not x_invitation_token.strip():
+        raise DomainValidationError(
+            "Missing X-Invitation-Token header.", code="missing_invitation_token"
+        )
+    return x_invitation_token.strip()
+
+
+InviteTokenDep = Annotated[str, Depends(_require_invite_header)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+AdminDep = Annotated[AuthPrincipal, Depends(require_roles(UserRole.ADMIN))]
+
+
+@router.post("/voice-research/session")
+def exchange_volunteer_session(payload: SessionExchangeRequest) -> dict[str, Any]:
+    """Validate an expiring, revocable invitation token and return safe volunteer assignments."""
+    store = get_voice_research_store()
+    return store.get_volunteer_session(payload.invitation_token)
+
+
+@router.post("/voice-research/consent")
+def submit_volunteer_consent(
+    payload: ConsentSubmission,
+    token: InviteTokenDep,
+) -> dict[str, Any]:
+    """Record six independent explicit consent confirmations for the invited speaker."""
+    store = get_voice_research_store()
+    return store.record_consent(token, payload)
+
+
+@router.post("/voice-research/recordings", status_code=status.HTTP_201_CREATED)
+async def upload_volunteer_recording(
+    assignment_id: Annotated[str, Form()],
+    idempotency_key: Annotated[str, Form()],
+    audio_file: Annotated[UploadFile, File()],
+    token: InviteTokenDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
+    """Validate and store a consenting volunteer's audio clip (zero paid provider calls)."""
+    content = await audio_file.read()
+    store = get_voice_research_store()
+    return store.submit_recording(
+        raw_token=token,
+        assignment_id=assignment_id,
+        idempotency_key=idempotency_key,
+        filename=audio_file.filename or "recording.webm",
+        mime_type=audio_file.content_type or "audio/webm",
+        content=content,
+        settings=settings,
+    )
+
+
+@router.post("/voice-research/withdraw")
+def withdraw_volunteer(
+    payload: WithdrawRequest,
+    token: InviteTokenDep,
+) -> dict[str, Any]:
+    """Allow an invited participant to withdraw and delete their stored recordings."""
+    store = get_voice_research_store()
+    _, participant = store.resolve_invitation(token)
+    return store.withdraw_participant(
+        speaker_label=participant["speaker_label"],
+        initiated_by="participant",
+        reason_code=payload.reason_code,
+    )
+
+
+# ---------------- Admin-only Voice Research Management ----------------
+
+
+@router.get("/admin/voice-research/overview")
+def admin_voice_research_overview(principal: AdminDep) -> dict[str, Any]:
+    _ = principal
+    return get_voice_research_store().admin_overview()
+
+
+@router.post("/admin/voice-research/invitations", status_code=status.HTTP_201_CREATED)
+def admin_create_voice_invitation(
+    payload: CreateInvitationRequest,
+    principal: AdminDep,
+) -> dict[str, Any]:
+    return get_voice_research_store().create_invitation(payload, admin_user_id=principal.user_id)
+
+
+@router.post("/admin/voice-research/invitations/{invitation_id}/revoke")
+def admin_revoke_voice_invitation(invitation_id: str, principal: AdminDep) -> dict[str, Any]:
+    _ = principal
+    return get_voice_research_store().revoke_invitation(invitation_id)
+
+
+@router.post("/admin/voice-research/assignments/{assignment_id}/re-record")
+def admin_request_re_record(assignment_id: str, principal: AdminDep) -> dict[str, Any]:
+    _ = principal
+    return get_voice_research_store().request_re_record(assignment_id)
+
+
+@router.post("/admin/voice-research/participants/{speaker_label}/withdraw")
+def admin_withdraw_participant(speaker_label: str, principal: AdminDep) -> dict[str, Any]:
+    _ = principal
+    return get_voice_research_store().withdraw_participant(
+        speaker_label=speaker_label,
+        initiated_by="admin",
+        reason_code="admin_withdrawal",
+    )
+
+
+@router.post("/admin/voice-research/evaluate")
+async def admin_evaluate_voice_research(
+    principal: AdminDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
+    """Admin-only trigger delegating to the existing human evaluation harness."""
+    _ = principal
+    manifest = load_canonical_human_prompts()
+    schemas = build_synthetic_fact_schemas()
+    cohort, outcomes = await evaluate_human_recorded_cohort(
+        human_utterances=[],
+        manifest_specs={k: v.model_dump() for k, v in manifest.by_id.items()},
+        schemas=schemas,
+        live=False,
+        settings=settings,
+    )
+    return {"cohort": cohort, "outcomes_count": len(outcomes)}
