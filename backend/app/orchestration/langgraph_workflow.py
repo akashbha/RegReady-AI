@@ -1544,6 +1544,13 @@ class RegReadyWorkflowGraph:
             llm_model=raw_out.get("llm_model"),
             tts_model=self._settings.sarvam_tts_model if tts_status == "succeeded" else None,
         )
+        if not any(m.turn_id == metric.turn_id for m in saved_case.processing_metrics):
+            saved_case.processing_metrics.append(metric)
+            saved_case = self._repo.save_case_with_revision_check(
+                saved_case,
+                expected_revision=saved_case.case_revision,
+                principal=principal,
+            )
 
         active_cands = [
             c for c in saved_case.pending_candidates if c.confirmation_state == "unconfirmed"
