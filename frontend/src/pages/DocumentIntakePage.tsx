@@ -23,7 +23,6 @@ export function DocumentIntakePage() {
     uploadAndExtractDocument,
     resolveDocumentExtraction,
     speakText,
-    registerEvidence,
     caseLoading,
     lastSpokenAudioUrl,
   } = useAppState();
@@ -36,10 +35,6 @@ export function DocumentIntakePage() {
     null,
   );
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
-
-  // Manual synthetic evidence metadata form (preserved from Phase 2 workflow)
-  const [manualTitle, setManualTitle] = useState("Synthetic Audited Turnover Summary PDF");
-  const [manualStatus, setManualStatus] = useState<"verified" | "conflicting">("verified");
 
   const handleUploadAndExtract = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,16 +82,6 @@ export function DocumentIntakePage() {
     } catch (err) {
       setDownloadStatus(err instanceof Error ? err.message : "Failed to issue download URL.");
     }
-  };
-
-  const handleRegisterManual = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeCase || !manualTitle.trim()) return;
-    await registerEvidence({
-      evidence_type: documentType,
-      title: manualTitle.trim(),
-      status: manualStatus,
-    });
   };
 
   const docs = activeCase?.documents || [];
@@ -262,7 +247,8 @@ export function DocumentIntakePage() {
                       )}
                       {ext.quality.missing_required_fields.length > 0 && (
                         <span className="font-semibold text-[#8C4F0E]">
-                          Missing fields: {ext.quality.missing_required_fields.join(", ")}
+                          Upload a replacement that includes {ext.quality.missing_required_fields
+                            .map((field) => field.replaceAll("_", " ")).join(", ")}.
                         </span>
                       )}
                     </div>
@@ -273,7 +259,7 @@ export function DocumentIntakePage() {
 
                     {ext.quality.quality_warnings.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
-                        {ext.quality.quality_warnings.map((w) => (
+                        {ext.quality.quality_warnings.filter((w) => w !== "missing_required_document_fields").map((w) => (
                           <Badge key={w} variant="warning">
                             {w}
                           </Badge>
@@ -379,7 +365,10 @@ export function DocumentIntakePage() {
                             type="button"
                             size="sm"
                             data-testid="accept-extraction-btn"
-                            disabled={caseLoading || ext.extracted_fields.length === 0}
+                            disabled={
+                              caseLoading || ext.extracted_fields.length === 0 ||
+                              ext.quality.missing_required_fields.length > 0
+                            }
                             onClick={() =>
                               void handleResolve(ext.extraction_id, "accept_document_facts", true)
                             }
@@ -479,53 +468,6 @@ export function DocumentIntakePage() {
                   ))}
                 </ul>
               )}
-            </CardContent>
-          </Card>
-
-          {/* Phase 2 Synthetic Evidence Reference Helper */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Quick synthetic evidence reference registration</CardTitle>
-              <CardDescription>
-                Registers metadata-only evidence items directly for synthetic rule testing ({activeCase.evidence_items.length} recorded).
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={(e) => void handleRegisterManual(e)} className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="ev-title" className="block text-xs font-semibold text-ink">
-                      Evidence title
-                    </label>
-                    <input
-                      id="ev-title"
-                      type="text"
-                      value={manualTitle}
-                      onChange={(e) => setManualTitle(e.target.value)}
-                      className="mt-1 min-h-[42px] w-full rounded-md border border-hairline bg-ivory px-3 text-sm text-ink"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ev-status" className="block text-xs font-semibold text-ink">
-                      Evidence status
-                    </label>
-                    <select
-                      id="ev-status"
-                      value={manualStatus}
-                      onChange={(e) =>
-                        setManualStatus(e.target.value === "conflicting" ? "conflicting" : "verified")
-                      }
-                      className="mt-1 min-h-[42px] w-full rounded-md border border-hairline bg-ivory px-3 text-sm text-ink"
-                    >
-                      <option value="verified">verified</option>
-                      <option value="conflicting">conflicting</option>
-                    </select>
-                  </div>
-                </div>
-                <Button type="submit" variant="outline" disabled={caseLoading}>
-                  Attach metadata reference
-                </Button>
-              </form>
             </CardContent>
           </Card>
         </>

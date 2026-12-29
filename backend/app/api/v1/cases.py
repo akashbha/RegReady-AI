@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.adapters.providers import get_storage_adapter
 from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl
 from app.core.config import Settings, get_settings
-from app.core.exceptions import EnvironmentIsolationError
+from app.core.exceptions import EnvironmentIsolationError, UnauthorizedActionError
 from app.core.security import AuthPrincipal, UserRole, get_current_principal, require_roles
 from app.modules.business_context import (
     BusinessFactRecord,
@@ -86,14 +86,6 @@ class UpdateFactRequest(BaseModel):
     correction_reason: str | None = None
     idempotency_key: str | None = None
     record_as_conflict_if_different: bool = False
-
-
-class RegisterEvidenceRequest(BaseModel):
-    expected_revision: int = Field(ge=0)
-    evidence_type: str = Field(min_length=2, max_length=100)
-    title: str = Field(min_length=2, max_length=200)
-    status: str = Field(default="verified", pattern="^(verified|conflicting|rejected)$")
-    idempotency_key: str | None = None
 
 
 class EvaluateCaseRequest(BaseModel):
@@ -195,6 +187,17 @@ async def upsert_case_fact(
     service: CaseServiceDep,
 ) -> BusinessCaseAggregate:
     """Confirm, correct, or record a conflicting business fact with optimistic concurrency."""
+    if (
+        payload.source_type in {"document", "system", "synthetic_fixture"}
+        or payload.source_evidence_ref.strip().startswith("doc:")
+        or payload.verification_status in {
+            FactVerificationStatus.EVIDENCE_SUPPORTED,
+            FactVerificationStatus.DOCUMENT_SUPPORTED,
+        }
+    ):
+        raise UnauthorizedActionError(
+            "Manual edits cannot verify documents. Review the uploaded document instead."
+        )
     update = FactUpdateInput(
         fact_key=payload.fact_key,
         value=payload.value,
@@ -215,22 +218,11 @@ async def upsert_case_fact(
     )
 
 
-@router.post("/cases/{case_id}/documents", response_model=BusinessCaseAggregate)
-async def register_case_document_evidence(
-    case_id: str,
-    payload: RegisterEvidenceRequest,
-    principal: PrincipalDep,
-    service: CaseServiceDep,
-) -> BusinessCaseAggregate:
-    """Register synthetic/test supporting evidence metadata and recompute affected ledger items."""
-    return service.register_evidence(
-        case_id=case_id,
-        principal=principal,
-        expected_revision=payload.expected_revision,
-        evidence_type=payload.evidence_type,
-        title=payload.title,
-        status=payload.status,
-        idempotency_key=payload.idempotency_key,
+@router.post("/cases/{case_id}/documents", include_in_schema=False)
+async def reject_manual_evidence(case_id: str, principal: PrincipalDep) -> None:
+    """Reject old clients explicitly. Only internal synthetic fixtures may seed metadata."""
+    raise UnauthorizedActionError(
+        "Upload a supporting document and review its extracted fields to add evidence."
     )
 
 

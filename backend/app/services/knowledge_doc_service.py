@@ -35,6 +35,7 @@ from app.modules.doc_intel import (
     build_discrepancy_voice_summary,
     extract_document_intelligence,
 )
+from app.modules.doc_intel.extractor import REQUIRED_FIELDS_BY_DOC_TYPE
 from app.modules.knowledge_engine import (
     CitationClaim,
     CitationGuard,
@@ -945,6 +946,25 @@ class KnowledgeDocService:
                 f"Extraction document '{ext.document_id}' does not belong to case '{case_id}'.",
                 code="cross_case_or_missing_document_reference",
             )
+        if req.action == "accept_document_facts":
+            if ext.case_id != case_id or doc is None or ext.document_type != doc.document_type:
+                raise DomainValidationError("Document and extraction do not match this case.")
+            available = {
+                field.field_id for field in ext.extracted_fields
+                if field.document_id == doc.document_id and field.normalized_value is not None
+            }
+            selected_keys = set(req.accepted_field_keys) or available
+            required = set(REQUIRED_FIELDS_BY_DOC_TYPE.get(doc.document_type, ()))
+            if (
+                not selected_keys
+                or not selected_keys.issubset(available)
+                or not required.issubset(selected_keys)
+                or ext.quality.missing_required_fields
+            ):
+                raise DomainValidationError(
+                    "Confirm the required fields from a complete supporting document.",
+                    code="incomplete_document_evidence",
+                )
         if existing_ev is not None:
             if (
                 existing_ev.storage_document_id is not None

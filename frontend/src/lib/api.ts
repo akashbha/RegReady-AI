@@ -1210,22 +1210,6 @@ export const regreadyApi = {
       token,
       body: payload,
     }),
-  registerEvidence: (
-    token: string,
-    caseId: string,
-    payload: {
-      expected_revision: number;
-      evidence_type: string;
-      title: string;
-      status: "verified" | "conflicting" | "rejected";
-      idempotency_key?: string | null;
-    },
-  ) =>
-    requestJson<BusinessCaseAggregate>(`/api/v1/cases/${caseId}/documents`, {
-      method: "POST",
-      token,
-      body: payload,
-    }),
   evaluateCase: (token: string, caseId: string, expected_revision: number) =>
     requestJson<BusinessCaseAggregate>(`/api/v1/cases/${caseId}/evaluate`, {
       method: "POST",

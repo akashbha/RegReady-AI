@@ -27,6 +27,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import UnauthorizedActionError
 from app.core.security import AuthPrincipal, UserRole
 from app.main import create_app
+from app.modules.doc_intel import build_synthetic_pdf_document_bytes
 from app.modules.knowledge_engine import (
     PermittedUseClass,
     RegulatorySourceRecord,
@@ -565,6 +566,30 @@ def test_cross_user_isolation_and_security_refusals_in_workflow(
     assert sub.status_code == 403
 
 
+def test_manual_metadata_cannot_change_case_evidence(phase5_env) -> None:
+    tc, key, _, _, _ = phase5_env
+    hdr_a = {"Authorization": f"Bearer {_make_token(key, 'metadata-owner')}"}
+    created = tc.post(
+        "/api/v1/cases", headers=hdr_a, json={"business_name": "Synthetic Foods"}
+    ).json()
+    base = f"/api/v1/cases/{created['case_id']}"
+    rev = created["case_revision"]
+    before = tc.get(base, headers=hdr_a).json()
+    for extra in ({}, {"status": "verified"}, {"status": "conflicting"}, {"status": "rejected"}):
+        fake = tc.post(
+            f"{base}/documents",
+            json={
+                "expected_revision": rev,
+                "evidence_type": "synthetic_identity_declaration",
+                "title": "Synthetic Identity Self-Declaration PDF",
+                **extra,
+            },
+            headers=hdr_a,
+        )
+        assert fake.status_code == 403
+    assert tc.get(base, headers=hdr_a).json() == before
+
+
 def test_real_pdf_generation_watermarks_multilingual_variants_and_invalidation(
     phase5_env: tuple[TestClient, str, _ScenarioState, _MemoryStorage, Settings],
 ) -> None:
@@ -613,18 +638,64 @@ def test_real_pdf_generation_watermarks_multilingual_variants_and_invalidation(
         assert r.status_code == 200
         rev = r.json()["case_revision"]
 
-    ev_r = tc.post(
-        f"/api/v1/cases/{cid}/documents",
-        json={
-            "expected_revision": rev,
-            "evidence_type": "synthetic_identity_declaration",
-            "title": "Synthetic Identity Self-Declaration PDF",
-            "status": "verified",
-        },
+    base = f"/api/v1/cases/{cid}"
+
+    def extract_identity(line: str):
+        current = tc.get(base, headers=hdr_a).json()
+        pdf = build_synthetic_pdf_document_bytes(["Synthetic identity declaration", line])
+        upload = tc.post(
+            f"{base}/files/upload",
+            headers=hdr_a,
+            data={
+                "expected_revision": str(current["case_revision"]),
+                "document_type": "synthetic_identity_declaration",
+            },
+            files={"file": ("identity.pdf", pdf, "application/pdf")},
+        )
+        assert upload.status_code == 201
+        doc_id = upload.json()["document"]["document_id"]
+        extracted = tc.post(f"{base}/files/{doc_id}/extract", headers=hdr_a)
+        assert extracted.status_code == 200
+        result = extracted.json()
+        assert not result["case"]["evidence_items"]
+        assert not result["case"]["packs"][-1]["is_complete_mock_package"]
+        return result["extraction"], result["case"]["case_revision"]
+
+    def accept(ext, revision, keys):
+        return tc.post(
+            f"{base}/extractions/{ext['extraction_id']}/resolve",
+            headers=hdr_a,
+            json={
+                "expected_revision": revision,
+                "action": "accept_document_facts",
+                "accepted_field_keys": keys,
+            },
+        )
+
+    incomplete, revision = extract_identity("Employee count: 8")
+    assert "enterprise_sector" in incomplete["quality"]["missing_required_fields"]
+    assert accept(incomplete, revision, []).status_code == 422
+    ext, revision = extract_identity("Enterprise sector: manufacturing")
+    assert accept(ext, revision, ["employee_count"]).status_code == 422
+    accepted = accept(ext, revision, ["enterprise_sector"])
+    assert accepted.status_code == 200
+    saved = accepted.json()["case"]
+    assert saved["evidence_items"][0]["storage_document_id"] == ext["document_id"]
+    # A real document reference does not authorize arbitrary manual evidence claims.
+    spoof = tc.post(
+        f"{base}/facts",
         headers=hdr_a,
+        json={
+            "expected_revision": saved["case_revision"],
+            "fact_key": "employee_count",
+            "value": 99,
+            "source_type": "document",
+            "source_evidence_ref": "doc:" + saved["evidence_items"][0]["evidence_id"],
+            "verification_status": "evidence_supported",
+        },
     )
-    assert ev_r.status_code == 200
-    rev = ev_r.json()["case_revision"]
+    assert spoof.status_code == 403
+    assert tc.get(base, headers=hdr_a).json()["case_revision"] == saved["case_revision"]
 
     pack_ready = tc.get(f"/api/v1/cases/{cid}", headers=hdr_a).json()["packs"][-1]
     assert pack_ready["pack_type"] == "mock_application"

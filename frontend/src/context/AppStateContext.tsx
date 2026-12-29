@@ -78,11 +78,6 @@ interface AppStateContextValue {
     correction_reason?: string | null;
     record_as_conflict_if_different?: boolean;
   }) => Promise<boolean>;
-  registerEvidence: (payload: {
-    evidence_type: string;
-    title: string;
-    status: "verified" | "conflicting" | "rejected";
-  }) => Promise<boolean>;
   evaluateActiveCase: () => Promise<void>;
   switchLanguage: (code: string) => Promise<void>;
   submitVoiceTurn: (payload: {
@@ -510,37 +505,6 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
     setCaseError(null);
     try {
       const updated = await regreadyApi.updateFact(authToken, activeCase.case_id, {
-        expected_revision: activeCase.case_revision,
-        ...payload,
-      });
-      setActiveCase(updated);
-      const caseList = await regreadyApi.listCases(authToken);
-      setCases(caseList);
-      if (activeCaseIdRef.current) {
-        const wf = await regreadyApi
-          .getWorkflowState(authToken, activeCaseIdRef.current)
-          .catch(() => null);
-        setWorkflowState(wf);
-      }
-      return true;
-    } catch (err) {
-      handleApiFailure(err);
-      return false;
-    } finally {
-      setCaseLoading(false);
-    }
-  };
-
-  const registerEvidence = async (payload: {
-    evidence_type: string;
-    title: string;
-    status: "verified" | "conflicting" | "rejected";
-  }): Promise<boolean> => {
-    if (!authToken || !activeCase) return false;
-    setCaseLoading(true);
-    setCaseError(null);
-    try {
-      const updated = await regreadyApi.registerEvidence(authToken, activeCase.case_id, {
         expected_revision: activeCase.case_revision,
         ...payload,
       });
@@ -1201,7 +1165,6 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
         instantiateScenario,
         selectCase,
         submitFactUpdate,
-        registerEvidence,
         evaluateActiveCase,
         switchLanguage,
         submitVoiceTurn,
