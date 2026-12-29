@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppState } from "@/context/AppStateContext";
-import type { EscalationSummary } from "@/lib/api";
+import { regreadyApi, type EscalationSummary } from "@/lib/api";
 
 interface LocalizedEscalationCopy {
   title: string;
@@ -104,8 +104,6 @@ export function EscalationPage() {
     refreshWorkflowState,
     runWorkflowVoiceTurn,
     resumeWorkflow,
-    generateReadinessPdf,
-    downloadReadinessPdf,
   } = useAppState();
 
   const copy = COPY_BY_LANG[selectedLanguage] || COPY_BY_LANG["en-IN"];
@@ -147,14 +145,6 @@ export function EscalationPage() {
       ),
     [activeCase],
   );
-
-  const escalationPack = useMemo(() => {
-    const packs = activeCase?.packs || [];
-    const dossierPack = [...packs]
-      .reverse()
-      .find((p) => p.pack_type === "escalation_dossier");
-    return dossierPack || (packs.length > 0 ? packs[packs.length - 1] : null);
-  }, [activeCase]);
 
   if (!activeCase) {
     return (
@@ -580,47 +570,16 @@ export function EscalationPage() {
                 </div>
               )}
 
-              {/* Watermarked Escalation Dossier PDF Controls (Phase 5 + 6 Artifact Continuity) */}
-              {escalationPack && (
-                <div className="rounded-lg border border-hairline bg-paper p-3.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                      <FileText className="h-3.5 w-3.5 text-forest" />
-                      Escalation Summary Dossier PDF (Pack v{escalationPack.version_no})
-                    </span>
-                    <Badge variant={escalationPack.status === "current" ? "satisfied" : "warning"}>
-                      {escalationPack.status}
-                    </Badge>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {escalationPack.status === "current" && !escalationPack.artifact && (
-                      <Button
-                        size="sm"
-                        disabled={caseLoading}
-                        onClick={() => void generateReadinessPdf(escalationPack.pack_id, selectedLanguage)}
-                      >
-                        <FileText className="mr-1.5 h-3.5 w-3.5" />
-                        Generate Escalation Summary PDF
-                      </Button>
-                    )}
-                    {escalationPack.artifact && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={caseLoading}
-                        onClick={() =>
-                          void downloadReadinessPdf(
-                            escalationPack.pack_id,
-                            escalationPack.status === "invalidated",
-                          )
-                        }
-                      >
-                        <Download className="mr-1.5 h-3.5 w-3.5" />
-                        Download Escalation PDF
-                      </Button>
-                    )}
-                  </div>
-                </div>
+              {activeEscalation.escalation_id && activeEscalation.case_id === activeCase.case_id ? (
+                <ReviewPdf
+                  key={JSON.stringify([activeCase.case_id, activeEscalation.escalation_id, activeCase.case_revision])}
+                  token={authToken}
+                  caseId={activeCase.case_id}
+                  escalationId={activeEscalation.escalation_id}
+                  revision={activeCase.case_revision}
+                />
+              ) : (
+                <p>Review PDF unavailable. Refresh the assessment to try again.</p>
               )}
 
               {/* Escalation Decision Timeline */}
@@ -654,6 +613,58 @@ export function EscalationPage() {
           </Card>
         </div>
       )}
+    </div>
+  );
+}
+
+
+function ReviewPdf({ token, caseId, escalationId, revision }: {
+  token: string | null;
+  caseId: string;
+  escalationId: string;
+  revision: number;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [file, setFile] = useState<Blob | null>(null);
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!file) return;
+    const href = URL.createObjectURL(file);
+    setUrl(href);
+    return () => URL.revokeObjectURL(href);
+  }, [file]);
+
+  async function generate() {
+    if (!token || busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setFile(await regreadyApi.downloadEscalationPdf(token, caseId, escalationId, revision));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-hairline bg-paper p-3.5 space-y-2">
+      <p className="text-sm font-semibold">Review request summary · Revision {revision}</p>
+      {url ? (
+        <Button size="sm" variant="outline" asChild>
+          <a href={url} download={`RegReady-Review-${escalationId.slice(0, 8)}-r${revision}.pdf`}>
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            Download Escalation PDF
+          </a>
+        </Button>
+      ) : (
+        <Button size="sm" disabled={!token || busy} onClick={() => void generate()}>
+          <FileText className="mr-1.5 h-3.5 w-3.5" />
+          {busy ? "Preparing PDF…" : "Generate Escalation Summary PDF"}
+        </Button>
+      )}
+      {failed && <p role="alert">Review PDF unavailable. Refresh the assessment and try again.</p>}
     </div>
   );
 }

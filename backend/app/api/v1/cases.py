@@ -663,3 +663,23 @@ async def instantiate_synthetic_scenario(
         principal=principal,
         apply_follow_up=payload.apply_follow_up,
     )
+
+
+@router.get("/cases/{case_id}/escalations/{escalation_id}/pdf", response_class=Response)
+async def download_escalation_pdf(
+    case_id: str,
+    escalation_id: str,
+    expected_revision: int,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+) -> Response:
+    """Return a fresh, case-scoped review PDF without changing the case or its packs."""
+    data = service.escalation_pdf(case_id, escalation_id, expected_revision, principal)
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": 'attachment; filename="RegReady-Review.pdf"',
+        },
+    )

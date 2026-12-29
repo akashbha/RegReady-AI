@@ -1633,6 +1633,20 @@ export const regreadyApi = {
       },
     ),
 
+  downloadEscalationPdf: async (
+    token: string, caseId: string, escalationId: string, revision: number,
+  ): Promise<Blob> => {
+    const url = `${API_BASE}/api/v1/cases/${encodeURIComponent(caseId)}/escalations/${encodeURIComponent(escalationId)}/pdf?expected_revision=${revision}`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/pdf" },
+      cache: "no-store",
+    });
+    if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "application/pdf") {
+      throw new Error("Review PDF unavailable");
+    }
+    return response.blob();
+  },
+
   downloadReadinessPdfBlob: async (
     token: string,
     caseId: string,

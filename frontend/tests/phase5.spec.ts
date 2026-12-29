@@ -89,7 +89,11 @@ test.describe("Phase 5 LangGraph Orchestration, Downloadable PDF & EvidenceGraph
     await expect(page.getByText("Synthetic Vindhya Artisanal Digital Fixture").first()).toBeVisible();
     await page.goto("/escalation");
     await page.getByRole("button", { name: /Generate Escalation Summary PDF/i }).click();
-    await expect(page.getByRole("button", { name: /Download Escalation PDF/i })).toBeVisible();
+    const reviewDownload = page.waitForEvent("download");
+    await page.getByRole("link", { name: /Download Escalation PDF/i }).click();
+    const review = await reviewDownload;
+    expect(review.suggestedFilename()).toMatch(/^RegReady-Review-.*-r[0-9]+[.]pdf$/);
+    expect(fs.readFileSync(await review.path()).subarray(0, 5).toString("ascii")).toBe("%PDF-");
   });
 
   test("handles unconfigured LLM recoverable state in LangGraph turn cleanly without data loss", async ({
