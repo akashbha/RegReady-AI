@@ -1142,6 +1142,7 @@ async function requestJson<T>(
 }
 
 export const regreadyApi = {
+  getHealth: () => requestJson<{ status: string }>("/api/v1/health"),
   getServicesHealth: () => requestJson<ServicesHealthSummary>("/api/v1/health/services"),
   getProviderStatus: () => requestJson<ProviderStatusReport>("/api/v1/health/providers"),
   probeLiveProviders: (token: string) =>

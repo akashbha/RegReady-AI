@@ -45,6 +45,7 @@ interface AppStateContextValue {
   manifest: SystemManifestResponse | null;
   evaluationDashboard: EvaluationDashboardResponse | null;
   evaluationForbidden: boolean;
+  canExecuteEvaluation: boolean;
   executeEvaluationRun: (payload?: { run_label?: string; suites?: string[] }) => Promise<EvaluationRunRecord | null>;
   downloadEvaluationReport: (runId: string, format: "json" | "csv") => Promise<void>;
   backendReachable: boolean;
@@ -182,6 +183,19 @@ interface AppStateContextValue {
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
 
+// Display and request hint only. FastAPI verifies every privileged request.
+function evaluationRole(token: string) {
+  if (!token) return null;
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(payload));
+    const role = claims.app_metadata?.role || claims.role;
+    return role === "admin" || role === "reviewer" ? role : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AppStateProvider({ children, accountToken, caseKey }: { children: React.ReactNode; accountToken?: string; caseKey: string }) {
   const [selectedLanguage, setSelectedLanguageState] = useState<string>(() => {
     try {
@@ -213,7 +227,10 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
   const [lastWorkflowStep, setLastWorkflowStep] = useState<WorkflowStepResult | null>(null);
   const [evaluationDashboard, setEvaluationDashboard] =
     useState<EvaluationDashboardResponse | null>(null);
-  const [evaluationForbidden, setEvaluationForbidden] = useState(false);
+  const staffRole = evaluationRole(authToken);
+  const [evaluationDenied, setEvaluationDenied] = useState(false);
+  const evaluationForbidden = !!authToken && (!staffRole || evaluationDenied);
+  const canExecuteEvaluation = staffRole === "admin" && !evaluationForbidden;
   const [backendReachable, setBackendReachable] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
 
@@ -304,27 +321,55 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
     }
   };
 
+  const healthRequest = useRef(0);
   const refreshBackendState = useCallback(async () => {
+    const id = ++healthRequest.current;
+    // Only the API health check controls the global connectivity warning.
     try {
-      const [healthRes, providerRes, langsRes, manifestRes, evalRes] = await Promise.all([
-        regreadyApi.getServicesHealth(),
-        regreadyApi.getProviderStatus(),
-        regreadyApi.getLanguages(),
-        regreadyApi.getSystemManifest(),
-        regreadyApi.getEvaluationRuns(),
-      ]);
-      setServicesHealth(healthRes);
-      setProviderStatus(providerRes);
-      setLanguages(langsRes);
-      setManifest(manifestRes);
-      setEvaluationDashboard(evalRes);
+      const health = await regreadyApi.getHealth();
+      if (id !== healthRequest.current) return;
+      if (health.status !== "ok") throw new Error("Health check failed");
       setBackendReachable(true);
       setBackendError(null);
     } catch (err) {
+      if (id !== healthRequest.current) return;
       setBackendReachable(false);
       setBackendError(err instanceof Error ? err.message : "Backend API unavailable");
+      return;
     }
+    const [services, providers, langs, system] = await Promise.allSettled([
+      regreadyApi.getServicesHealth(),
+      regreadyApi.getProviderStatus(),
+      regreadyApi.getLanguages(),
+      regreadyApi.getSystemManifest(),
+    ]);
+    if (id !== healthRequest.current) return;
+    if (services.status === "fulfilled") setServicesHealth(services.value);
+    if (providers.status === "fulfilled") setProviderStatus(providers.value);
+    if (langs.status === "fulfilled") setLanguages(langs.value);
+    if (system.status === "fulfilled") setManifest(system.value);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setEvaluationDashboard(null);
+    setKnowledgeBenchmarks(null);
+    setEvaluationDenied(false);
+    if (!staffRole || !backendReachable) return;
+    void regreadyApi.getEvaluationRuns(authToken).then(
+      (data) => { if (active) setEvaluationDashboard(data); },
+      (err) => {
+        if (active && err instanceof ApiRequestError && err.status === 403) {
+          setEvaluationDenied(true);
+        }
+      },
+    );
+    void regreadyApi.getKnowledgeBenchmarks(authToken).then(
+      (data) => { if (active) setKnowledgeBenchmarks(data); },
+      () => { if (active) setKnowledgeBenchmarks(null); },
+    );
+    return () => { active = false; };
+  }, [authToken, staffRole, backendReachable]);
 
   const probeLiveProviders = async () => {
     if (!authToken) return;
@@ -347,32 +392,19 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
     }
     setCaseLoading(true);
     setCaseError(null);
-    setEvaluationForbidden(false);
     try {
-      const [caseList, scenarioList, ruleset, srcList, ocrRes, benchRes] = await Promise.all([
+      const [caseList, scenarioList, ruleset, srcList, ocrRes] = await Promise.all([
         regreadyApi.listCases(authToken),
         regreadyApi.listSyntheticScenarios(authToken).catch(() => []),
         regreadyApi.getSyntheticRuleset(authToken).catch(() => null),
         regreadyApi.listSources(authToken).catch(() => []),
         regreadyApi.getOcrCapabilities(authToken).catch(() => null),
-        regreadyApi.getKnowledgeBenchmarks(authToken).catch(() => null),
       ]);
-      try {
-        const authedEval = await regreadyApi.getEvaluationRuns(authToken);
-        setEvaluationDashboard(authedEval);
-        setEvaluationForbidden(false);
-      } catch (evalErr) {
-        if (evalErr instanceof ApiRequestError && evalErr.status === 403) {
-          setEvaluationForbidden(true);
-          setEvaluationDashboard(null);
-        }
-      }
       setCases(caseList);
       setScenarios(scenarioList);
       setRulesetSummary(ruleset);
       setSources(srcList);
       setOcrCapabilities(ocrRes);
-      setKnowledgeBenchmarks(benchRes);
       if (activeCaseIdRef.current) {
         const refreshed = await regreadyApi.getCase(authToken, activeCaseIdRef.current);
         setActiveCase(refreshed);
@@ -389,7 +421,13 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
   }, [authToken]);
 
   useEffect(() => {
-    void refreshBackendState();
+    const refresh = () => void refreshBackendState();
+    refresh();
+    window.addEventListener("online", refresh);
+    return () => {
+      ++healthRequest.current;
+      window.removeEventListener("online", refresh);
+    };
   }, [refreshBackendState]);
 
   useEffect(() => {
@@ -1097,7 +1135,7 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
     run_label?: string;
     suites?: string[];
   }): Promise<EvaluationRunRecord | null> => {
-    if (!authToken) return null;
+    if (!authToken || !canExecuteEvaluation) return null;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -1140,8 +1178,9 @@ export function AppStateProvider({ children, accountToken, caseKey }: { children
         servicesHealth,
         providerStatus,
         manifest,
-        evaluationDashboard,
+        evaluationDashboard: evaluationForbidden ? null : evaluationDashboard,
         evaluationForbidden,
+        canExecuteEvaluation,
         executeEvaluationRun,
         downloadEvaluationReport,
         backendReachable,

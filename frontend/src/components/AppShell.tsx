@@ -30,7 +30,7 @@ const groups = [
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
-  const { selectedLanguage, languages, backendReachable, refreshBackendState, authToken } = useAppState();
+  const { selectedLanguage, languages, backendError, refreshBackendState, authToken } = useAppState();
   const language = languages.find((l) => l.code === selectedLanguage);
   const page = NAV_ITEMS.find((item) => item.path === pathname);
   const volunteer = pathname.startsWith("/research/voice");
@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main-workspace" tabIndex={-1}>
           <div className="mx-auto max-w-[960px] space-y-5">
             {!workspace && page && <h1 className="text-2xl font-bold tracking-tight">{page.label}</h1>}
-            {!backendReachable && <div className="rr-error" role="alert">
+            {backendError && <div className="rr-error" role="alert">
               Connection unavailable. Your changes may not be saved.
               <button onClick={() => void refreshBackendState()}><RefreshCw size={15}/>Retry</button>
             </div>}
