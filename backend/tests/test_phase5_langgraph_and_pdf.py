@@ -488,6 +488,22 @@ def test_stale_checkpoint_rejection_and_provider_error_recovery(
         headers=hdrs,
     )
     assert stale_resume.status_code == 422
+    assert tc.get(f"/api/v1/cases/{cid}", headers=hdrs).json()["case_revision"] == new_rev
+
+    # A fresh turn uses the current assessment without replaying the old suggestion.
+    state.llm_responses.append(_gemini_payload(candidates=[]))
+    fresh = tc.post(
+        f"/api/v1/cases/{cid}/workflow/text-turn",
+        json={"expected_revision": new_rev, "text": "What is next?", "language_code": "en-IN"},
+        headers=hdrs,
+    )
+    assert fresh.status_code == 200
+    new_rev = fresh.json()["case"]["case_revision"]
+    current = tc.get(f"/api/v1/cases/{cid}/workflow/state", headers=hdrs).json()
+    assert current["checkpoint"]["stale"] is False
+    assert current["checkpoint"]["case_revision"] == new_rev
+    assert fresh.json()["candidates"] == []
+    assert "enterprise_sector" not in fresh.json()["case"]["facts"]
 
     # Gemini 503 failure returns recoverable error without corrupting confirmed facts
     state.llm_fail_next = True

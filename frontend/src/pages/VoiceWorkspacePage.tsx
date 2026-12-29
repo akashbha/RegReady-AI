@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { AssistantWelcome } from "@/components/AssistantWelcome";
 import { CaseContextBar } from "@/components/CaseContextBar";
 import { useRef, useState } from "react";
@@ -53,9 +54,22 @@ export function VoiceWorkspacePage() {
     speechSvc?.status !== undefined && speechSvc.status !== "unconfigured";
 
   const sttLanguage = languageMode === "auto" ? "unknown" : selectedLanguage;
-  const unconfirmedCandidates = (activeCase?.pending_candidates || []).filter(
+  const checkpoint = workflowState?.checkpoint;
+  const rulesChanged = checkpoint && checkpoint.ruleset_version !== workflowState?.ruleset_version;
+  const historical = Boolean(activeCase && checkpoint && (
+    checkpoint.stale ||
+    checkpoint.case_id !== activeCase.case_id ||
+    checkpoint.case_revision !== activeCase.case_revision ||
+    rulesChanged
+  ));
+  const pending = (activeCase?.pending_candidates || []).filter(
     (c) => c.confirmation_state === "unconfirmed",
   );
+  // Never send earlier suggestions to the legacy confirmation endpoint.
+  const unconfirmedCandidates = pending.filter(
+    (c) => !historical && c.source_case_revision === activeCase?.case_revision,
+  );
+  const outdatedCount = pending.length - unconfirmedCandidates.length;
   const confirmableGroup = unconfirmedCandidates.filter(
     (c) =>
       c.extraction_status !== "ambiguous_needs_clarification" &&
@@ -63,7 +77,7 @@ export function VoiceWorkspacePage() {
   );
   const nextQuestion = activeCase?.latest_question_plan?.next_question ?? null;
   const latestTurn =
-    lastVoiceTurn?.turn_record ||
+    (!historical && lastVoiceTurn?.turn_record) ||
     (activeCase?.conversation_turns.length
       ? activeCase.conversation_turns[activeCase.conversation_turns.length - 1]
       : null);
@@ -111,6 +125,7 @@ export function VoiceWorkspacePage() {
     presentedCandidateIds?: string[];
     synthesizeReply: boolean;
   }) => {
+    if (historical || caseLoading) return;
     if (canResumeCheckpoint) {
       return resumeWorkflow(payload);
     }
@@ -168,11 +183,11 @@ export function VoiceWorkspacePage() {
             <CardTitle>Tell me about your business</CardTitle>
               {workflowState?.has_checkpoint && workflowState.checkpoint && (
                 <Badge
-                  variant={workflowState.checkpoint.stale ? "danger" : "satisfied"}
+                  variant={historical ? "neutral" : "satisfied"}
                   data-testid="lg-checkpoint-badge"
                 >
                   <GitBranch className="mr-1 h-3 w-3" />
-                  Session: {workflowState.checkpoint.workflow_status}
+                  {historical ? "Assessment updated" : `Session: ${workflowState.checkpoint.workflow_status}`}
                 </Badge>
               )}
           </div>
@@ -212,6 +227,30 @@ export function VoiceWorkspacePage() {
               onCancelInFlight={() => abortControllerRef.current?.abort()}
             />
 
+          {rulesChanged && (
+            <Alert variant="warning">
+              The rules have changed since this conversation.{" "}
+              <Link to="/pathway" className="underline">Review requirements</Link> and
+              select “Re-run full evaluation” if you haven’t already.
+            </Alert>
+          )}
+          {activeCase && ((historical && !rulesChanged) || outdatedCount > 0) && (
+            <Alert variant={outdatedCount ? "warning" : "neutral"} data-testid="assessment-update">
+              {outdatedCount
+                ? "Earlier suggestions can no longer be confirmed. Speak or type any details you still want to add."
+                : "Your assessment has changed since this conversation. To update it, tell us only what changed."}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="ml-2"
+                onClick={() => document.getElementById("transcript-draft")?.focus()}
+              >
+                Type an update
+              </Button>
+            </Alert>
+          )}
+
           {/* Text fallback */}
           {activeCase && (
             <div className="space-y-2 border-t border-hairline pt-4">
@@ -244,13 +283,12 @@ export function VoiceWorkspacePage() {
       )}
 
       {/* Spoken Response & Repeat Playback */}
-      {(lastSpokenText ||
+      {!historical && (lastSpokenText ||
         lastVoiceTurn?.tts_status === "failed" ||
         lastConfirmationTurn?.tts_status === "failed" ||
         lastWorkflowStep?.tts_status === "failed" ||
         Boolean(lastWorkflowStep?.recoverable_error) ||
-        Boolean(workflowState?.checkpoint?.recoverable_error) ||
-        Boolean(workflowState?.checkpoint?.stale)) && (
+        Boolean(workflowState?.checkpoint?.recoverable_error)) && (
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -268,12 +306,6 @@ export function VoiceWorkspacePage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {workflowState?.checkpoint?.stale && (
-              <Alert variant="warning" data-testid="stale-checkpoint-alert">
-                {workflowState.checkpoint.stale_reason ||
-                  "Checkpoint is stale after case updates. Submit a new voice or text turn to re-anchor workflow state."}
-              </Alert>
-            )}
             {(lastWorkflowStep?.recoverable_error || workflowState?.checkpoint?.recoverable_error) && (
               <Alert variant="warning" data-testid="workflow-recoverable-alert">
                 {lastWorkflowStep?.recoverable_error || workflowState?.checkpoint?.recoverable_error}
@@ -335,7 +367,7 @@ export function VoiceWorkspacePage() {
       )}
 
       {/* Candidate Fact Cards requiring explicit confirmation */}
-      {activeCase && (
+      {activeCase && (!outdatedCount || unconfirmedCandidates.length > 0) && (
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
