@@ -233,6 +233,8 @@ async def get_reviewer_case_workspace(
     sanitized_extractions = [
         ext.model_copy(update={"extracted_text": None}) for ext in agg.document_extractions
     ]
+    dossiers = [d.for_review(agg.case_id, agg.case_revision, agg.facts) for d in dossiers]
+    by_request = {d.escalation_id: d for d in dossiers}
     return ReviewerCaseWorkspaceResponse(
         actor_user_id=principal.user_id,
         actor_role=principal.role.value,
@@ -254,7 +256,10 @@ async def get_reviewer_case_workspace(
         delta_history=agg.delta_history,
         latest_evidence_graph=agg.latest_evidence_graph,
         packs=agg.packs,
-        escalations=agg.escalations,
+        escalations=[
+            esc.model_copy(update={"dossier": by_request.get(esc.escalation_id, esc.dossier)})
+            for esc in agg.escalations
+        ],
         dossiers=dossiers,
         audit_logs=agg.audit_logs,
         updated_at=agg.updated_at,

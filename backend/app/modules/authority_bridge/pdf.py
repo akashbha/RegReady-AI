@@ -10,6 +10,8 @@ from app.modules.readiness_pack import SYNTHETIC_WATERMARK_TEXT
 
 
 def _text(value: object) -> str:
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
     return escape(str(value)).replace("\n", "<br>")
 
 

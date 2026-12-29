@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.core.exceptions import DomainValidationError, UnauthorizedActionError
 from app.core.security import UserRole
+from app.modules.business_context import BusinessFactRecord, ConfirmationStatus
 from app.modules.readiness_pack import SYNTHETIC_WATERMARK_TEXT, assert_no_prohibited_claims
 
 
@@ -161,6 +162,18 @@ class EscalationDossierPacket(BaseModel):
     requested_questions: list[str] = Field(default_factory=list)
     permitted_next_actions: list[str] = Field(default_factory=list)
     generated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    def for_review(
+        self, case_id: str, revision: int, facts: dict[str, BusinessFactRecord]
+    ) -> EscalationDossierPacket:
+        """Reclassify legacy same-revision dossiers without rewriting historical records."""
+        if self.case_id != case_id or self.case_revision != revision:
+            return self
+        keys = [item.fact_key for item in self.confirmed_facts] + self.unconfirmed_fact_keys
+        confirmed, pending = AuthorityBridgeEngine.review_facts(facts, keys)
+        return self.model_copy(
+            update={"confirmed_facts": confirmed, "unconfirmed_fact_keys": pending}
+        )
 
 
 class EscalationSummary(BaseModel):
@@ -349,6 +362,39 @@ class AuthorityBridgeEngine:
                 )
         return actions
 
+    @staticmethod
+    def review_facts(
+        facts: dict[str, BusinessFactRecord], keys: list[str]
+    ) -> tuple[list[EscalationDossierFactItem], list[str]]:
+        """Keep confirmed No answers separate from missing or unconfirmed responses."""
+        confirmed_facts: list[EscalationDossierFactItem] = []
+        unconfirmed_keys: list[str] = []
+        for fkey in sorted(keys):
+            rec = facts.get(fkey)
+            cur = rec.current_version() if rec else None
+            if cur is None:
+                unconfirmed_keys.append(fkey)
+                continue
+            if cur.confirmation_status in {
+                ConfirmationStatus.CONFIRMED,
+                ConfirmationStatus.CONFIRMED_NEGATIVE,
+            } and cur.normalized_value is not None:
+                confirmed_facts.append(
+                    EscalationDossierFactItem(
+                        fact_key=fkey,
+                        normalized_value=cur.normalized_value,
+                        units=cur.units,
+                        currency=cur.currency,
+                        version_no=cur.version_no,
+                        version_id=cur.version_id,
+                        verification_status=cur.verification_status.value,
+                        source_evidence_ref=cur.source_evidence_ref,
+                    )
+                )
+            else:
+                unconfirmed_keys.append(fkey)
+        return confirmed_facts, unconfirmed_keys
+
     @classmethod
     def build_dossier(
         cls,
@@ -370,29 +416,7 @@ class AuthorityBridgeEngine:
         requested_questions: list[str] | None = None,
     ) -> EscalationDossierPacket:
         """Assemble a sanitized reviewer dossier omitting raw transcripts & document binaries."""
-        confirmed_facts: list[EscalationDossierFactItem] = []
-        unconfirmed_keys: list[str] = []
-        for fkey in sorted(fact_schemas.keys()):
-            rec = facts.get(fkey)
-            if rec is None or not rec.versions:
-                unconfirmed_keys.append(fkey)
-                continue
-            cur = rec.versions[-1]
-            if cur.confirmation_status.value == "confirmed" and cur.normalized_value is not None:
-                confirmed_facts.append(
-                    EscalationDossierFactItem(
-                        fact_key=fkey,
-                        normalized_value=cur.normalized_value,
-                        units=cur.units,
-                        currency=cur.currency,
-                        version_no=cur.version_no,
-                        version_id=cur.version_id,
-                        verification_status=cur.verification_status.value,
-                        source_evidence_ref=cur.source_evidence_ref,
-                    )
-                )
-            else:
-                unconfirmed_keys.append(fkey)
+        confirmed_facts, unconfirmed_keys = cls.review_facts(facts, list(fact_schemas))
 
         conflicts: list[EscalationDossierConflictItem] = [
             EscalationDossierConflictItem(
