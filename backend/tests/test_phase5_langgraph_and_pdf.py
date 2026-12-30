@@ -44,6 +44,7 @@ from app.repositories.knowledge_repo import (
     get_knowledge_repository,
     reset_dev_memory_knowledge_repository,
     seed_synthetic_knowledge_if_empty,
+    seed_synthetic_manifest_source_if_missing,
 )
 
 
@@ -995,7 +996,7 @@ async def test_source_grounded_orchestration_citation_guard_and_missing_source_a
     assert pack_ungrounded["is_complete_mock_package"] is False
     assert pack_ungrounded["readiness_outcome"] == "needs_clarification"
 
-    # Part B: Seed active SYNTHETIC-MSME-REG-2026 PDF + inject an UNAPPROVED DRAFT source
+    # Part B: Legacy RAG source and draft must not satisfy the deterministic manifest.
     k_repo = get_knowledge_repository(settings)
     manifest = build_synthetic_rule_manifest()
     await seed_synthetic_knowledge_if_empty(k_repo, manifest=manifest)  # type: ignore[arg-type]
@@ -1025,7 +1026,7 @@ async def test_source_grounded_orchestration_citation_guard_and_missing_source_a
         ),
     )
 
-    grounded_turn = tc.post(
+    collision_turn = tc.post(
         f"/api/v1/cases/{cid}/workflow/text-turn",
         json={
             "expected_revision": missing_src_turn.json()["case"]["case_revision"],
@@ -1034,9 +1035,36 @@ async def test_source_grounded_orchestration_citation_guard_and_missing_source_a
         },
         headers=hdrs,
     )
+    assert collision_turn.status_code == 200
+    collision_pack = collision_turn.json()["case"]["packs"][-1]
+    assert collision_pack["cited_sources"] == []
+    assert collision_pack["readiness_outcome"] == "needs_clarification"
+    assert collision_pack["is_complete_mock_package"] is False
+
+    # Part C: Provision the explicitly bound, reviewed canonical source.
+    seed_synthetic_manifest_source_if_missing(k_repo, manifest=manifest)  # type: ignore[arg-type]
+    grounded_turn = tc.post(
+        f"/api/v1/cases/{cid}/workflow/text-turn",
+        json={
+            "expected_revision": collision_turn.json()["case"]["case_revision"],
+            "text": "Verify clause SYN-CL-01 and SYN-CL-02 citations.",
+            "language_code": "en-IN",
+        },
+        headers=hdrs,
+    )
     assert grounded_turn.status_code == 200
     pack_grounded = grounded_turn.json()["case"]["packs"][-1]
     assert len(pack_grounded["cited_sources"]) >= 1
+    assert all(
+        c["source_code"] == "SYNTHETIC-DOC-MANIFESTO-2026"
+        and c["source_id"] and c["clause_id"]
+        for c in pack_grounded["cited_sources"]
+    )
+    assert {c["clause_ref"] for c in pack_grounded["cited_sources"]} == {
+        item["clause_reference"]
+        for item in pack_grounded["requirement_ledger"]
+        if item["applicability"] != "inapplicable" and item["clause_reference"]
+    }
     assert all(c["source_version"] == "1.0.0-synthetic" for c in pack_grounded["cited_sources"])
     assert not any(
         c["source_code"] == "UNAPPROVED-DRAFT-99" for c in pack_grounded["cited_sources"]

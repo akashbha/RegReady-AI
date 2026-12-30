@@ -18,6 +18,7 @@ from app.core.exceptions import (
 from app.core.security import AuthPrincipal, UserRole
 from app.db import least_privilege_rls_transaction, pooled_tls_connection
 from app.modules.knowledge_engine import (
+    ParsedPdfPage,
     PermittedUseClass,
     RegulatorySourceRecord,
     SourceClauseChunk,
@@ -28,6 +29,12 @@ from app.modules.knowledge_engine import (
     chunk_regulatory_document,
     compute_sha256_hex,
     parse_pdf_document,
+)
+from app.modules.knowledge_engine.manifest_citations import (
+    MANIFEST_SOURCE_CODE,
+    MANIFEST_SOURCE_VERSION,
+    manifest_source_text,
+    supports_manifest,
 )
 from app.modules.knowledge_engine.retrieval import (
     RetrievalMode,
@@ -1178,6 +1185,53 @@ async def seed_synthetic_knowledge_if_empty(
         expected_previous_status=SourceReviewStatus.REVIEWED,
         updated_source=activated,
         principal=_SEED_ADMIN_PRINCIPAL,
+    )
+
+
+def seed_synthetic_manifest_source_if_missing(
+    repo: InMemoryDevKnowledgeRepository, *, manifest: RuleManifest
+) -> None:
+    """Explicit dev/test seed; never overwrite or reactivate an existing source."""
+    if not isinstance(repo, InMemoryDevKnowledgeRepository) or not supports_manifest(manifest):
+        raise DomainValidationError("Canonical manifest seeding is limited to the dev fixture.")
+    existing = repo.list_sources(
+        environment=SourceEnvironmentClass.SYNTHETIC_DEV, principal=_SEED_ADMIN_PRINCIPAL
+    )
+    if any(source.source_code == MANIFEST_SOURCE_CODE for source in existing):
+        return
+    raw_text = manifest_source_text()
+    source = RegulatorySourceRecord(
+        source_code=MANIFEST_SOURCE_CODE,
+        title="Synthetic Deterministic Rule Manifest (Non-Official Fixture)",
+        issuing_authority="RegReady Synthetic Fixture Board (NOT GOVT)",
+        document_type="synthetic_fixture",
+        version_label=MANIFEST_SOURCE_VERSION,
+        checksum_sha256=compute_sha256_hex(raw_text.encode("utf-8")),
+        journey_code=manifest.journey_id,
+        permitted_use=PermittedUseClass.SYNTHETIC_DEV,
+        environment_classification=SourceEnvironmentClass.SYNTHETIC_DEV,
+        is_synthetic=True,
+        created_by=_SEED_ADMIN_PRINCIPAL.user_id,
+    )
+    chunks = chunk_regulatory_document(
+        pages=[ParsedPdfPage(page_number=1, native_text=raw_text, combined_text=raw_text)],
+        source=source,
+    )
+    created = repo.create_draft_source(source, chunks=chunks, principal=_SEED_ADMIN_PRINCIPAL)
+    reviewed = SourceVaultManager.review_source(
+        source=created, principal=_SEED_ADMIN_PRINCIPAL, approve=True,
+        review_notes="Canonical non-official deterministic manifest fixture",
+    )
+    reviewed = repo.transition_source_status(
+        created.source_id, expected_previous_status=SourceReviewStatus.DRAFT,
+        updated_source=reviewed, principal=_SEED_ADMIN_PRINCIPAL,
+    )
+    active = SourceVaultManager.activate_source(
+        source=reviewed, principal=_SEED_ADMIN_PRINCIPAL, organizer_journey_confirmed=False
+    )
+    repo.transition_source_status(
+        created.source_id, expected_previous_status=SourceReviewStatus.REVIEWED,
+        updated_source=active, principal=_SEED_ADMIN_PRINCIPAL,
     )
 
 
