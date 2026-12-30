@@ -322,6 +322,7 @@ class ReadinessDecisionEngine:
         document_contradiction_summary: list[str] | None = None,
         delta_summary: str | None = None,
         escalation_reasons: list[str] | None = None,
+        active_escalation_statuses: list[str] | None = None,
     ) -> StructuredDecisionPack:
         """Build a fully traceable, watermarked StructuredDecisionPack."""
         outcome, next_action = cls.determine_outcome(
@@ -410,10 +411,27 @@ class ReadinessDecisionEngine:
                 "Resolve document-vs-speech contradictions via DocIntel resolution before mock "
                 "preparation."
             )
-        if escalation_reasons:
+        if active_escalation_statuses is not None:
+            active_set = {s.strip().lower() for s in active_escalation_statuses if s}
+            if "returned_to_user" in active_set:
+                permissible_actions.append(
+                    "Respond to the reviewer's clarification questions in the Escalation page."
+                )
+            if "in_review" in active_set:
+                permissible_actions.append(
+                    "Await completion of active human review in Escalation / Reviewer Workspace."
+                )
+            if "open" in active_set:
+                permissible_actions.append(
+                    "Await authorized human reviewer assignment in Escalation / Reviewer Workspace."
+                )
+        elif escalation_reasons and pack_type == PackType.ESCALATION_DOSSIER:
             permissible_actions.append(
                 "Await authorized human reviewer clarification in Escalation / Reviewer Workspace."
             )
+
+        # Deduplicate while preserving deterministic order
+        permissible_actions = list(dict.fromkeys(permissible_actions))
 
         source_references = sorted(
             {

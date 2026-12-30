@@ -363,6 +363,9 @@ class DeterministicCaseService:
             document_contradiction_summary=doc_contradiction_summary,
             delta_summary=delta_text,
             escalation_reasons=esc_reasons,
+            active_escalation_statuses=[
+                esc.status for esc in aggregate.escalations if esc.status != "resolved"
+            ],
         )
 
         if pack.readiness_outcome == ReadinessOutcome.HUMAN_CLARIFICATION_REQUIRED:

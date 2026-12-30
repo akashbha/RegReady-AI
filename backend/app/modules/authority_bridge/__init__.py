@@ -233,8 +233,20 @@ class AuthorityBridgeEngine:
         """Block prohibited compliance certification or government approval claims."""
         if not text:
             return
+        import re
+
         assert_no_prohibited_claims(text)
-        low = text.lower()
+        # Allow narrowly defined explicit negative synthetic disclaimers only.
+        # Affirmative or mixed sentences containing prohibited claims remain rejected.
+        sanitized = re.sub(
+            r"\b(?:does not|do not|is not|not an?|never|no)\s+"
+            r"(?:constitute\s+|represent\s+|imply\s+|grant\s+|provide\s+)?"
+            r"(?:official\s+government\s+approval|official\s+approval|government\s+approval)\b",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        )
+        low = sanitized.lower()
         extra_blocked = (
             "official approval",
             "government approval",

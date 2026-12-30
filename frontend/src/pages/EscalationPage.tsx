@@ -367,8 +367,9 @@ export function EscalationPage() {
                 </div>
               )}
 
-              {/* Reviewer Clarification Questions */}
-              {activeEscalation.requested_questions &&
+              {/* Reviewer Clarification Questions (active only when returned_to_user) */}
+              {activeEscalation.status === "returned_to_user" &&
+                activeEscalation.requested_questions &&
                 activeEscalation.requested_questions.length > 0 && (
                   <Alert variant="warning">
                     <p className="font-semibold">{copy.respondTitle}</p>
