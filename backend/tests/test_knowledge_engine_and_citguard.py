@@ -492,3 +492,117 @@ def test_cross_environment_synthetic_isolation_enforced_in_official_mode() -> No
         )
         # Official doc cannot be labeled permitted_use=synthetic_dev (raises 403)
         assert res.status_code == 403
+
+
+def test_canonical_draft_registration_is_provider_free_and_governed() -> None:
+    from app.modules.knowledge_engine.manifest_citations import MANIFEST_SOURCE_CODE
+    from app.modules.synthetic_journey import SYNTHETIC_SOURCE_CLAUSES
+
+    tc, app_tok, rev_tok = _stage_c_client()
+    endpoint = "/api/v1/sources/canonical-manifest/draft"
+    headers = {"Authorization": f"Bearer {rev_tok}"}
+    with tc:
+        legacy = tc.get("/api/v1/sources", headers=headers).json()
+        assert len(legacy) == 1
+        assert tc.post(endpoint, headers={"Authorization": f"Bearer {app_tok}"}).status_code == 403
+        result = tc.post(endpoint, headers=headers)
+        assert result.status_code == 200, result.text
+        data = result.json()
+        source = data["source"]
+        assert source["source_code"] == MANIFEST_SOURCE_CODE
+        assert source["review_status"] == "draft"
+        assert data["embedded_chunk_count"] == 0
+        assert {c["clause_ref"] for c in data["clauses"]} == set(SYNTHETIC_SOURCE_CLAUSES)
+
+        sid = source["source_id"]
+        repeat = tc.post(endpoint, headers=headers)
+        assert repeat.status_code == 200
+        assert repeat.json()["source"]["source_id"] == sid
+        assert tc.post(f"/api/v1/sources/{sid}/activate", headers=headers).status_code == 422
+
+        approved = tc.post(
+            f"/api/v1/sources/{sid}/review", headers=headers, json={"approve": True}
+        )
+        assert approved.status_code == 200
+        activated = tc.post(f"/api/v1/sources/{sid}/activate", headers=headers)
+        assert activated.status_code == 200
+        assert activated.json()["review_status"] == "active"
+        repeat = tc.post(endpoint, headers=headers)
+        assert repeat.json()["source"]["source_id"] == sid
+        assert repeat.json()["source"]["review_status"] == "active"
+        sources = tc.get("/api/v1/sources", headers=headers).json()
+        assert {s["source_id"] for s in sources} == {legacy[0]["source_id"], sid}
+        assert next(s for s in sources if s["source_id"] == legacy[0]["source_id"]) == legacy[0]
+
+
+@pytest.mark.parametrize("bad_field", ["raw_text", "version_label"])
+def test_generic_ingestion_cannot_spoof_canonical_source(bad_field: str) -> None:
+    from app.modules.knowledge_engine.manifest_citations import (
+        MANIFEST_SOURCE_CODE,
+        MANIFEST_SOURCE_VERSION,
+        manifest_source_text,
+    )
+
+    tc, _, rev_tok = _stage_c_client()
+    headers = {"Authorization": f"Bearer {rev_tok}"}
+    data = {
+        "source_code": MANIFEST_SOURCE_CODE,
+        "title": "Synthetic fixture",
+        "issuing_authority": "Synthetic board",
+        "version_label": MANIFEST_SOURCE_VERSION,
+        "raw_text": manifest_source_text(),
+    }
+    data[bad_field] = "incorrect"
+    with tc:
+        result = tc.post("/api/v1/sources/ingest", headers=headers, data=data)
+        assert result.status_code == 422
+        assert not any(
+            s["source_code"] == MANIFEST_SOURCE_CODE
+            for s in tc.get("/api/v1/sources", headers=headers).json()
+        )
+
+
+def test_canonical_registration_forbidden_in_official_mode() -> None:
+    tc, _, rev_tok = _stage_c_client(organizer_confirmed=True)
+    with tc:
+        response = tc.post(
+            "/api/v1/sources/canonical-manifest/draft",
+            headers={"Authorization": f"Bearer {rev_tok}"},
+        )
+        assert response.status_code == 403
+
+
+def test_canonical_review_and_activation_reject_corrupted_existing_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.repositories.knowledge_repo import get_knowledge_repository
+
+    tc, _, rev_tok = _stage_c_client()
+    headers = {"Authorization": f"Bearer {rev_tok}"}
+    endpoint = "/api/v1/sources/canonical-manifest/draft"
+    with tc:
+        created = tc.post(endpoint, headers=headers)
+        assert created.status_code == 200
+        sid = created.json()["source"]["source_id"]
+        repo = get_knowledge_repository(tc.app.dependency_overrides[get_settings]())
+        original = repo.list_clauses
+
+        def incomplete(*args, **kwargs):
+            chunks = original(*args, **kwargs)
+            return [c for c in chunks if not (c.source_id == sid and c.clause_ref == "SYN-CL-03")]
+
+        with monkeypatch.context() as ctx:
+            ctx.setattr(repo, "list_clauses", incomplete)
+            assert tc.post(endpoint, headers=headers).status_code == 422
+            denied = tc.post(
+                f"/api/v1/sources/{sid}/review", headers=headers, json={"approve": True}
+            )
+            assert denied.status_code == 422
+
+        assert tc.post(
+            f"/api/v1/sources/{sid}/review", headers=headers, json={"approve": True}
+        ).status_code == 200
+        monkeypatch.setattr(repo, "list_clauses", incomplete)
+        assert tc.post(f"/api/v1/sources/{sid}/activate", headers=headers).status_code == 422
+        sources = tc.get("/api/v1/sources", headers=headers).json()
+        assert next(s for s in sources if s["source_id"] == sid)["review_status"] == "reviewed"

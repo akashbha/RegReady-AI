@@ -39,11 +39,19 @@ from app.modules.knowledge_engine import (
     SourceEnvironmentClass,
     StatementClassification,
 )
+from app.modules.knowledge_engine.manifest_citations import (
+    MANIFEST_SOURCE_CODE,
+    MANIFEST_SOURCE_VERSION,
+    source_matches_manifest,
+    supports_manifest,
+    verified_manifest_clauses,
+)
 from app.modules.readiness_pack import (
     PackType,
     ReadinessOutcome,
     StructuredSourceCitation,
 )
+from app.modules.synthetic_journey import SYNTHETIC_SOURCE_REF
 from app.modules.vaani_engine import SpeechEvidenceRecord
 from app.modules.vaani_engine.audio import ephemeral_audio_file, validate_audio_upload
 from app.modules.vaani_engine.confirmation import (
@@ -812,7 +820,7 @@ class RegReadyWorkflowGraph:
         env = (
             SourceEnvironmentClass.SYNTHETIC_DEV
             if aggregate.is_synthetic
-            else SourceEnvironmentClass.OFFICIAL
+            else SourceEnvironmentClass.OFFICIAL_PROD
         )
         flt = RetrievalQueryFilter(
             journey_code=aggregate.journey_id,
@@ -820,6 +828,52 @@ class RegReadyWorkflowGraph:
             reference_date=date.today(),
             top_k=15,
         )
+
+        if supports_manifest(manifest) and aggregate.is_synthetic:
+            # Rule provenance is an exact lookup, not a semantic search. The legacy
+            # RAG fixture has a different identity and cannot prove these clauses.
+            try:
+                sources = [
+                    source for source in self._knowledge_repo.list_sources(
+                        environment=env, principal=principal
+                    )
+                    if source_matches_manifest(source, flt)
+                ]
+                items = (
+                    verified_manifest_clauses(
+                        source=sources[0],
+                        chunks=self._knowledge_repo.list_clauses(
+                            source_id=sources[0].source_id, principal=principal
+                        ),
+                        flt=flt,
+                    )
+                    if len(sources) == 1
+                    else []
+                )
+            except Exception:
+                logger.warning("Exact synthetic manifest source lookup failed safely")
+                items = []
+            rows = [
+                {
+                    "source_id": item.source.source_id,
+                    "clause_id": item.chunk.clause_id,
+                    "source_code": item.source.source_code,
+                    "source_version": item.source.version_label,
+                    "clause_ref": item.chunk.clause_ref,
+                    "page_number": item.chunk.page_number,
+                }
+                for item in items
+            ]
+            return {
+                "retrieved_citation_count": len(rows),
+                "retrieved_citations": rows,
+                "retrieval_abstained": not rows,
+                "retrieval_abstention_reason": (
+                    None if rows else "No verified active canonical manifest source passages."
+                ),
+                "citation_suppressed": False,
+                "source_conflict_warnings": [],
+            }
 
         # Build query cleanly from active clause references, pathway, and transcript
         clause_tokens = sorted(
@@ -999,19 +1053,29 @@ class RegReadyWorkflowGraph:
         if self._knowledge_repo is not None and aggregate.packs:
             latest_pack = aggregate.packs[-1]
             needed_refs = {
-                item.clause_reference
+                (item.source_reference, item.clause_reference)
                 for item in latest_pack.requirement_ledger
                 if item.applicability.value != "inapplicable" and item.clause_reference
             }
-            matched_refs: set[str] = set()
+            matched_refs: set[tuple[str, str]] = set()
+            manifest = self._case_service._active_manifest()
             seen_cite_keys: set[tuple[str, str, str]] = {
                 (c.source_id, c.source_version, c.clause_ref)
                 for c in latest_pack.cited_sources
             }
             for row in verified_rows:
                 cref = str(row["clause_ref"])
-                if not needed_refs or cref in needed_refs:
-                    matched_refs.add(cref)
+                qualified_ref = (SYNTHETIC_SOURCE_REF, cref)
+                if (
+                    supports_manifest(manifest)
+                    and aggregate.is_synthetic
+                    and row.get("source_code") == MANIFEST_SOURCE_CODE
+                    and row.get("source_version") == MANIFEST_SOURCE_VERSION
+                    and row.get("source_id")
+                    and row.get("clause_id")
+                    and qualified_ref in needed_refs
+                ):
+                    matched_refs.add(qualified_ref)
                     ckey = (
                         str(row["source_id"]),
                         str(row["source_version"]),
@@ -1029,7 +1093,10 @@ class RegReadyWorkflowGraph:
                             )
                         )
 
-            missing_clause_refs = sorted(needed_refs - matched_refs)
+            missing_clause_refs = sorted(
+                f"{source_ref} / {clause_ref}"
+                for source_ref, clause_ref in needed_refs - matched_refs
+            )
             if conflict_warnings:
                 for w in conflict_warnings:
                     msg = f"Source conflict warning: {w}"
@@ -1544,6 +1611,13 @@ class RegReadyWorkflowGraph:
             llm_model=raw_out.get("llm_model"),
             tts_model=self._settings.sarvam_tts_model if tts_status == "succeeded" else None,
         )
+        if not any(m.turn_id == metric.turn_id for m in saved_case.processing_metrics):
+            saved_case.processing_metrics.append(metric)
+            saved_case = self._repo.save_case_with_revision_check(
+                saved_case,
+                expected_revision=saved_case.case_revision,
+                principal=principal,
+            )
 
         active_cands = [
             c for c in saved_case.pending_candidates if c.confirmation_state == "unconfirmed"

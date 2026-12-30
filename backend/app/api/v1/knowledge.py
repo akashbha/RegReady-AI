@@ -134,6 +134,15 @@ async def ingest_regulatory_source(
     )
 
 
+@router.post("/sources/canonical-manifest/draft", response_model=SourceWithClausesResponse)
+async def register_canonical_manifest_draft(
+    principal: ReviewerOrAdminDep,
+    service: KnowledgeServiceDep,
+) -> SourceWithClausesResponse:
+    """Create or inspect the exact synthetic manifest without provider calls or activation."""
+    return await service.register_canonical_manifest_draft(principal=principal)
+
+
 @router.post("/sources/{source_id}/review", response_model=RegulatorySourceRecord)
 async def review_regulatory_source(
     source_id: str,
@@ -185,7 +194,7 @@ async def supersede_regulatory_source(
 
 
 @router.get("/ocr/capabilities", response_model=OCRCapabilityReport)
-async def get_ocr_capabilities(
+def get_ocr_capabilities(
     principal: PrincipalDep,
     service: KnowledgeServiceDep,
 ) -> OCRCapabilityReport:

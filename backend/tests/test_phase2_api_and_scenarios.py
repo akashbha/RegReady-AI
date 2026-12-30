@@ -195,7 +195,7 @@ def test_pre_voice_invariants_same_pathway_invalidation_evidence_resolution_and_
     assert packs_map[pack_v_before]["status"] == "invalidated"
     assert pack_v_before in after["delta_history"][-1]["invalidated_pack_ids"]
 
-    # 4. Dangling documentary evidence reference must be rejected
+    # 4. Deny manual documentary claims before looking up any supplied reference.
     bad_ev = tc.post(
         f"/api/v1/cases/{case['case_id']}/facts",
         headers=headers,
@@ -208,8 +208,8 @@ def test_pre_voice_invariants_same_pathway_invalidation_evidence_resolution_and_
             "verification_status": "evidence_supported",
         },
     )
-    assert bad_ev.status_code == 422
-    assert bad_ev.json()["error"]["code"] == "missing_evidence_reference"
+    assert bad_ev.status_code == 403
+    assert bad_ev.json()["error"]["code"] == "unauthorized_action"
 
 
 def test_optimistic_concurrency_409_and_cross_user_403_isolation(

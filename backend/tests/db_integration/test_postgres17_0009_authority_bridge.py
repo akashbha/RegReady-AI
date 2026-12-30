@@ -435,3 +435,35 @@ async def test_migration_0009_authority_bridge_lifecycle_and_rls_pg17() -> None:
     finally:
         rt.close()
         close_connection_pools()
+
+
+@pytest.mark.parametrize(
+    ("statement", "lock", "bounded_statement", "bounded_lock"),
+    [(0, 0, 15000, 5000), (3000, 1000, 3000, 1000)],
+)
+def test_runtime_timeout_limits_are_local_and_preserve_stricter_settings(
+    statement, lock, bounded_statement, bounded_lock
+) -> None:
+    with open_tls_connection(_pg_settings(), use_app_runtime=True) as conn:
+        conn.autocommit = True
+        conn.execute(
+            "SELECT set_config('statement_timeout', %s, false), "
+            "set_config('lock_timeout', %s, false)",
+            (str(statement), str(lock)),
+        )
+        query = (
+            "SELECT name, setting::int AS ms FROM pg_settings "
+            "WHERE name IN ('statement_timeout', 'lock_timeout')"
+        )
+        with least_privilege_rls_transaction(
+            conn, user_id="00000000-0000-4000-8000-000000000605", app_role="admin"
+        ) as cur:
+            cur.execute(query)
+            assert {r["name"]: r["ms"] for r in cur.fetchall()} == {
+                "statement_timeout": bounded_statement,
+                "lock_timeout": bounded_lock,
+            }
+        assert {r["name"]: r["ms"] for r in conn.execute(query).fetchall()} == {
+            "statement_timeout": statement,
+            "lock_timeout": lock,
+        }

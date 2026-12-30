@@ -253,7 +253,7 @@ def decode_supabase_jwt(token: str, settings: Settings) -> AuthPrincipal:
     return AuthPrincipal(user_id=subject, role=role, email=payload.get("email"))
 
 
-async def get_current_principal(
+def get_current_principal(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthPrincipal:
@@ -266,7 +266,7 @@ async def get_current_principal(
     return decode_supabase_jwt(credentials.credentials, settings)
 
 
-async def get_optional_principal(
+def get_optional_principal(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthPrincipal | None:

@@ -37,6 +37,7 @@ from app.modules.authority_bridge import (
     EscalationSummary,
     EscalationTriggerReason,
 )
+from app.modules.authority_bridge.pdf import render_escalation_pdf
 from app.modules.business_context import (
     BusinessContextManager,
     FactUpdateInput,
@@ -362,6 +363,9 @@ class DeterministicCaseService:
             document_contradiction_summary=doc_contradiction_summary,
             delta_summary=delta_text,
             escalation_reasons=esc_reasons,
+            active_escalation_statuses=[
+                esc.status for esc in aggregate.escalations if esc.status != "resolved"
+            ],
         )
 
         if pack.readiness_outcome == ReadinessOutcome.HUMAN_CLARIFICATION_REQUIRED:
@@ -849,6 +853,24 @@ class DeterministicCaseService:
         raise UnauthorizedActionError(
             "Only an assigned reviewer or administrator may perform this escalation action."
         )
+
+    def escalation_pdf(
+        self, case_id: str, escalation_id: str, expected_revision: int, principal: AuthPrincipal
+    ) -> bytes:
+        aggregate = self.get_case(case_id=case_id, principal=principal)
+        esc = self._select_escalation(aggregate, escalation_id)
+        if not aggregate.is_synthetic or esc.case_id != aggregate.case_id:
+            raise NotFoundDomainError("Synthetic review request unavailable.")
+        if principal.user_id != aggregate.owner_user_id or principal.role == UserRole.REVIEWER:
+            self._require_escalation_reviewer_or_admin(aggregate, esc, principal)
+        if aggregate.case_revision != expected_revision:
+            raise RevisionConflictError(expected_revision, aggregate.case_revision)
+        dossier = self._build_case_dossier(aggregate, esc)
+        accepted = sorted({
+            doc.document_type for doc in aggregate.documents
+            if doc.case_id == aggregate.case_id and doc.intake_status == "accepted"
+        })
+        return render_escalation_pdf(dossier, esc, accepted)
 
     def request_escalation(
         self,

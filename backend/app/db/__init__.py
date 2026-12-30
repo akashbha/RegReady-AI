@@ -322,7 +322,17 @@ def least_privilege_rls_transaction(
     )
     with conn.transaction():
         with conn.cursor() as cur:
-            cur.execute("SELECT current_user AS curr")
+            # Bound individual statements and lock waits without an extra round trip.
+            # pg_settings reports both in milliseconds. Zero means no existing limit.
+            cur.execute(
+                """
+                SELECT current_user AS curr, ARRAY(
+                    SELECT set_config(name, LEAST(NULLIF(setting::int, 0),
+                        CASE name WHEN 'lock_timeout' THEN 5000 ELSE 15000 END)::text, true)
+                    FROM pg_settings WHERE name IN ('statement_timeout', 'lock_timeout')
+                ) AS local_limits
+                """
+            )
             curr_role = str((cur.fetchone() or {}).get("curr") or "")
             if curr_role != runtime_pg_role:
                 cur.execute(f"SET LOCAL ROLE {runtime_pg_role}")

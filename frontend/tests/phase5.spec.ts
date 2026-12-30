@@ -28,6 +28,7 @@ test.describe("Phase 5 LangGraph Orchestration, Downloadable PDF & EvidenceGraph
     const token = signHs256Jwt(`p5-e2e-${testInfo.project.name}`);
 
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByLabel("Synthetic scenario fixture")).toBeVisible();
@@ -88,7 +89,11 @@ test.describe("Phase 5 LangGraph Orchestration, Downloadable PDF & EvidenceGraph
     await expect(page.getByText("Synthetic Vindhya Artisanal Digital Fixture").first()).toBeVisible();
     await page.goto("/escalation");
     await page.getByRole("button", { name: /Generate Escalation Summary PDF/i }).click();
-    await expect(page.getByRole("button", { name: /Download Escalation PDF/i })).toBeVisible();
+    const reviewDownload = page.waitForEvent("download");
+    await page.getByRole("link", { name: /Download Escalation PDF/i }).click();
+    const review = await reviewDownload;
+    expect(review.suggestedFilename()).toMatch(/^RegReady-Review-.*-r[0-9]+[.]pdf$/);
+    expect(fs.readFileSync(await review.path()).subarray(0, 5).toString("ascii")).toBe("%PDF-");
   });
 
   test("handles unconfigured LLM recoverable state in LangGraph turn cleanly without data loss", async ({
@@ -97,6 +102,7 @@ test.describe("Phase 5 LangGraph Orchestration, Downloadable PDF & EvidenceGraph
     const token = signHs256Jwt(`p5-rec-${testInfo.project.name}`);
 
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 
@@ -109,4 +115,53 @@ test.describe("Phase 5 LangGraph Orchestration, Downloadable PDF & EvidenceGraph
     await expect(page.getByTestId("workflow-recoverable-alert")).toBeVisible();
     await expect(page.getByTestId("lg-checkpoint-badge")).toContainText("failed_recoverable");
   });
+});
+
+test("reopening revision 10 keeps the transcript without replaying revision 2", async ({ page }) => {
+  const token = signHs256Jwt("checkpoint-history-owner");
+  const created = await page.request.post("http://127.0.0.1:8000/api/v1/cases", {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { business_name: "Sahyadri Foods", preferred_language: "en-IN" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const assessment = await created.json();
+  const id = assessment.case_id;
+  await page.addInitScript(({ id, token }) => {
+    sessionStorage.setItem("regready.bearer_token", token);
+    sessionStorage.setItem("regready.active_case_id", id);
+  }, { id, token });
+  let withPending = false;
+  let rulesChanged = false;
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/cases/") && request.method() === "POST") writes.push(request.url());
+  });
+  await page.route(`**/api/v1/cases/${id}`, route => route.fulfill({ json: {
+    ...assessment, case_revision: 10,
+    conversation_turns: [{ channel: "text", raw_transcription: "We make packaged snacks." }],
+    pending_candidates: withPending ? ["first", "second"].map(candidate_id => ({
+      candidate_id, source_case_revision: 2, confirmation_state: "unconfirmed", normalized_value: 18,
+    })) : [],
+  }}));
+  await page.route(`**/api/v1/cases/${id}/workflow/state`, route => route.fulfill({ json: {
+    case_id: id, case_revision: 10, has_checkpoint: true, ruleset_version: rulesChanged ? "v2" : "v1",
+    checkpoint: { case_id: id, case_revision: rulesChanged ? 10 : 2, ruleset_version: "v1", stale: !withPending,
+      workflow_status: withPending ? "awaiting_confirmation" : "stale_checkpoint" },
+  }}));
+  await page.goto("/workspace");
+  await expect(page.getByTestId("lg-checkpoint-badge")).toHaveText("Assessment updated");
+  await expect(page.getByText("We make packaged snacks.")).toBeVisible();
+  await expect(page.getByTestId("assessment-update")).toContainText("only what changed");
+  await expect(page.getByText("Repeat response")).toHaveCount(0);
+  withPending = true;
+  await page.reload();
+  await expect(page.getByTestId("assessment-update")).toContainText("can no longer be confirmed");
+  await expect(page.getByRole("button", { name: /^Confirm/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Type an update" }).click();
+  await expect(page.locator("#transcript-draft")).toBeFocused();
+  withPending = false;
+  rulesChanged = true;
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Review requirements" })).toHaveAttribute("href", "/pathway");
+  expect(writes).toEqual([]);
 });

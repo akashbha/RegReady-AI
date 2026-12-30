@@ -60,9 +60,9 @@ export function EvaluationDashboardPage() {
   const {
     evaluationDashboard,
     evaluationForbidden,
+    canExecuteEvaluation,
     knowledgeBenchmarks,
     backendReachable,
-    authToken,
     caseLoading,
     caseError,
     executeEvaluationRun,
@@ -133,7 +133,7 @@ export function EvaluationDashboardPage() {
           <p className="font-semibold text-ink">Reviewer or Administrator authorization required</p>
           <p className="mt-1 text-xs text-ink-muted">
             Detailed evaluation runs, adversarial security suites, and downloadable reports are
-            restricted to Reviewer and Administrator roles (HTTP 403 for MSME Applicant accounts).
+            restricted to Reviewer and Administrator roles.
           </p>
         </Alert>
       )}
@@ -162,7 +162,7 @@ export function EvaluationDashboardPage() {
                   ? `${runs.length} run(s) recorded`
                   : "0 runs recorded"}
               </Badge>
-              {authToken && !evaluationForbidden && (
+              {canExecuteEvaluation && (
                 <Button
                   size="sm"
                   disabled={caseLoading}

@@ -75,7 +75,7 @@ class WorkflowResumeRequest(BaseModel):
 
 
 @router.get("/cases/{case_id}/workflow/state", response_model=WorkflowStateResponse)
-async def get_case_workflow_state(
+def get_case_workflow_state(
     case_id: str,
     principal: PrincipalDep,
     workflow: WorkflowDep,

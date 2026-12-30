@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import threading
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 
 import jwt
 import pytest
@@ -670,3 +672,78 @@ def test_dossier_handles_structured_source_citations_without_page_number(client)
     assert len(dossier.supporting_citations) == 1
     assert dossier.supporting_citations[0].source_code == "SYN-01"
     assert dossier.supporting_citations[0].page_number is None
+
+
+def test_selected_escalation_pdf_is_private_current_and_read_only(client) -> None:
+    import pymupdf
+
+    tc, h, _, _ = client
+    case = _create_case_with_ambiguous_escalation(tc, h)
+    base = f"/api/v1/cases/{case['case_id']}"
+    owner = h["applicant_a"]
+    first = case["escalations"][0]["escalation_id"]
+    question = "Please clarify the machinery requirement for this assessment."
+    opened = tc.post(
+        f"{base}/escalations/request",
+        headers=owner,
+        json={
+            "expected_revision": case["case_revision"],
+            "trigger_reason": "user_requested",
+            "summary": question,
+        },
+    )
+    assert opened.status_code in (200, 201), opened.text
+    current = tc.get(base, headers=owner).json()
+    rev = current["case_revision"]
+    second = next(e["escalation_id"] for e in current["escalations"] if e["summary"] == question)
+
+    def download(eid, headers, version=rev):
+        return tc.get(
+            f"{base}/escalations/{eid}/pdf?expected_revision={version}", headers=headers
+        )
+
+    assert download(second, h["applicant_b"]).status_code in (403, 404)
+    assert download(second, h["reviewer_b"]).status_code in (403, 404)
+    assert download(second, owner, rev - 1).status_code == 409
+    assert download("unknown", owner).status_code == 404
+    for eid in (first, second):
+        response = download(eid, owner)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert "no-store" in response.headers["cache-control"]
+        with pymupdf.open(stream=response.content, filetype="pdf") as pdf:
+            pages = [page.get_text() for page in pdf]
+            assert all("NOT FOR OFFICIAL SUBMISSION" in p for p in pages)
+            text = " ".join(" ".join(pages).split())
+            assert "Human review request" in text
+            assert f"Case revision {rev}" in text
+            assert (question in text) == (eid == second)
+            assert "Mock Application Draft" not in text
+    after = tc.get(base, headers=owner).json()
+    assert after["case_revision"] == rev
+    assert after["packs"] == current["packs"]
+
+
+def test_health_responds_while_reviewer_queue_is_blocked(client, monkeypatch) -> None:
+    from app.services import DeterministicCaseService
+
+    tc, headers, _, _ = client
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_queue(*args, **kwargs):
+        entered.set()
+        release.wait(timeout=6)
+        return []
+
+    monkeypatch.setattr(DeterministicCaseService, "list_reviewer_queue", slow_queue)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        queue = executor.submit(tc.get, "/api/v1/reviewer/queue", headers=headers["admin"])
+        try:
+            assert entered.wait(timeout=3)
+            health = executor.submit(tc.get, "/api/v1/health")
+            assert health.result(timeout=2).status_code == 200
+            assert not queue.done()
+        finally:
+            release.set()
+        assert queue.result(timeout=3).status_code == 200

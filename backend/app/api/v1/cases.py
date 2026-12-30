@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.adapters.providers import get_storage_adapter
 from app.adapters.storage import PrivateDocumentStorage, SignedDownloadUrl
 from app.core.config import Settings, get_settings
-from app.core.exceptions import EnvironmentIsolationError
+from app.core.exceptions import EnvironmentIsolationError, UnauthorizedActionError
 from app.core.security import AuthPrincipal, UserRole, get_current_principal, require_roles
 from app.modules.business_context import (
     BusinessFactRecord,
@@ -88,14 +88,6 @@ class UpdateFactRequest(BaseModel):
     record_as_conflict_if_different: bool = False
 
 
-class RegisterEvidenceRequest(BaseModel):
-    expected_revision: int = Field(ge=0)
-    evidence_type: str = Field(min_length=2, max_length=100)
-    title: str = Field(min_length=2, max_length=200)
-    status: str = Field(default="verified", pattern="^(verified|conflicting|rejected)$")
-    idempotency_key: str | None = None
-
-
 class EvaluateCaseRequest(BaseModel):
     expected_revision: int = Field(ge=0)
     idempotency_key: str | None = None
@@ -159,7 +151,7 @@ async def create_case(
 
 
 @router.get("/cases", response_model=list[CaseSummaryResponse])
-async def list_cases(
+def list_cases(
     principal: PrincipalDep,
     service: CaseServiceDep,
 ) -> list[CaseSummaryResponse]:
@@ -168,7 +160,7 @@ async def list_cases(
 
 
 @router.get("/cases/{case_id}", response_model=BusinessCaseAggregate)
-async def get_case(
+def get_case(
     case_id: str,
     principal: PrincipalDep,
     service: CaseServiceDep,
@@ -195,6 +187,17 @@ async def upsert_case_fact(
     service: CaseServiceDep,
 ) -> BusinessCaseAggregate:
     """Confirm, correct, or record a conflicting business fact with optimistic concurrency."""
+    if (
+        payload.source_type in {"document", "system", "synthetic_fixture"}
+        or payload.source_evidence_ref.strip().startswith("doc:")
+        or payload.verification_status in {
+            FactVerificationStatus.EVIDENCE_SUPPORTED,
+            FactVerificationStatus.DOCUMENT_SUPPORTED,
+        }
+    ):
+        raise UnauthorizedActionError(
+            "Manual edits cannot verify documents. Review the uploaded document instead."
+        )
     update = FactUpdateInput(
         fact_key=payload.fact_key,
         value=payload.value,
@@ -215,22 +218,11 @@ async def upsert_case_fact(
     )
 
 
-@router.post("/cases/{case_id}/documents", response_model=BusinessCaseAggregate)
-async def register_case_document_evidence(
-    case_id: str,
-    payload: RegisterEvidenceRequest,
-    principal: PrincipalDep,
-    service: CaseServiceDep,
-) -> BusinessCaseAggregate:
-    """Register synthetic/test supporting evidence metadata and recompute affected ledger items."""
-    return service.register_evidence(
-        case_id=case_id,
-        principal=principal,
-        expected_revision=payload.expected_revision,
-        evidence_type=payload.evidence_type,
-        title=payload.title,
-        status=payload.status,
-        idempotency_key=payload.idempotency_key,
+@router.post("/cases/{case_id}/documents", include_in_schema=False)
+async def reject_manual_evidence(case_id: str, principal: PrincipalDep) -> None:
+    """Reject old clients explicitly. Only internal synthetic fixtures may seed metadata."""
+    raise UnauthorizedActionError(
+        "Upload a supporting document and review its extracted fields to add evidence."
     )
 
 
@@ -560,7 +552,7 @@ async def issue_case_readiness_pdf_download_url(
 
 
 @router.post("/cases/{case_id}/escalations/assign", response_model=BusinessCaseAggregate)
-async def assign_case_escalation_reviewer(
+def assign_case_escalation_reviewer(
     case_id: str,
     payload: AssignReviewerRequest,
     principal: Annotated[AuthPrincipal, Depends(require_roles(UserRole.ADMIN))],
@@ -662,4 +654,24 @@ async def instantiate_synthetic_scenario(
         scenario_id=scenario_id,
         principal=principal,
         apply_follow_up=payload.apply_follow_up,
+    )
+
+
+@router.get("/cases/{case_id}/escalations/{escalation_id}/pdf", response_class=Response)
+async def download_escalation_pdf(
+    case_id: str,
+    escalation_id: str,
+    expected_revision: int,
+    principal: PrincipalDep,
+    service: CaseServiceDep,
+) -> Response:
+    """Return a fresh, case-scoped review PDF without changing the case or its packs."""
+    data = service.escalation_pdf(case_id, escalation_id, expected_revision, principal)
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": 'attachment; filename="RegReady-Review.pdf"',
+        },
     )

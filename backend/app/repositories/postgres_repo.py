@@ -1050,47 +1050,10 @@ class PostgresCaseRepository:
                             cite.clause_ref,
                         ),
                     )
-                clause_refs = sorted(
-                    {
-                        item.clause_reference
-                        for item in pack.requirement_ledger
-                        if item.clause_reference
-                    }
-                )
-                if clause_refs and not pack.cited_sources:
-                    cur.execute(
-                        """
-                        SELECT rs.id AS source_id, sc.id AS clause_id,
-                               rs.source_code, rs.version_label, sc.clause_ref
-                        FROM public.regulatory_sources rs
-                        JOIN public.source_clauses sc ON sc.source_id = rs.id
-                        WHERE rs.review_status = 'active'
-                          AND rs.journey_code = %s
-                          AND rs.is_synthetic = %s
-                          AND sc.clause_ref = ANY(%s)
-                        """,
-                        (aggregate.journey_id, aggregate.is_synthetic, clause_refs),
-                    )
-                    for ref_row in cur.fetchall():
-                        cur.execute(
-                            """
-                            INSERT INTO public.readiness_pack_source_citations (
-                                case_id, pack_id, source_id, clause_id,
-                                source_code, source_version, clause_ref
-                            )
-                            VALUES (%s, %s, %s, %s, %s, %s, %s)
-                            ON CONFLICT (pack_id, source_id, clause_ref) DO NOTHING
-                            """,
-                            (
-                                case_uuid,
-                                pack_uuid,
-                                str(ref_row["source_id"]),
-                                str(ref_row["clause_id"]),
-                                str(ref_row["source_code"]),
-                                str(ref_row["version_label"]),
-                                str(ref_row["clause_ref"]),
-                            ),
-                        )
+                # Phase 7.3C.1 Step 3A: Clause identifiers are source-local (e.g. SYN-CL-01).
+                # Never auto-link unrelated active SourceVault clauses to a readiness pack
+                # solely by bare clause_ref when pack.cited_sources is empty. Only explicitly
+                # verified citations with source_id + source_version are persisted above.
 
         # 7. PathDelta history (append-only)
         cur.execute("SELECT id FROM public.path_deltas WHERE case_id = %s", (case_uuid,))

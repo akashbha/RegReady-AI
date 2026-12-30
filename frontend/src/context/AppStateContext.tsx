@@ -1,3 +1,5 @@
+import { accounts, testerMode } from "@/lib/accounts";
+import { useLocation } from "react-router-dom";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   ApiRequestError,
@@ -44,6 +46,7 @@ interface AppStateContextValue {
   manifest: SystemManifestResponse | null;
   evaluationDashboard: EvaluationDashboardResponse | null;
   evaluationForbidden: boolean;
+  canExecuteEvaluation: boolean;
   executeEvaluationRun: (payload?: { run_label?: string; suites?: string[] }) => Promise<EvaluationRunRecord | null>;
   downloadEvaluationReport: (runId: string, format: "json" | "csv") => Promise<void>;
   backendReachable: boolean;
@@ -53,6 +56,7 @@ interface AppStateContextValue {
 
   // Auth & Phase 2 Case State
   authToken: string;
+  staffRole: "admin" | "reviewer" | null;
   setAuthToken: (token: string) => void;
   activeCase: BusinessCaseAggregate | null;
   cases: CaseSummaryResponse[];
@@ -62,9 +66,9 @@ interface AppStateContextValue {
   caseError: { status: number; code: string; message: string } | null;
   clearCaseError: () => void;
   refreshCaseWorkspace: () => Promise<void>;
-  createCase: (businessName: string) => Promise<void>;
-  instantiateScenario: (scenarioId: string, applyFollowUp?: boolean) => Promise<void>;
-  selectCase: (caseId: string) => Promise<void>;
+  createCase: (businessName: string) => Promise<boolean>;
+  instantiateScenario: (scenarioId: string, applyFollowUp?: boolean) => Promise<boolean>;
+  selectCase: (caseId: string) => Promise<boolean>;
   submitFactUpdate: (payload: {
     fact_key: string;
     value: unknown;
@@ -75,11 +79,6 @@ interface AppStateContextValue {
     verification_status?: string;
     correction_reason?: string | null;
     record_as_conflict_if_different?: boolean;
-  }) => Promise<boolean>;
-  registerEvidence: (payload: {
-    evidence_type: string;
-    title: string;
-    status: "verified" | "conflicting" | "rejected";
   }) => Promise<boolean>;
   evaluateActiveCase: () => Promise<void>;
   switchLanguage: (code: string) => Promise<void>;
@@ -181,7 +180,20 @@ interface AppStateContextValue {
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
 
-export function AppStateProvider({ children }: { children: React.ReactNode }) {
+// Display and request hint only. FastAPI verifies every privileged request.
+function getStaffRole(token: string): "admin" | "reviewer" | null {
+  if (!token) return null;
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(payload));
+    const role = claims.app_metadata?.role || claims.role;
+    return role === "admin" || role === "reviewer" ? role : null;
+  } catch {
+    return null;
+  }
+}
+
+export function AppStateProvider({ children, accountToken, caseKey }: { children: React.ReactNode; accountToken?: string; caseKey: string }) {
   const [selectedLanguage, setSelectedLanguageState] = useState<string>(() => {
     try {
       return window.localStorage.getItem("regready.language") || "en-IN";
@@ -189,7 +201,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       return "en-IN";
     }
   });
-  const [authToken, setAuthTokenState] = useState<string>(() => {
+  const [testToken, setAuthTokenState] = useState<string>(() => {
+    if (!testerMode) return "";
     try {
       return window.sessionStorage.getItem("regready.bearer_token") || "";
     } catch {
@@ -197,6 +210,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const authToken = accountToken || testToken;
   const [languages, setLanguages] = useState<LanguageOption[]>(FALLBACK_LANGUAGES);
   const [servicesHealth, setServicesHealth] = useState<ServicesHealthSummary | null>(null);
   const [providerStatus, setProviderStatus] = useState<ProviderStatusReport | null>(null);
@@ -210,7 +224,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [lastWorkflowStep, setLastWorkflowStep] = useState<WorkflowStepResult | null>(null);
   const [evaluationDashboard, setEvaluationDashboard] =
     useState<EvaluationDashboardResponse | null>(null);
-  const [evaluationForbidden, setEvaluationForbidden] = useState(false);
+  const staffRole = getStaffRole(authToken);
+  const { pathname } = useLocation();
+  const evaluating = pathname === "/evaluation";
+  const needsStaffSources = !!staffRole && (pathname === "/reviewer" || pathname === "/sources");
+  const [evaluationDenied, setEvaluationDenied] = useState(false);
+  const evaluationForbidden = !!authToken && (!staffRole || evaluationDenied);
+  const canExecuteEvaluation = staffRole === "admin" && !evaluationForbidden;
   const [backendReachable, setBackendReachable] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
 
@@ -221,17 +241,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     activeCaseIdRef.current = nextCase?.case_id || null;
     try {
       if (nextCase) {
-        window.sessionStorage.setItem("regready.active_case_id", nextCase.case_id);
+        window.sessionStorage.setItem(caseKey, nextCase.case_id);
       } else {
-        window.sessionStorage.removeItem("regready.active_case_id");
+        window.sessionStorage.removeItem(caseKey);
       }
     } catch {
       // Ignore storage restriction
     }
-  }, []);
+  }, [caseKey]);
   if (!activeCaseIdRef.current) {
     try {
-      activeCaseIdRef.current = window.sessionStorage.getItem("regready.active_case_id");
+      activeCaseIdRef.current = window.sessionStorage.getItem(caseKey);
     } catch {
       activeCaseIdRef.current = null;
     }
@@ -260,6 +280,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setAuthToken = (token: string) => {
+    if (accounts && !token) {
+      void accounts.signOut({ scope: "local" }).then(({error}) => {
+        if (error) setCaseError({status: 0, code:"sign_out", message:"Sign out failed. Please retry."});
+      });
+      return;
+    }
+    if (!testerMode) return;
     const trimmed = token.trim();
     setAuthTokenState(trimmed);
     setCaseError(null);
@@ -294,27 +321,55 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const healthRequest = useRef(0);
   const refreshBackendState = useCallback(async () => {
+    const id = ++healthRequest.current;
+    // Only the API health check controls the global connectivity warning.
     try {
-      const [healthRes, providerRes, langsRes, manifestRes, evalRes] = await Promise.all([
-        regreadyApi.getServicesHealth(),
-        regreadyApi.getProviderStatus(),
-        regreadyApi.getLanguages(),
-        regreadyApi.getSystemManifest(),
-        regreadyApi.getEvaluationRuns(),
-      ]);
-      setServicesHealth(healthRes);
-      setProviderStatus(providerRes);
-      setLanguages(langsRes);
-      setManifest(manifestRes);
-      setEvaluationDashboard(evalRes);
+      const health = await regreadyApi.getHealth();
+      if (id !== healthRequest.current) return;
+      if (health.status !== "ok") throw new Error("Health check failed");
       setBackendReachable(true);
       setBackendError(null);
     } catch (err) {
+      if (id !== healthRequest.current) return;
       setBackendReachable(false);
       setBackendError(err instanceof Error ? err.message : "Backend API unavailable");
+      return;
     }
+    const [services, providers, langs, system] = await Promise.allSettled([
+      regreadyApi.getServicesHealth(),
+      regreadyApi.getProviderStatus(),
+      regreadyApi.getLanguages(),
+      regreadyApi.getSystemManifest(),
+    ]);
+    if (id !== healthRequest.current) return;
+    if (services.status === "fulfilled") setServicesHealth(services.value);
+    if (providers.status === "fulfilled") setProviderStatus(providers.value);
+    if (langs.status === "fulfilled") setLanguages(langs.value);
+    if (system.status === "fulfilled") setManifest(system.value);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setEvaluationDashboard(null);
+    setKnowledgeBenchmarks(null);
+    setEvaluationDenied(false);
+    if (!evaluating || !staffRole || !backendReachable) return;
+    void regreadyApi.getEvaluationRuns(authToken).then(
+      (data) => { if (active) setEvaluationDashboard(data); },
+      (err) => {
+        if (active && err instanceof ApiRequestError && err.status === 403) {
+          setEvaluationDenied(true);
+        }
+      },
+    );
+    void regreadyApi.getKnowledgeBenchmarks(authToken).then(
+      (data) => { if (active) setKnowledgeBenchmarks(data); },
+      () => { if (active) setKnowledgeBenchmarks(null); },
+    );
+    return () => { active = false; };
+  }, [authToken, staffRole, backendReachable, evaluating]);
 
   const probeLiveProviders = async () => {
     if (!authToken) return;
@@ -331,65 +386,70 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const workspaceRequest = useRef(0);
   const refreshCaseWorkspace = useCallback(async () => {
-    if (!authToken) {
+    if (!authToken || staffRole) {
       return;
     }
+    const request = ++workspaceRequest.current;
     setCaseLoading(true);
     setCaseError(null);
-    setEvaluationForbidden(false);
     try {
-      const [caseList, scenarioList, ruleset, srcList, ocrRes, benchRes] = await Promise.all([
+      const [caseList, scenarioList, ruleset, srcList, ocrRes] = await Promise.all([
         regreadyApi.listCases(authToken),
         regreadyApi.listSyntheticScenarios(authToken).catch(() => []),
         regreadyApi.getSyntheticRuleset(authToken).catch(() => null),
         regreadyApi.listSources(authToken).catch(() => []),
         regreadyApi.getOcrCapabilities(authToken).catch(() => null),
-        regreadyApi.getKnowledgeBenchmarks(authToken).catch(() => null),
       ]);
-      try {
-        const authedEval = await regreadyApi.getEvaluationRuns(authToken);
-        setEvaluationDashboard(authedEval);
-        setEvaluationForbidden(false);
-      } catch (evalErr) {
-        if (evalErr instanceof ApiRequestError && evalErr.status === 403) {
-          setEvaluationForbidden(true);
-          setEvaluationDashboard(null);
-        }
-      }
+      if (request !== workspaceRequest.current) return;
       setCases(caseList);
       setScenarios(scenarioList);
       setRulesetSummary(ruleset);
       setSources(srcList);
       setOcrCapabilities(ocrRes);
-      setKnowledgeBenchmarks(benchRes);
       if (activeCaseIdRef.current) {
         const refreshed = await regreadyApi.getCase(authToken, activeCaseIdRef.current);
+        if (request !== workspaceRequest.current) return;
         setActiveCase(refreshed);
         const wf = await regreadyApi
           .getWorkflowState(authToken, activeCaseIdRef.current)
           .catch(() => null);
-        setWorkflowState(wf);
+        if (request === workspaceRequest.current) setWorkflowState(wf);
       }
     } catch (err) {
-      handleApiFailure(err);
+      if (request === workspaceRequest.current) handleApiFailure(err);
     } finally {
-      setCaseLoading(false);
+      if (request === workspaceRequest.current) setCaseLoading(false);
     }
-  }, [authToken]);
+  }, [authToken, staffRole]);
 
   useEffect(() => {
-    void refreshBackendState();
+    const refresh = () => void refreshBackendState();
+    // A discarded StrictMode mount must not start a second HTTP batch.
+    const start = window.setTimeout(refresh, 0);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.clearTimeout(start);
+      ++healthRequest.current;
+      window.removeEventListener("online", refresh);
+    };
   }, [refreshBackendState]);
 
   useEffect(() => {
-    if (authToken) {
-      void refreshCaseWorkspace();
+    if (!authToken || staffRole) {
+      setCaseLoading(false);
+      return;
     }
-  }, [authToken, refreshCaseWorkspace]);
+    const start = window.setTimeout(() => void refreshCaseWorkspace(), 0);
+    return () => {
+      window.clearTimeout(start);
+      ++workspaceRequest.current;
+    };
+  }, [authToken, staffRole, refreshCaseWorkspace]);
 
   const createCase = async (businessName: string) => {
-    if (!authToken) return;
+    if (!authToken) return false;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -399,15 +459,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setLastWorkflowStep(null);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
+      return true;
     } catch (err) {
       handleApiFailure(err);
+      return false;
     } finally {
       setCaseLoading(false);
     }
   };
 
   const instantiateScenario = async (scenarioId: string, applyFollowUp = true) => {
-    if (!authToken) return;
+    if (!authToken) return false;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -417,15 +479,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setLastWorkflowStep(null);
       const caseList = await regreadyApi.listCases(authToken);
       setCases(caseList);
+      return true;
     } catch (err) {
       handleApiFailure(err);
+      return false;
     } finally {
       setCaseLoading(false);
     }
   };
 
   const selectCase = async (caseId: string) => {
-    if (!authToken) return;
+    if (!authToken) return false;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -433,8 +497,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveCase(loaded);
       const wf = await regreadyApi.getWorkflowState(authToken, caseId).catch(() => null);
       setWorkflowState(wf);
+      return true;
     } catch (err) {
       handleApiFailure(err);
+      return false;
     } finally {
       setCaseLoading(false);
     }
@@ -456,37 +522,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setCaseError(null);
     try {
       const updated = await regreadyApi.updateFact(authToken, activeCase.case_id, {
-        expected_revision: activeCase.case_revision,
-        ...payload,
-      });
-      setActiveCase(updated);
-      const caseList = await regreadyApi.listCases(authToken);
-      setCases(caseList);
-      if (activeCaseIdRef.current) {
-        const wf = await regreadyApi
-          .getWorkflowState(authToken, activeCaseIdRef.current)
-          .catch(() => null);
-        setWorkflowState(wf);
-      }
-      return true;
-    } catch (err) {
-      handleApiFailure(err);
-      return false;
-    } finally {
-      setCaseLoading(false);
-    }
-  };
-
-  const registerEvidence = async (payload: {
-    evidence_type: string;
-    title: string;
-    status: "verified" | "conflicting" | "rejected";
-  }): Promise<boolean> => {
-    if (!authToken || !activeCase) return false;
-    setCaseLoading(true);
-    setCaseError(null);
-    try {
-      const updated = await regreadyApi.registerEvidence(authToken, activeCase.case_id, {
         expected_revision: activeCase.case_revision,
         ...payload,
       });
@@ -679,15 +714,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const sourceRequest = useRef(0);
   const refreshSources = useCallback(async () => {
     if (!authToken) return;
+    const request = ++sourceRequest.current;
     try {
       const list = await regreadyApi.listSources(authToken);
-      setSources(list);
+      if (request === sourceRequest.current) setSources(list);
     } catch (err) {
-      handleApiFailure(err);
+      if (request === sourceRequest.current) handleApiFailure(err);
     }
   }, [authToken]);
+
+  useEffect(() => {
+    if (!needsStaffSources) return;
+    const start = window.setTimeout(() => void refreshSources(), 0);
+    return () => {
+      window.clearTimeout(start);
+      ++sourceRequest.current;
+    };
+  }, [needsStaffSources, refreshSources]);
 
   const uploadAndExtractDocument = async (payload: {
     file: File;
@@ -1081,7 +1127,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     run_label?: string;
     suites?: string[];
   }): Promise<EvaluationRunRecord | null> => {
-    if (!authToken) return null;
+    if (!authToken || !canExecuteEvaluation) return null;
     setCaseLoading(true);
     setCaseError(null);
     try {
@@ -1124,8 +1170,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         servicesHealth,
         providerStatus,
         manifest,
-        evaluationDashboard,
+        evaluationDashboard: evaluationForbidden ? null : evaluationDashboard,
         evaluationForbidden,
+        canExecuteEvaluation,
         executeEvaluationRun,
         downloadEvaluationReport,
         backendReachable,
@@ -1133,6 +1180,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         refreshBackendState,
         probeLiveProviders,
         authToken,
+        staffRole,
         setAuthToken,
         activeCase,
         cases,
@@ -1146,7 +1194,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         instantiateScenario,
         selectCase,
         submitFactUpdate,
-        registerEvidence,
         evaluateActiveCase,
         switchLanguage,
         submitVoiceTurn,

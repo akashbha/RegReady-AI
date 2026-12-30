@@ -23,6 +23,7 @@ function signHs256Jwt(userId: string, role = "msme_applicant"): string {
 test.describe("Phase 2 Deterministic Engine E2E", () => {
   test("surfaces invalid JWT auth error cleanly without bypassing auth", async ({ page }) => {
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill("invalid.token.value");
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByText(/Request failed/i)).toBeVisible();
@@ -33,6 +34,7 @@ test.describe("Phase 2 Deterministic Engine E2E", () => {
   }, testInfo) => {
     const token = signHs256Jwt(`e2e-applicant-1-${testInfo.project.name}`);
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 
@@ -74,6 +76,7 @@ test.describe("Phase 2 Deterministic Engine E2E", () => {
   }, testInfo) => {
     const token = signHs256Jwt(`e2e-applicant-2-${testInfo.project.name}`);
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
 

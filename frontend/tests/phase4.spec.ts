@@ -55,6 +55,7 @@ test.describe("Phase 4 Knowledge Engine, Hybrid RAG & DocIntel E2E", () => {
     const token = signHs256Jwt(`p4-e2e-${testInfo.project.name}`);
 
     await page.goto("/workspace");
+    await page.locator("#session-access > summary").click();
     await page.getByLabel("Bearer JWT token").fill(token);
     await page.getByRole("button", { name: "Authenticate session" }).click();
     await expect(page.getByLabel("Synthetic scenario fixture")).toBeVisible();
@@ -66,6 +67,9 @@ test.describe("Phase 4 Knowledge Engine, Hybrid RAG & DocIntel E2E", () => {
 
     // 1. Upload digital PDF showing higher audited turnover (75 lakh) -> triggers contradiction!
     await page.goto("/documents");
+    await expect(page.getByTestId("doc-file-input")).toBeVisible();
+    await expect(page.getByLabel("Evidence status")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Attach metadata reference" })).toHaveCount(0);
     const conflictPdf = buildMinimalPdfBuffer([
       "SYNTHETIC AUDITED TURNOVER LEDGER (DEV ONLY)",
       "Annual Turnover: INR 7500000.00",
@@ -87,6 +91,17 @@ test.describe("Phase 4 Knowledge Engine, Hybrid RAG & DocIntel E2E", () => {
     await page.getByTestId("accept-extraction-btn").click();
 
     await expect(page.getByText("PATHWAY_STANDARD_REGISTRATION").first()).toBeVisible();
+
+    // An uploaded declaration with a worker count but no sector remains incomplete.
+    await page.getByLabel("Document category").selectOption("synthetic_identity_declaration");
+    await page.getByTestId("doc-file-input").setInputFiles({
+      name: "incomplete_identity.pdf",
+      mimeType: "application/pdf",
+      buffer: buildMinimalPdfBuffer(["Synthetic identity declaration", "Employee count: 18"]),
+    });
+    await page.getByTestId("upload-extract-btn").click();
+    await expect(page.getByText(/Upload a replacement that includes enterprise sector/)).toBeVisible();
+    await expect(page.getByTestId("accept-extraction-btn").last()).toBeDisabled();
 
     // 3. Verify readiness report shows invalidated initial pack cleanly
     await page.goto("/readiness");

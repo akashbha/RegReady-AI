@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -60,7 +60,7 @@ const RESOLUTION_OUTCOMES = [
 ];
 
 export function ReviewerWorkspacePage() {
-  const { authToken, sources, refreshSources } = useAppState();
+  const { authToken, sources, staffRole } = useAppState();
 
   const [queueData, setQueueData] = useState<ReviewerQueueResponse | null>(null);
   const [queueLoading, setQueueLoading] = useState(false);
@@ -71,8 +71,12 @@ export function ReviewerWorkspacePage() {
   const [triggerFilter, setTriggerFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const [selectedEscalationId, setSelectedEscalationId] = useState<string | null>(null);
+  const [inspectionId, setInspectionId] = useState<string | null>(null);
+  // A case that left this user's queue must not retain an actionable dossier.
+  const selected = queueData?.items.find(item => item.escalation_id === inspectionId)
+    ?? queueData?.items[0];
+  const selectedCaseId = selected?.case_id;
+  const selectedEscalationId = selected?.escalation_id;
   const [detail, setDetail] = useState<ReviewerCaseWorkspaceResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
@@ -93,8 +97,17 @@ export function ReviewerWorkspacePage() {
   const [reopenReason, setReopenReason] = useState("");
   const [evidenceNotesMap, setEvidenceNotesMap] = useState<Record<string, string>>({});
 
+  const queueRequest = useRef(0);
+  const detailRequest = useRef(0);
+  const [searchInput, setSearchInput] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchQuery(searchInput.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   const loadQueue = useCallback(async () => {
-    if (!authToken) {
+    const request = ++queueRequest.current;
+    if (!authToken || !staffRole) {
       setQueueData(null);
       setDetail(null);
       setForbiddenRole(false);
@@ -109,69 +122,75 @@ export function ReviewerWorkspacePage() {
         trigger_reason: triggerFilter || undefined,
         search: searchQuery || undefined,
       });
+      if (request !== queueRequest.current) return;
       setQueueData(resp);
-      if (resp.items.length > 0 && !selectedCaseId) {
-        setSelectedCaseId(resp.items[0].case_id);
-        setSelectedEscalationId(resp.items[0].escalation_id);
-      }
+      return resp;
     } catch (err) {
+      if (request !== queueRequest.current) return;
+      setQueueData(null);
+      setDetail(null);
+      ++detailRequest.current;
+      setDetailLoading(false);
+      setInspectionId(null);
       if (err instanceof ApiRequestError && err.status === 403) {
         setForbiddenRole(true);
         setQueueError(err.message);
       } else {
-        setQueueError(err instanceof Error ? err.message : "Failed to load reviewer queue.");
+        setQueueError("Queue unavailable. Select Refresh Queue to try again.");
       }
     } finally {
-      setQueueLoading(false);
+      if (request === queueRequest.current) setQueueLoading(false);
     }
-  }, [authToken, statusFilter, triggerFilter, searchQuery, selectedCaseId]);
+  }, [authToken, staffRole, statusFilter, triggerFilter, searchQuery]);
 
   const loadDetail = useCallback(
     async (caseId: string) => {
       if (!authToken) return;
+      const request = ++detailRequest.current;
       setDetailLoading(true);
       setActionError(null);
       try {
         const resp = await regreadyApi.getReviewerCaseDetail(authToken, caseId);
+        if (request !== detailRequest.current) return;
         setDetail(resp);
         if (resp.escalations.length > 0) {
           const matching = resp.escalations.find(
             (e) => e.escalation_id === selectedEscalationId,
           );
-          const picked = matching || resp.escalations[resp.escalations.length - 1];
-          setSelectedEscalationId(picked.escalation_id || null);
-          setAssigneeInput(picked.assigned_reviewer_id || "");
+          setAssigneeInput(matching?.assigned_reviewer_id || "");
         }
       } catch (err) {
+        if (request !== detailRequest.current) return;
+        setDetail(null);
         setActionError(err instanceof Error ? err.message : "Failed to load reviewer dossier.");
       } finally {
-        setDetailLoading(false);
+        if (request === detailRequest.current) setDetailLoading(false);
       }
     },
     [authToken, selectedEscalationId],
   );
 
   useEffect(() => {
-    void loadQueue();
-    if (authToken) {
-      void refreshSources();
-    }
-  }, [authToken, loadQueue, refreshSources]);
+    const start = window.setTimeout(() => void loadQueue(), 0);
+    return () => {
+      window.clearTimeout(start);
+      ++queueRequest.current;
+    };
+  }, [loadQueue]);
 
   useEffect(() => {
-    if (authToken && selectedCaseId && !forbiddenRole) {
+    setDetail(null);
+    setDetailLoading(false);
+    if (authToken && staffRole && selectedCaseId && !forbiddenRole) {
       void loadDetail(selectedCaseId);
+      return () => { ++detailRequest.current; };
     }
-  }, [authToken, selectedCaseId, forbiddenRole, loadDetail]);
+  }, [authToken, staffRole, selectedCaseId, forbiddenRole, loadDetail]);
 
   const activeEscalation: EscalationSummary | null = useMemo(() => {
-    if (!detail || detail.escalations.length === 0) return null;
-    if (selectedEscalationId) {
-      const hit = detail.escalations.find((e) => e.escalation_id === selectedEscalationId);
-      if (hit) return hit;
-    }
-    return detail.escalations[detail.escalations.length - 1];
-  }, [detail, selectedEscalationId]);
+    if (!detail || detail.case_id !== selectedCaseId) return null;
+    return detail.escalations.find(e => e.escalation_id === selectedEscalationId) ?? null;
+  }, [detail, selectedCaseId, selectedEscalationId]);
 
   const activeDossier: EscalationDossierPacket | null = useMemo(() => {
     if (!detail || !activeEscalation) return null;
@@ -204,8 +223,8 @@ export function ReviewerWorkspacePage() {
     try {
       await fn();
       setActionNotice(successMessage);
-      await loadQueue();
-      if (selectedCaseId) {
+      const refreshed = await loadQueue();
+      if (selectedCaseId && refreshed?.items.some(item => item.escalation_id === selectedEscalationId)) {
         await loadDetail(selectedCaseId);
       }
     } catch (err) {
@@ -234,14 +253,14 @@ export function ReviewerWorkspacePage() {
     );
   }
 
-  if (forbiddenRole) {
+  if (!staffRole || forbiddenRole) {
     return (
       <div className="space-y-4" data-testid="reviewer-forbidden-panel">
         <Alert variant="danger">
           <div className="flex items-start gap-2.5">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <p className="font-semibold">Role-Restricted Reviewer Workspace (HTTP 403)</p>
+              <p className="font-semibold">Reviewer or administrator access required</p>
               <p className="mt-1 text-sm">
                 {queueError ||
                   "Applicant tokens cannot inspect the reviewer escalation queue or other MSME cases."}
@@ -311,14 +330,16 @@ export function ReviewerWorkspacePage() {
             <div>
               <CardTitle>Escalation Queue</CardTitle>
               <CardDescription>
-                {queueData?.actor_role === "admin"
+                {!queueData ? "Your queue will appear after access is verified." : queueData.actor_role === "admin"
                   ? "Administrator scope: all escalated synthetic cases."
                   : "Reviewer scope: strictly cases currently assigned to your reviewer identity."}
               </CardDescription>
             </div>
-            <Badge variant="neutral" data-testid="reviewer-queue-count">
-              {queueData?.total_count ?? 0} escalation(s)
-            </Badge>
+            {queueData && (
+              <Badge variant="neutral" data-testid="reviewer-queue-count">
+                {queueData.total_count} escalation(s)
+              </Badge>
+            )}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -329,8 +350,8 @@ export function ReviewerWorkspacePage() {
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-ink-muted" />
                 <input
                   type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="Search queue..."
                   className="h-9 w-full rounded-md border border-hairline bg-paper pl-8 pr-3 text-sm text-ink focus:border-forest focus:outline-none"
                 />
@@ -422,8 +443,7 @@ export function ReviewerWorkspacePage() {
                       variant={selected ? "default" : "outline"}
                       data-testid={`inspect-esc-${item.escalation_id}`}
                       onClick={() => {
-                        setSelectedCaseId(item.case_id);
-                        setSelectedEscalationId(item.escalation_id);
+                        setInspectionId(item.escalation_id);
                         setActionNotice(null);
                         setActionError(null);
                       }}
