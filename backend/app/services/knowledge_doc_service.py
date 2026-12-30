@@ -62,7 +62,15 @@ from app.modules.knowledge_engine import (
     evaluate_ocr_capabilities,
     parse_pdf_document,
 )
+from app.modules.knowledge_engine.manifest_citations import (
+    MANIFEST_SOURCE_CODE,
+    MANIFEST_SOURCE_VERSION,
+    has_complete_manifest_content,
+    manifest_source_text,
+    supports_manifest,
+)
 from app.modules.path_delta import EvidenceSubmissionRecord
+from app.modules.synthetic_journey import SYNTHETIC_JOURNEY_ID
 from app.repositories import (
     AuditEventRecord,
     BusinessCaseAggregate,
@@ -264,6 +272,63 @@ class KnowledgeDocService:
             embedded_chunk_count=embedded_cnt,
         )
 
+    def _require_canonical_manifest_enabled(self) -> None:
+        if (
+            not self._settings.can_use_synthetic_rules
+            or not supports_manifest(self._case_service._active_manifest())
+        ):
+            raise EnvironmentIsolationError(
+                "Canonical manifest provisioning is limited to the supported synthetic journey."
+            )
+
+    def _require_complete_canonical_source(
+        self, source: RegulatorySourceRecord, principal: AuthPrincipal
+    ) -> None:
+        if source.source_code != MANIFEST_SOURCE_CODE:
+            return
+        self._require_canonical_manifest_enabled()
+        chunks = self._knowledge_repo.list_clauses(source_id=source.source_id, principal=principal)
+        if not has_complete_manifest_content(source, chunks):
+            raise DomainValidationError(
+                "Canonical manifest source does not match the complete bound fixture. "
+                "Inspect the existing source; it must not be overwritten or approved.",
+                code="canonical_manifest_content_mismatch",
+            )
+
+    async def register_canonical_manifest_draft(
+        self, *, principal: AuthPrincipal
+    ) -> SourceWithClausesResponse:
+        """Explicit, provider-free staff action: create a draft, never activate it."""
+        SourceVaultManager.require_reviewer_or_admin(principal, "register the canonical manifest")
+        self._require_canonical_manifest_enabled()
+        sources = self._knowledge_repo.list_sources(
+            environment=SourceEnvironmentClass.SYNTHETIC_DEV, principal=principal
+        )
+        existing = [s for s in sources if s.source_code == MANIFEST_SOURCE_CODE]
+        if existing:
+            if len(existing) != 1 or existing[0].review_status not in {
+                SourceReviewStatus.DRAFT, SourceReviewStatus.REVIEWED, SourceReviewStatus.ACTIVE
+            }:
+                raise DomainValidationError(
+                    "A canonical source already exists in an incompatible lifecycle state. "
+                    "Inspect SourceVault; it will not be recreated.",
+                    code="canonical_manifest_existing_source",
+                )
+            self._require_complete_canonical_source(existing[0], principal)
+            return await self.get_source_with_clauses(
+                source_id=existing[0].source_id, principal=principal
+            )
+        return await self.register_and_ingest_source(
+            principal=principal,
+            source_code=MANIFEST_SOURCE_CODE,
+            title="Synthetic Deterministic Rule Manifest (Non-Official Fixture)",
+            issuing_authority="RegReady Synthetic Fixture Board (NOT GOVT)",
+            version_label=MANIFEST_SOURCE_VERSION,
+            journey_code=SYNTHETIC_JOURNEY_ID,
+            raw_text=manifest_source_text(),
+            generate_embeddings=False,
+        )
+
     async def register_and_ingest_source(
         self,
         *,
@@ -287,6 +352,24 @@ class KnowledgeDocService:
     ) -> SourceWithClausesResponse:
         """Register draft source, parse PDF or text clauses, and compute verified embeddings."""
         SourceVaultManager.require_reviewer_or_admin(principal, "register regulatory sources")
+        if source_code.strip() == MANIFEST_SOURCE_CODE:
+            self._require_canonical_manifest_enabled()
+            if (
+                version_label.strip() != MANIFEST_SOURCE_VERSION
+                or journey_code.strip() != SYNTHETIC_JOURNEY_ID
+                or not is_synthetic
+                or permitted_use != PermittedUseClass.SYNTHETIC_DEV
+                or file_bytes is not None
+                or " ".join((raw_text or "").split()) != " ".join(manifest_source_text().split())
+            ):
+                raise DomainValidationError(
+                    "Canonical source identity and text must match the bound synthetic manifest. "
+                    "Use the canonical draft action.",
+                    code="canonical_manifest_content_mismatch",
+                )
+            # Normalize canonical bytes and never invoke external embedding providers.
+            raw_text = manifest_source_text()
+            generate_embeddings = False
         await self._ensure_dev_seeded()
 
         if not is_synthetic and not self._settings.organizer_journey_confirmed:
@@ -357,6 +440,13 @@ class KnowledgeDocService:
         chunks = chunk_regulatory_document(pages=pages, source=source)
         if not chunks:
             raise DomainValidationError("Source ingestion produced zero readable clause chunks.")
+        if source.source_code == MANIFEST_SOURCE_CODE and not has_complete_manifest_content(
+            source, chunks
+        ):
+            raise DomainValidationError(
+                "Canonical source did not produce the exact bound clauses.",
+                code="canonical_manifest_content_mismatch",
+            )
 
         if generate_embeddings and self._llm._settings.is_llm_configured and chunks:
             embedder = ConfigurableEmbeddingAdapter(self._settings, self._llm)
@@ -394,6 +484,9 @@ class KnowledgeDocService:
     ) -> RegulatorySourceRecord:
         await self._ensure_dev_seeded()
         current = self._knowledge_repo.get_source(source_id, principal=principal)
+        if approve:
+            SourceVaultManager.require_reviewer_or_admin(principal, "review regulatory sources")
+            self._require_complete_canonical_source(current, principal)
         updated = SourceVaultManager.review_source(
             source=current,
             principal=principal,
@@ -415,6 +508,8 @@ class KnowledgeDocService:
     ) -> RegulatorySourceRecord:
         await self._ensure_dev_seeded()
         current = self._knowledge_repo.get_source(source_id, principal=principal)
+        SourceVaultManager.require_reviewer_or_admin(principal, "activate regulatory sources")
+        self._require_complete_canonical_source(current, principal)
         updated = SourceVaultManager.activate_source(
             source=current,
             principal=principal,

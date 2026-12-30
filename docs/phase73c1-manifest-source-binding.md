@@ -28,9 +28,18 @@ The in-memory test helper `seed_synthetic_manifest_source_if_missing` registers,
 reviews and activates the canonical raw-text fixture idempotently. It never
 overwrites or reactivates an existing source. The existing legacy seeder is unchanged.
 
-For a governed runtime source library, an authorized admin/reviewer must use the
-existing SourceVault ingest → review → activate lifecycle. No schema migration is
-necessary. From the backend directory, export the exact source text locally:
+For a governed runtime source library, an authorized admin/reviewer can open
+**Source library → SourceVault governed sources → Canonical deterministic manifest**
+and choose **Register canonical draft**. This calls the authenticated
+`POST /api/v1/sources/canonical-manifest/draft` endpoint with no client-supplied
+regulatory content. It creates only a draft from the built-in manifest, with zero
+embedding calls. An existing compatible draft/reviewed/active source is reused;
+an incompatible record is rejected without mutation. Inspect the seven clauses,
+then explicitly approve and activate using the normal governance controls. The
+service also rejects incomplete or altered canonical clauses during approval and
+activation. No schema migration is necessary.
+
+For an API/manual import instead, export the exact source text locally from the backend directory:
 
 ```powershell
 python -c "from app.modules.knowledge_engine.manifest_citations import manifest_source_text; print(manifest_source_text())"

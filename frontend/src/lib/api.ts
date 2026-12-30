@@ -1421,6 +1421,12 @@ export const regreadyApi = {
   getSourceDetail: (token: string, sourceId: string) =>
     requestJson<SourceWithClausesResponse>(`/api/v1/sources/${sourceId}`, { token }),
 
+  registerCanonicalManifestDraft: (token: string) =>
+    requestJson<SourceWithClausesResponse>("/api/v1/sources/canonical-manifest/draft", {
+      method: "POST",
+      token,
+    }),
+
   ingestSource: async (token: string, form: FormData): Promise<SourceWithClausesResponse> => {
     const response = await fetch(`${API_BASE}/api/v1/sources/ingest`, {
       method: "POST",

@@ -55,17 +55,52 @@ def manifest_source_text() -> str:
     )
 
 
-def source_matches_manifest(
-    source: RegulatorySourceRecord, flt: RetrievalQueryFilter
-) -> bool:
+def has_manifest_identity(source: RegulatorySourceRecord) -> bool:
     return (
         source.source_code == MANIFEST_SOURCE_CODE
         and source.version_label == MANIFEST_SOURCE_VERSION
         and source.is_synthetic
         and source.journey_code == SYNTHETIC_JOURNEY_ID
         and source.permitted_use == PermittedUseClass.SYNTHETIC_DEV
+        and source.environment_classification == SourceEnvironmentClass.SYNTHETIC_DEV
+    )
+
+
+def source_matches_manifest(
+    source: RegulatorySourceRecord, flt: RetrievalQueryFilter
+) -> bool:
+    return (
+        has_manifest_identity(source)
         and flt.environment_classification == SourceEnvironmentClass.SYNTHETIC_DEV
         and is_eligible_source(source, flt)
+    )
+
+
+def _matches_clause(
+    source: RegulatorySourceRecord, chunk: SourceClauseChunk, ref: str, body: str
+) -> bool:
+    return (
+        chunk.source_id == source.source_id
+        and chunk.source_code == source.source_code
+        and chunk.source_version == source.version_label
+        and chunk.clause_ref == ref
+        and bool(chunk.clause_id)
+        and " ".join(chunk.clause_text.split()) == f"{ref}: {body}"
+        and chunk.clause_hash == compute_sha256_hex(chunk.clause_text.encode("utf-8"))
+    )
+
+
+def has_complete_manifest_content(
+    source: RegulatorySourceRecord, chunks: list[SourceClauseChunk]
+) -> bool:
+    """Validate a full manifest independently of its draft/review/active lifecycle."""
+    expected = SYNTHETIC_SOURCE_CLAUSES
+    return (
+        has_manifest_identity(source)
+        and len(chunks) == len(expected)
+        and len({c.clause_id for c in chunks}) == len(expected)
+        and {c.clause_ref for c in chunks} == set(expected)
+        and all(_matches_clause(source, c, c.clause_ref, expected[c.clause_ref]) for c in chunks)
     )
 
 
@@ -84,14 +119,7 @@ def verified_manifest_clauses(
         if len(matches) != 1:
             continue
         chunk = matches[0]
-        if (
-            chunk.source_id != source.source_id
-            or chunk.source_code != source.source_code
-            or chunk.source_version != source.version_label
-            or not chunk.clause_id
-            or " ".join(chunk.clause_text.split()) != f"{ref}: {body}"
-            or chunk.clause_hash != compute_sha256_hex(chunk.clause_text.encode("utf-8"))
-        ):
+        if not _matches_clause(source, chunk, ref, body):
             continue
         item = RetrievedClauseItem(
             source=source, chunk=chunk, rank=len(verified) + 1,

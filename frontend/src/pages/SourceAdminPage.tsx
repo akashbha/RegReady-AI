@@ -14,6 +14,7 @@ import {
 export function SourceAdminPage() {
   const {
     authToken,
+    staffRole,
     manifest,
     backendReachable,
     rulesetSummary,
@@ -26,6 +27,12 @@ export function SourceAdminPage() {
 
   const [selectedSource, setSelectedSource] = useState<SourceWithClausesResponse | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
+  const [canonicalBusy, setCanonicalBusy] = useState(false);
+  const [canonicalMessage, setCanonicalMessage] = useState<string | null>(null);
+  const canonicalSources = sources.filter(
+    (source) => source.source_code === "SYNTHETIC-DOC-MANIFESTO-2026",
+  );
+
 
   // Hybrid RAG & CitationGuard tester
   const [ragQuery, setRagQuery] = useState(
@@ -54,6 +61,27 @@ export function SourceAdminPage() {
       setSelectedSource(detail);
     } catch (err) {
       setSourceError(err instanceof Error ? err.message : "Could not load source clauses.");
+    }
+  };
+
+  const handleRegisterCanonicalManifest = async () => {
+    if (!authToken || !staffRole || canonicalBusy) return;
+    setSourceError(null);
+    setCanonicalMessage(null);
+    setCanonicalBusy(true);
+    try {
+      const result = await regreadyApi.registerCanonicalManifestDraft(authToken);
+      setSelectedSource(result);
+      await refreshSources();
+      setCanonicalMessage(
+        result.source.review_status === "draft"
+          ? "Canonical draft registered. Inspect its clauses, then approve and activate separately."
+          : `Existing canonical source loaded (${result.source.review_status}). No duplicate created.`,
+      );
+    } catch (err) {
+      setSourceError(err instanceof Error ? err.message : "Could not register the canonical draft.");
+    } finally {
+      setCanonicalBusy(false);
     }
   };
 
@@ -300,6 +328,46 @@ export function SourceAdminPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {authToken && staffRole && (
+            <section className="space-y-3 rounded-lg border border-hairline bg-ivory p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-ink">Canonical deterministic manifest</p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    SYNTHETIC-DOC-MANIFESTO-2026 · 1.0.0-synthetic
+                  </p>
+                </div>
+                <Badge variant={canonicalSources.length === 0 ? "warning" : "neutral"}>
+                  {canonicalSources.length === 0
+                    ? "Not registered"
+                    : canonicalSources.length === 1
+                      ? canonicalSources[0].review_status
+                      : "Multiple records — inspect"}
+                </Badge>
+              </div>
+              <p className="text-xs text-ink-muted">
+                Required for exact rule citations in the synthetic readiness workflow.
+                Registration creates only a draft from the built-in manifest, without AI calls.
+              </p>
+              {canonicalSources.length === 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="register-canonical-manifest"
+                  disabled={canonicalBusy}
+                  onClick={() => void handleRegisterCanonicalManifest()}
+                >
+                  {canonicalBusy ? "Registering…" : "Register canonical draft"}
+                </Button>
+              ) : (
+                <p className="text-xs text-ink-muted">
+                  Use the existing record below to inspect its clauses and complete review or
+                  activation. Do not create another version.
+                </p>
+              )}
+              {canonicalMessage && <p role="status" className="text-xs text-forest">{canonicalMessage}</p>}
+            </section>
+          )}
           {!authToken ? (
             <p className="text-sm text-ink-muted">Authenticate above to inspect governed sources.</p>
           ) : sources.length === 0 ? (
@@ -364,7 +432,8 @@ export function SourceAdminPage() {
                         Reviewer: Activate
                       </Button>
                     )}
-                    {src.review_status === "active" && (
+                    {src.review_status === "active" &&
+                      src.source_code !== "SYNTHETIC-DOC-MANIFESTO-2026" && (
                       <Button
                         type="button"
                         size="sm"
