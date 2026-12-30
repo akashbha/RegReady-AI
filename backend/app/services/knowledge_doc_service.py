@@ -10,6 +10,7 @@ from datetime import date
 from typing import Any
 
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.adapters.llm_adapter import ConfigurableLLMAdapter
 from app.adapters.speech_adapter import SarvamSpeechAdapter
@@ -236,7 +237,8 @@ class KnowledgeDocService:
     ) -> list[RegulatorySourceRecord]:
         await self._ensure_dev_seeded()
         target_env = environment or self._expected_env()
-        return self._knowledge_repo.list_sources(
+        return await run_in_threadpool(
+            self._knowledge_repo.list_sources,
             environment=target_env,
             principal=principal,
         )

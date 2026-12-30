@@ -179,3 +179,40 @@ test.describe("Phase 6 AuthorityBridge & Reviewer Workspace E2E", () => {
     );
   });
 });
+
+test("staff startup loads only one queue and source list, with no applicant requests", async ({ page }) => {
+  const { token } = signHs256Jwt("staff-startup", "admin");
+  await page.addInitScript(t => sessionStorage.setItem("regready.bearer_token", t), token);
+  const paths: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "GET") paths.push(new URL(req.url()).pathname);
+  });
+  await page.route("**/api/v1/reviewer/queue*", route => route.fulfill({ json: {
+    actor_role: "admin", total_count: 1,
+    items: [{ case_id: "demo", escalation_id: "first", status: "open",
+      case_code: "SYN-DEMO", business_name: "Demo", trigger_reason: "user_requested",
+      summary: "Review requested", created_at: "2026-01-01T00:00:00Z" }],
+  }}));
+  await page.route("**/api/v1/reviewer/cases/demo", route => route.fulfill({ status: 503 }));
+  const detail = page.waitForResponse(r => r.url().endsWith("/reviewer/cases/demo"));
+  await page.goto("/reviewer");
+  await detail;
+  await expect(page.getByTestId("reviewer-queue-count")).toHaveText("1 escalation(s)");
+  await page.getByRole("button", { name: "Refresh Queue" }).click();
+  await expect(page.getByRole("button", { name: "Refresh Queue" })).toBeEnabled();
+  expect(paths.filter(p => p === "/api/v1/reviewer/queue")).toHaveLength(2);
+  expect(paths.filter(p => p === "/api/v1/sources")).toHaveLength(1);
+  expect(paths.filter(p => p === "/api/v1/health")).toHaveLength(1);
+  expect(paths.filter(p => /^\/api\/v1\/(cases|synthetic|ocr|evaluation)\b/.test(p))).toEqual([]);
+});
+
+test("staff dashboard redirects to the queue and failed requests do not show zero cases", async ({ page }) => {
+  const { token } = signHs256Jwt("staff-error", "reviewer");
+  await page.addInitScript(t => sessionStorage.setItem("regready.bearer_token", t), token);
+  await page.route("**/api/v1/reviewer/queue*", route => route.fulfill({ status: 503 }));
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/reviewer$/);
+  await expect(page.getByText(/Queue unavailable/)).toBeVisible();
+  await expect(page.getByTestId("reviewer-queue-empty")).toHaveCount(0);
+  await expect(page.getByTestId("reviewer-queue-count")).toHaveCount(0);
+});

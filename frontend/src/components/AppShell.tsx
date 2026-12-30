@@ -30,7 +30,7 @@ const groups = [
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
-  const { selectedLanguage, languages, backendError, refreshBackendState, authToken } = useAppState();
+  const { selectedLanguage, languages, backendError, refreshBackendState, authToken, staffRole } = useAppState();
   const language = languages.find((l) => l.code === selectedLanguage);
   const page = NAV_ITEMS.find((item) => item.path === pathname);
   const volunteer = pathname.startsWith("/research/voice");
@@ -38,6 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const staff = groups[2].items.some(([path]) => path === pathname);
 
   const dashboard = pathname === "/dashboard";
+  if (dashboard && staffRole) return <Navigate to="/reviewer" replace/>;
   if (dashboard && !authToken) return <Navigate to="/login" replace/>;
   if (!testerMode && !authToken && !volunteer && !workspace && pathname !== "/language")
     return <Navigate to="/login" replace/>;
@@ -70,8 +71,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!volunteer && <aside id="workspace-nav" className={open ? "is-open" : ""}>
           <nav aria-label="Primary workspace navigation">
             {groups.map(({title, items}) => {
-              if (title === "Staff tools" && !testerMode && !staff) return null;
-              const links = items.map(([path, label, Icon]) => (
+              if (!testerMode && (title === "Staff tools") !== !!staffRole) return null;
+              const links = items.map(([path, label, Icon]) =>
+                path === "/admin/voice-research" && staffRole === "reviewer" ? null : (
                 <NavLink key={path} to={path} onClick={() => setOpen(false)}>
                   <Icon aria-hidden="true" size={19}/>{label}
                 </NavLink>

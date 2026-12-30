@@ -151,7 +151,7 @@ async def create_case(
 
 
 @router.get("/cases", response_model=list[CaseSummaryResponse])
-async def list_cases(
+def list_cases(
     principal: PrincipalDep,
     service: CaseServiceDep,
 ) -> list[CaseSummaryResponse]:
@@ -160,7 +160,7 @@ async def list_cases(
 
 
 @router.get("/cases/{case_id}", response_model=BusinessCaseAggregate)
-async def get_case(
+def get_case(
     case_id: str,
     principal: PrincipalDep,
     service: CaseServiceDep,
@@ -552,7 +552,7 @@ async def issue_case_readiness_pdf_download_url(
 
 
 @router.post("/cases/{case_id}/escalations/assign", response_model=BusinessCaseAggregate)
-async def assign_case_escalation_reviewer(
+def assign_case_escalation_reviewer(
     case_id: str,
     payload: AssignReviewerRequest,
     principal: Annotated[AuthPrincipal, Depends(require_roles(UserRole.ADMIN))],

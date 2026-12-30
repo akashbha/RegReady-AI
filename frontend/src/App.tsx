@@ -23,8 +23,8 @@ import { VoiceWorkspacePage } from "@/pages/VoiceWorkspacePage";
 
 export function App() {
   return (
-    <AccountProvider>
-      <BrowserRouter>
+    <BrowserRouter>
+      <AccountProvider>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/demo" element={<DemoPage />} />
@@ -59,8 +59,8 @@ export function App() {
             }
           />
         </Routes>
-      </BrowserRouter>
-    </AccountProvider>
+      </AccountProvider>
+    </BrowserRouter>
   );
 }
 

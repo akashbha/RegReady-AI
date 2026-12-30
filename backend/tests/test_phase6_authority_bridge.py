@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import threading
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 
 import jwt
 import pytest
@@ -720,3 +722,28 @@ def test_selected_escalation_pdf_is_private_current_and_read_only(client) -> Non
     after = tc.get(base, headers=owner).json()
     assert after["case_revision"] == rev
     assert after["packs"] == current["packs"]
+
+
+def test_health_responds_while_reviewer_queue_is_blocked(client, monkeypatch) -> None:
+    from app.services import DeterministicCaseService
+
+    tc, headers, _, _ = client
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_queue(*args, **kwargs):
+        entered.set()
+        release.wait(timeout=6)
+        return []
+
+    monkeypatch.setattr(DeterministicCaseService, "list_reviewer_queue", slow_queue)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        queue = executor.submit(tc.get, "/api/v1/reviewer/queue", headers=headers["admin"])
+        try:
+            assert entered.wait(timeout=3)
+            health = executor.submit(tc.get, "/api/v1/health")
+            assert health.result(timeout=2).status_code == 200
+            assert not queue.done()
+        finally:
+            release.set()
+        assert queue.result(timeout=3).status_code == 200

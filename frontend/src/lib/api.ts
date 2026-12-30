@@ -1102,6 +1102,7 @@ async function requestJson<T>(
     method?: string;
     token?: string | null;
     body?: unknown;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -1114,6 +1115,7 @@ async function requestJson<T>(
 
   const response = await fetch(`${API_BASE}${path}`, {
     method: options.method || "GET",
+    signal: options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -1142,7 +1144,7 @@ async function requestJson<T>(
 }
 
 export const regreadyApi = {
-  getHealth: () => requestJson<{ status: string }>("/api/v1/health"),
+  getHealth: () => requestJson<{ status: string }>("/api/v1/health", { timeoutMs: 10000 }),
   getServicesHealth: () => requestJson<ServicesHealthSummary>("/api/v1/health/services"),
   getProviderStatus: () => requestJson<ProviderStatusReport>("/api/v1/health/providers"),
   probeLiveProviders: (token: string) =>
@@ -1179,7 +1181,7 @@ export const regreadyApi = {
     return res.blob();
   },
 
-  listCases: (token: string) => requestJson<CaseSummaryResponse[]>("/api/v1/cases", { token }),
+  listCases: (token: string) => requestJson<CaseSummaryResponse[]>("/api/v1/cases", { token, timeoutMs: 30000 }),
   createCase: (token: string, business_name: string, preferred_language: string) =>
     requestJson<BusinessCaseAggregate>("/api/v1/cases", {
       method: "POST",
@@ -1187,7 +1189,7 @@ export const regreadyApi = {
       body: { business_name, preferred_language },
     }),
   getCase: (token: string, caseId: string) =>
-    requestJson<BusinessCaseAggregate>(`/api/v1/cases/${caseId}`, { token }),
+    requestJson<BusinessCaseAggregate>(`/api/v1/cases/${caseId}`, { token, timeoutMs: 30000 }),
   updateFact: (
     token: string,
     caseId: string,
@@ -1217,9 +1219,9 @@ export const regreadyApi = {
       body: { expected_revision },
     }),
   listSyntheticScenarios: (token: string) =>
-    requestJson<SyntheticScenarioBrief[]>("/api/v1/synthetic/scenarios", { token }),
+    requestJson<SyntheticScenarioBrief[]>("/api/v1/synthetic/scenarios", { token, timeoutMs: 30000 }),
   getSyntheticRuleset: (token: string) =>
-    requestJson<SyntheticRulesetSummary>("/api/v1/synthetic/ruleset", { token }),
+    requestJson<SyntheticRulesetSummary>("/api/v1/synthetic/ruleset", { token, timeoutMs: 30000 }),
   instantiateScenario: (token: string, scenarioId: string, apply_follow_up = true) =>
     requestJson<BusinessCaseAggregate>(
       `/api/v1/synthetic/scenarios/${scenarioId}/instantiate`,
@@ -1414,7 +1416,7 @@ export const regreadyApi = {
     ),
 
   listSources: (token: string) =>
-    requestJson<RegulatorySourceRecord[]>("/api/v1/sources", { token }),
+    requestJson<RegulatorySourceRecord[]>("/api/v1/sources", { token, timeoutMs: 30000 }),
 
   getSourceDetail: (token: string, sourceId: string) =>
     requestJson<SourceWithClausesResponse>(`/api/v1/sources/${sourceId}`, { token }),
@@ -1510,7 +1512,7 @@ export const regreadyApi = {
     }),
 
   getOcrCapabilities: (token: string) =>
-    requestJson<OCRCapabilityReport>("/api/v1/ocr/capabilities", { token }),
+    requestJson<OCRCapabilityReport>("/api/v1/ocr/capabilities", { token, timeoutMs: 30000 }),
 
   getKnowledgeBenchmarks: (token: string) =>
     requestJson<KnowledgeBenchmarksResponse>("/api/v1/evaluation/knowledge-benchmarks", {
@@ -1519,7 +1521,7 @@ export const regreadyApi = {
 
   // Phase 5 Bounded LangGraph Workflow & Readiness PDF APIs
   getWorkflowState: (token: string, caseId: string) =>
-    requestJson<WorkflowStateResponse>(`/api/v1/cases/${caseId}/workflow/state`, { token }),
+    requestJson<WorkflowStateResponse>(`/api/v1/cases/${caseId}/workflow/state`, { token, timeoutMs: 30000 }),
 
   runWorkflowTextTurn: (
     token: string,
@@ -1674,12 +1676,12 @@ export const regreadyApi = {
     const qs = params.toString();
     return requestJson<ReviewerQueueResponse>(
       `/api/v1/reviewer/queue${qs ? `?${qs}` : ""}`,
-      { token },
+      { token, timeoutMs: 30000 },
     );
   },
 
   getReviewerCaseDetail: (token: string, caseId: string) =>
-    requestJson<ReviewerCaseWorkspaceResponse>(`/api/v1/reviewer/cases/${caseId}`, { token }),
+    requestJson<ReviewerCaseWorkspaceResponse>(`/api/v1/reviewer/cases/${caseId}`, { token, timeoutMs: 30000 }),
 
   requestEscalation: (
     token: string,

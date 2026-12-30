@@ -180,7 +180,7 @@ class ReopenEscalationBody(BaseModel):
 
 
 @router.get("/reviewer/queue", response_model=ReviewerQueueResponse)
-async def reviewer_escalation_queue(
+def reviewer_escalation_queue(
     principal: ReviewerOrAdminDep,
     service: CaseServiceDep,
     status_filter: str | None = Query(default=None, alias="status"),
@@ -203,7 +203,7 @@ async def reviewer_escalation_queue(
 
 
 @router.get("/reviewer/cases/{case_id}", response_model=ReviewerCaseWorkspaceResponse)
-async def get_reviewer_case_workspace(
+def get_reviewer_case_workspace(
     case_id: str,
     principal: ReviewerOrAdminDep,
     service: CaseServiceDep,
@@ -267,7 +267,7 @@ async def get_reviewer_case_workspace(
 
 
 @router.post("/cases/{case_id}/escalations/request", response_model=EscalationActionResponse)
-async def request_case_escalation(
+def request_case_escalation(
     case_id: str,
     payload: RequestEscalationBody,
     principal: PrincipalDep,
@@ -290,7 +290,7 @@ async def request_case_escalation(
     "/cases/{case_id}/escalations/{escalation_id}/start-review",
     response_model=EscalationActionResponse,
 )
-async def start_case_escalation_review(
+def start_case_escalation_review(
     case_id: str,
     escalation_id: str,
     payload: StartReviewBody,
@@ -313,7 +313,7 @@ async def start_case_escalation_review(
     "/cases/{case_id}/escalations/{escalation_id}/request-clarification",
     response_model=EscalationActionResponse,
 )
-async def request_escalation_clarification(
+def request_escalation_clarification(
     case_id: str,
     escalation_id: str,
     payload: RequestClarificationBody,
@@ -337,7 +337,7 @@ async def request_escalation_clarification(
     "/cases/{case_id}/escalations/{escalation_id}/respond",
     response_model=EscalationActionResponse,
 )
-async def respond_to_case_escalation(
+def respond_to_case_escalation(
     case_id: str,
     escalation_id: str,
     payload: ApplicantResponseBody,
@@ -360,7 +360,7 @@ async def respond_to_case_escalation(
     "/cases/{case_id}/escalations/{escalation_id}/evidence-review",
     response_model=BusinessCaseAggregate,
 )
-async def record_escalation_evidence_disposition(
+def record_escalation_evidence_disposition(
     case_id: str,
     escalation_id: str,
     payload: EvidenceDispositionBody,
@@ -384,7 +384,7 @@ async def record_escalation_evidence_disposition(
     "/cases/{case_id}/escalations/{escalation_id}/resolve",
     response_model=EscalationActionResponse,
 )
-async def resolve_case_escalation(
+def resolve_case_escalation(
     case_id: str,
     escalation_id: str,
     payload: ResolveEscalationBody,
@@ -413,7 +413,7 @@ async def resolve_case_escalation(
     "/cases/{case_id}/escalations/{escalation_id}/reopen",
     response_model=EscalationActionResponse,
 )
-async def reopen_case_escalation(
+def reopen_case_escalation(
     case_id: str,
     escalation_id: str,
     payload: ReopenEscalationBody,

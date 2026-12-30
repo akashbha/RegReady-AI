@@ -11,6 +11,8 @@ import { useAppState } from "@/context/AppStateContext";
 export function CaseContextBar() {
   const {
     authToken,
+    staffRole,
+    refreshSources,
     setAuthToken,
     servicesHealth,
     activeCase,
@@ -43,12 +45,13 @@ export function CaseContextBar() {
   if (!testerMode && !authToken) return null;
   if (!testerMode) return (
     <div className="rg-casebar">
-      <Link to="/dashboard">{activeCase?.business_name || "Choose or create an assessment"} →</Link>
+      {staffRole ? <Link to="/reviewer">Reviewer workspace →</Link> :
+        <Link to="/dashboard">{activeCase?.business_name || "Choose or create an assessment"} →</Link>}
       {caseLoading && <span role="status">Saving or loading…</span>}
       <button onClick={()=>setAuthToken("")}>Sign out</button>
       {caseError && <div className="rr-error w-full" role="alert">
         {caseError.status === 409 ? "Your assessment changed. Reload to continue." : "Request failed. Please retry."}
-        <button onClick={()=>void refreshCaseWorkspace()}>Reload</button>
+        <button onClick={()=>void (staffRole ? refreshSources() : refreshCaseWorkspace())}>Reload</button>
         <button onClick={clearCaseError}>Dismiss</button>
       </div>}
     </div>

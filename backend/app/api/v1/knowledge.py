@@ -185,7 +185,7 @@ async def supersede_regulatory_source(
 
 
 @router.get("/ocr/capabilities", response_model=OCRCapabilityReport)
-async def get_ocr_capabilities(
+def get_ocr_capabilities(
     principal: PrincipalDep,
     service: KnowledgeServiceDep,
 ) -> OCRCapabilityReport:
